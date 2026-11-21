@@ -69,7 +69,7 @@ body {
 .app {
   max-width: 560px;
   margin: 0 auto;
-  padding: 24px 16px 48px;
+  padding: 24px 16px 16px;
 }
 
 .masthead h1 {
@@ -369,21 +369,31 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 .theme-toggle[data-state="dark"] .icon-moon { display: block; }
 
 /* The credit sits at the very end of the page (pushed to the bottom of the screen on
-   short pages), not over the board. The bottom padding keeps it clear of the fixed
-   theme and feedback buttons once you scroll to the end. */
+   short pages), not over the board. Once you scroll to the end it lines up in the same
+   row as the fixed theme and feedback buttons, between them. */
 body {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
-  padding-bottom: 64px;
+  /* On phones, 100vh is the height with the browser's address bar hidden, which is taller than
+     what's on screen when the page loads, so a page that fits would still scroll. svh is the
+     height you actually see with the bars showing. */
+  min-height: 100svh;
+  padding-bottom: 12px; /* the buttons sit 12px from the bottom */
 }
 .app { width: 100%; }
 .credit {
   margin: auto 0 0;
-  padding: 16px 16px 0;
+  padding: 8px 16px 0;
   font-size: 11px;
+  line-height: 36px; /* the buttons' height, so the text is centred on their row */
   text-align: center;
   color: var(--muted);
+}
+/* Too narrow to fit between the buttons: sit just above them instead. */
+@media (max-width: 359px) {
+  body { padding-bottom: 56px; }
+  .credit { line-height: 1.5; }
 }
 @media (max-width: 400px) {
   .credit { font-size: 10px; }
