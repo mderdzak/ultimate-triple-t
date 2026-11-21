@@ -792,6 +792,7 @@ h2 { font-weight: 700; letter-spacing: -0.015em; }
 .hero-board .mark-svg .stroke { stroke-width: 16; }
 .hero-board .strike-small .stroke { stroke-width: 6; }
 .hero-board .board-owner .stroke { stroke-width: 13; }
+.hero-board .board-owner.D { font-size: 10px; }
 
 /* The three home buttons: an icon, a title and a line about what each does. */
 .btn-card {
