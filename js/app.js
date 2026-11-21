@@ -1004,6 +1004,47 @@ function emptyItem(text) {
   return li;
 }
 
+// ---------- how to play: smooth open and close ----------
+
+// The box grows and shrinks to its new height instead of snapping. The easing speeds up at
+// the start and slows down at the end, so it feels like a real drawer. Clicking again while it
+// moves turns it around from wherever it is.
+const RULES_MS = 600;
+const RULES_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)'; // keep in sync with the arrow in css/style.css
+
+function smoothRules(details) {
+  const summary = details.querySelector('summary');
+  let anim = null;
+  summary.addEventListener('click', (e) => {
+    if (!details.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    e.preventDefault();
+    const closing = details.open && !details.classList.contains('closing');
+    const from = details.getBoundingClientRect().height; // where it is now, even mid-move
+    if (anim) anim.cancel();
+    details.style.overflow = 'hidden';
+    let to;
+    if (closing) {
+      details.classList.add('closing'); // turns the arrow back now; [open] stays until the end
+      const cs = getComputedStyle(details);
+      to = summary.getBoundingClientRect().height
+        + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
+        + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    } else {
+      details.classList.remove('closing');
+      details.open = true;
+      to = details.getBoundingClientRect().height;
+    }
+    anim = details.animate({ height: [`${from}px`, `${to}px`] }, { duration: RULES_MS, easing: RULES_EASE });
+    anim.onfinish = () => {
+      anim = null;
+      if (closing) details.open = false;
+      details.classList.remove('closing');
+      details.style.overflow = '';
+    };
+  });
+}
+smoothRules(document.querySelector('.rules'));
+
 // ---------- startup ----------
 
 async function resume() {
