@@ -20,6 +20,12 @@
   --frame-shadow: 0 1px 2px rgba(60, 50, 30, .08), 0 10px 30px -8px rgba(60, 50, 30, .22);
   --play-cell: #ffffff;
   --play-glow: rgba(242, 201, 76, .55);
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Cards (how-to, chat, lobby rows...): a soft shadow instead of a plain outline. */
+  --card-border: rgba(60, 50, 30, .08);
+  --card-shadow: 0 1px 2px rgba(60, 50, 30, .05), 0 6px 20px -10px rgba(60, 50, 30, .2);
+  --ok: #1f8a4c;
+  --ok-ink: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -43,6 +49,10 @@
     --frame-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px -8px rgba(0, 0, 0, .6);
     --play-cell: #3a3218;
     --play-glow: rgba(240, 196, 70, .5);
+    --card-border: #34312a;
+    --card-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 8px 24px -12px rgba(0, 0, 0, .6);
+    --ok: #4cc67f;
+    --ok-ink: #0d1a12;
   }
 }
 
@@ -66,6 +76,10 @@
   --frame-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px -8px rgba(0, 0, 0, .6);
   --play-cell: #3a3218;
   --play-glow: rgba(240, 196, 70, .5);
+  --card-border: #34312a;
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 8px 24px -12px rgba(0, 0, 0, .6);
+  --ok: #4cc67f;
+  --ok-ink: #0d1a12;
 }
 
 * { box-sizing: border-box; }
@@ -749,4 +763,173 @@ body {
      of the page; the count sits at its top, level with the players' names. */
   .app.in-game.watching .game-layout { grid-template-columns: minmax(0, 1fr) 260px; }
   .app.in-game.watching .side { height: auto; min-height: 0; }
+}
+
+/* ---------- Typography ---------- */
+
+/* Space Grotesk (Google Fonts) for the title, headings, buttons and the status line;
+   the system font for everything else. */
+.masthead h1,
+h2,
+.btn,
+.status,
+.share-code,
+.code-input,
+.chat-title,
+.rules summary,
+.jd-who,
+.feedback-fab {
+  font-family: var(--font-display);
+}
+.masthead h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.025em; }
+h2 { font-weight: 700; letter-spacing: -0.015em; }
+.status { font-size: 17px; font-weight: 600; }
+
+.link-home { display: inline-flex; align-items: center; gap: 10px; }
+.logo { width: 34px; height: 34px; flex: none; }
+.logo-bg { fill: var(--surface); stroke: var(--card-border); stroke-width: 2; }
+.logo-grid { stroke: var(--muted); stroke-opacity: .45; stroke-width: 5; stroke-linecap: round; fill: none; }
+.logo-x { stroke: var(--x); stroke-width: 7; stroke-linecap: round; fill: none; }
+.logo-o { stroke: var(--o); stroke-width: 6; fill: none; }
+.masthead .logo { filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .12)); }
+
+/* ---------- Home ---------- */
+
+.hero {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  margin: 4px 0 24px;
+}
+.hero .lede { margin: 0; max-width: 36ch; text-align: center; }
+.hero-board {
+  --pad: 5px;
+  width: min(210px, 58vw);
+  transition: opacity 0.4s;
+}
+.hero-board.hero-fade { opacity: 0; }
+.hero-board .small-board { --pad: 3px; gap: 2px; border-radius: 6px; }
+.hero-board .cell { border-radius: 2px; cursor: default !important; box-shadow: none !important; }
+.hero-board .mark-svg .stroke { stroke-width: 16; }
+.hero-board .strike-small .stroke { stroke-width: 6; }
+.hero-board .board-owner .stroke { stroke-width: 13; }
+
+/* The three home buttons: an icon, a title and a line about what each does. */
+.btn-card {
+  display: grid;
+  grid-template-areas: "icon" "title" "sub";
+  justify-items: start;
+  align-content: start;
+  gap: 2px;
+  padding: 16px;
+  text-align: left;
+  border-radius: 14px;
+  box-shadow: var(--card-shadow);
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.btn-card:hover:not(:disabled) { box-shadow: 0 10px 24px -10px rgba(0, 0, 0, .45); }
+.btn-icon {
+  grid-area: icon;
+  width: 22px;
+  height: 22px;
+  padding: 7px;
+  margin-bottom: 8px;
+  box-sizing: content-box;
+  border-radius: 10px;
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#go-start .btn-icon { background: var(--play); stroke: #1d1b18; }
+#go-join .btn-icon { background: var(--x); }
+#go-lobby .btn-icon { background: var(--o); }
+.btn-title { grid-area: title; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+.btn-sub {
+  grid-area: sub;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  opacity: 0.72;
+}
+/* Phones: the buttons are stacked, so the icon sits to the left of the text. */
+@media (max-width: 420px) {
+  .btn-card {
+    grid-template-areas: "icon title" "icon sub";
+    grid-template-columns: auto 1fr;
+    column-gap: 14px;
+    align-items: center;
+    padding: 14px 16px;
+  }
+  .btn-icon { margin-bottom: 0; }
+  .hero { gap: 14px; margin-bottom: 20px; }
+}
+
+/* ---------- Cards ---------- */
+
+.rules,
+.lobby-item,
+.join-details,
+.chat,
+.spectators {
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+}
+.rules, .chat { border-radius: 14px; }
+
+/* ---------- Motion ---------- */
+
+/* Each screen fades in when it's shown. */
+.screen:not([hidden]) { animation: screen-in 0.28s ease-out; }
+@keyframes screen-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+/* Copy buttons: "Copied ✓" in green for a moment. */
+.btn.copied { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); }
+
+/* The result: the status line turns into a banner in the winner's colour. */
+.status.result {
+  width: fit-content;
+  max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 6px 18px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  font-size: 18px;
+  animation: pop 0.4s cubic-bezier(.3, 1.4, .5, 1);
+}
+.status.result-win-X { background: var(--x-soft); border-color: var(--x); color: var(--x); }
+.status.result-win-O { background: var(--o-soft); border-color: var(--o); color: var(--o); }
+.status.result-draw { background: var(--play-soft); border-color: var(--play); }
+.status[class*="result-lose"] { color: var(--muted); }
+
+.confetti {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  overflow: hidden;
+  pointer-events: none;
+}
+.confetti i {
+  position: absolute;
+  top: -16px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  animation: confetti-fall 2.4s cubic-bezier(.25, .4, .6, 1) both;
+}
+@keyframes confetti-fall {
+  0% { transform: translate(0, 0) rotate(0); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translate(var(--drift), 105vh) rotate(var(--spin)); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen:not([hidden]),
+  .status.result { animation: none; }
 }

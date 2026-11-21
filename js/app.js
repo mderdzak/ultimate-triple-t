@@ -1,6 +1,8 @@
 import { playableBoards, isLegalMove, winningLine } from './game.js';
 import { POLL_INTERVAL_MS, HIDDEN_POLL_INTERVAL_MS } from './config.js?v=7';
 import * as api from './api.js?v=9';
+import { markSvg, strikeSvg } from './marks.js?v=1';
+import * as hero from './hero.js?v=1';
 
 const SESSION_KEY = 'utt-session';
 const BASE_TITLE = document.title;
@@ -38,6 +40,7 @@ function show(name) {
   document.querySelector('.app').classList.toggle('in-game', name === 'game');
   document.querySelector('.app').classList.toggle('watching', name === 'game' && Boolean(session?.watching));
   if (name === 'lobby') startLobby(); else stopLobby();
+  if (name === 'home') hero.start(); else hero.stop();
   // On wide screens the how-to sits open beside the board during a game.
   if (name === 'game' && matchMedia(WIDE_LAYOUT).matches) document.querySelector('.rules').open = true;
 }
@@ -185,11 +188,21 @@ $('#leave').addEventListener('click', () => {
   goHome();
 });
 
+// "Copied ✓" for a moment, in green.
+function flashCopied(button, label) {
+  clearTimeout(button.copiedTimer);
+  button.textContent = 'Copied ✓';
+  button.classList.add('copied');
+  button.copiedTimer = setTimeout(() => {
+    button.textContent = label;
+    button.classList.remove('copied');
+  }, 1600);
+}
+
 $('#copy-code').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(session.code);
-    $('#copy-code').textContent = 'Copied';
-    setTimeout(() => { $('#copy-code').textContent = 'Copy'; }, 1500);
+    flashCopied($('#copy-code'), 'Copy');
   } catch {
     $('#copy-code').textContent = 'Copy failed';
   }
@@ -205,8 +218,7 @@ $('#copy-link').addEventListener('click', async () => {
   const link = joinLink();
   try {
     await navigator.clipboard.writeText(link);
-    $('#copy-link').textContent = 'Copied';
-    setTimeout(() => { $('#copy-link').textContent = 'Copy link'; }, 1500);
+    flashCopied($('#copy-link'), 'Copy link');
   } catch {
     // Clipboard blocked: show the link so it can be copied by hand.
     window.prompt('Copy this link and send it to your opponent:', link);
@@ -453,6 +465,7 @@ function render() {
   }
 
   $('#status').textContent = statusText(me, them, myTurn);
+  renderResult(me);
 
   renderBoard(myTurn);
 
@@ -464,6 +477,47 @@ function render() {
   updateChatEnabled();
 
   renderMeta();
+}
+
+// When the game ends, the status line becomes a banner in the result's colour, and a win
+// (or, for a spectator, any win) gets confetti. Only when we see it end, not on a reload.
+let lastStatus = null;
+function renderResult(me) {
+  const el = $('#status');
+  let result = '';
+  // 'gone': the opponent left (so we won), or the game was closed before anyone joined.
+  const winner = state.status === 'finished' ? state.winner
+    : state.status === 'gone' && !session.watching && state.players[opponentRole()].joined ? me : null;
+  if (winner === 'draw') result = 'draw';
+  else if (winner && session.watching) result = `win-${winner}`;
+  else if (winner) result = winner === me ? `win-${me}` : `lose-${winner}`;
+  el.className = result ? `status result result-${result}` : 'status';
+  const key = `${session.code}:${state.status}`;
+  if (lastStatus && lastStatus !== key && lastStatus.startsWith(`${session.code}:active`) && result.startsWith('win')) {
+    confetti(result.slice(4));
+  }
+  lastStatus = key;
+}
+
+function confetti(winner) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const layer = document.createElement('div');
+  layer.className = 'confetti';
+  layer.setAttribute('aria-hidden', 'true');
+  const colours = winner === 'O' ? ['var(--o)', 'var(--o)', 'var(--play)', 'var(--x)'] : ['var(--x)', 'var(--x)', 'var(--play)', 'var(--o)'];
+  for (let i = 0; i < 90; i++) {
+    const bit = document.createElement('i');
+    bit.style.left = `${Math.random() * 100}%`;
+    bit.style.background = colours[i % colours.length];
+    bit.style.setProperty('--drift', `${(Math.random() - 0.5) * 200}px`);
+    bit.style.setProperty('--spin', `${(Math.random() * 2 + 1) * 360 * (Math.random() < 0.5 ? -1 : 1)}deg`);
+    bit.style.animationDelay = `${Math.random() * 400}ms`;
+    bit.style.animationDuration = `${1800 + Math.random() * 1400}ms`;
+    if (i % 3 === 0) bit.style.borderRadius = '50%';
+    layer.append(bit);
+  }
+  document.body.append(layer);
+  setTimeout(() => layer.remove(), 4000);
 }
 
 function statusText(me, them, myTurn) {
@@ -515,45 +569,6 @@ function renderMeta() {
 }
 
 // ---------- marks (drawn as SVG, not letters) ----------
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function svgEl(tag, attrs) {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  return el;
-}
-
-// An X (two rounded strokes) or an O (a ring). pathLength="1" lets the CSS "draw" each stroke in.
-function markSvg(role, label = true) {
-  const svg = svgEl('svg', { viewBox: '0 0 100 100', class: `mark-svg mark-svg-${role}` });
-  if (label) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', role); }
-  else svg.setAttribute('aria-hidden', 'true');
-  if (role === 'X') {
-    svg.append(
-      svgEl('line', { x1: 26, y1: 26, x2: 74, y2: 74, pathLength: 1, class: 'stroke s1' }),
-      svgEl('line', { x1: 74, y1: 26, x2: 26, y2: 74, pathLength: 1, class: 'stroke s2' }),
-    );
-  } else {
-    // Starts at the top and goes clockwise.
-    svg.append(svgEl('circle', { cx: 50, cy: 50, r: 25, pathLength: 1, class: 'stroke s1', transform: 'rotate(-90 50 50)' }));
-  }
-  return svg;
-}
-
-// A line through three cells of a 3 × 3 grid (cells 0-8), in a 0-100 box, run a little past the
-// end cells. Used for a won small board and for the winning line on the big board.
-function strikeSvg(line, role, className) {
-  const centre = (i) => [100 / 6 + (i % 3) * 100 / 3, 100 / 6 + Math.floor(i / 3) * 100 / 3];
-  const [x1, y1] = centre(line[0]);
-  const [x2, y2] = centre(line[2]);
-  const dx = (x2 - x1) * 0.12, dy = (y2 - y1) * 0.12;
-  const svg = svgEl('svg', { viewBox: '0 0 100 100', class: `strike ${className} strike-${role}`, 'aria-hidden': 'true' });
-  const ends = { x1: x1 - dx, y1: y1 - dy, x2: x2 + dx, y2: y2 + dy, pathLength: 1 };
-  // An outline in the board's colour under the line keeps the marks it crosses readable.
-  svg.append(svgEl('line', { ...ends, class: 'stroke halo' }), svgEl('line', { ...ends, class: 'stroke' }));
-  return svg;
-}
 
 // Marks and wins animate in once, when they first appear. render() rebuilds the board often
 // (every poll that changes something, every click), so remember when each thing appeared and

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ultimate Tic Tac Toe</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>#</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231d1b18'/><path d='M38 18v64M62 18v64M18 38h64M18 62h64' stroke='%23f6f4ef' stroke-width='5' stroke-linecap='round' opacity='.35'/><path d='M22 22l12 12M34 22L22 34' stroke='%23ff6b61' stroke-width='6' stroke-linecap='round'/><circle cx='50' cy='50' r='7' fill='none' stroke='%236b9bff' stroke-width='5.5'/><path d='M66 66l12 12M78 66L66 78' stroke='%23ff6b61' stroke-width='6' stroke-linecap='round'/></svg>">
   <script>
     (function () {
       var t = null;
@@ -13,21 +13,40 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=19">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="css/style.css?v=20">
 </head>
 <body>
   <main class="app">
     <header class="masthead">
-      <h1><button class="link-home" id="home-link" type="button">Ultimate Tic Tac Toe</button></h1>
+      <h1><button class="link-home" id="home-link" type="button"><svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" class="logo-bg"/><path d="M38 20v60M62 20v60M20 38h60M20 62h60" class="logo-grid"/><path d="M23 23l11 11M34 23L23 34M66 66l11 11M77 66L66 77" class="logo-x"/><circle cx="50" cy="50" r="6.5" class="logo-o"/></svg>Ultimate Tic Tac Toe</button></h1>
     </header>
 
     <!-- Home -->
     <section class="screen" id="screen-home">
-      <p class="lede">Nine boards, one winner. Win three small boards in a row to take the game.</p>
+      <div class="hero">
+        <!-- A small board that plays a few moves on a loop (js/hero.js). -->
+        <div class="big-board hero-board" id="hero-board" aria-hidden="true"></div>
+        <p class="lede">Nine boards, one winner. Win three small boards in a row to take the game.</p>
+      </div>
       <div class="choice">
-        <button class="btn btn-primary btn-big" id="go-start" type="button">Start game</button>
-        <button class="btn btn-primary btn-big" id="go-join" type="button">Join game</button>
-        <button class="btn btn-primary btn-big" id="go-lobby" type="button">Lobby</button>
+        <button class="btn btn-primary btn-big btn-card" id="go-start" type="button">
+          <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span class="btn-title">Start game</span>
+          <span class="btn-sub">Get a code to send a friend</span>
+        </button>
+        <button class="btn btn-primary btn-big btn-card" id="go-join" type="button">
+          <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h12M11 6l6 6-6 6M20 4v16"/></svg>
+          <span class="btn-title">Join game</span>
+          <span class="btn-sub">Got a code? Jump in</span>
+        </button>
+        <button class="btn btn-primary btn-big btn-card" id="go-lobby" type="button">
+          <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.3c2.4-.3 4.4 1.2 5 4.2"/></svg>
+          <span class="btn-title">Lobby</span>
+          <span class="btn-sub">Find an opponent or watch</span>
+        </button>
       </div>
     </section>
 
@@ -201,6 +220,6 @@
     })();
   </script>
 
-  <script type="module" src="js/app.js?v=17"></script>
+  <script type="module" src="js/app.js?v=18"></script>
 </body>
 </html>
