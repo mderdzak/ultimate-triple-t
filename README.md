@@ -16,6 +16,7 @@ Play Ultimate Tic Tac Toe with a friend in the browser. One player starts a game
   - **whether people can watch:** once both players are in, the game is listed in the lobby for anyone to spectate.
 - **Join game:** the second player enters the code and plays O. The host can also press **Copy link** and send that instead. The link goes to `join.html?code=123456`, which messaging apps preview as "Join my game of Ultimate Tic Tac Toe". Opening it shows "Play against <host>" with the code already filled in, so the friend just taps **Join**.
 - **Lobby:** lists open games waiting for anyone to join, and live games whose players allowed watching. Private games never appear. Spectators see the board update live but never the chat; the worker doesn't even read the chat for them. An open game drops out of the lobby if its host's page hasn't checked in for about 2½ minutes (they closed the tab), and is deleted after 30 minutes if nobody joined.
+- **Spectator count:** players and spectators of a game people can watch see "Number of Spectators" (under the chat, or beside the board for spectators). It isn't stored on GitHub: the worker keeps it in memory in a Cloudflare Durable Object, one per game, and a spectator who stops checking in drops off within 30 seconds.
 - **Submit move:** the worker checks the move against the rules in `js/game.js` and commits the new board.
 - **Waiting:** the waiting player's page checks for the opponent's move every couple of seconds.
 - **Leaving:** a player who leaves a game in progress forfeits, and the other player is shown the win.
@@ -70,4 +71,4 @@ To try both players on one computer, open one tab at `http://localhost:8000` and
 
 ## Limits
 
-GitHub allows 5,000 API calls an hour per token. A waiting player uses about 720 an hour, so roughly 6 games can run at the same time. The lobby is rebuilt at most every 8 seconds however many people have it open (about 450 calls an hour while anyone is looking, plus a read for each game that changed), and the host of an open game checks in once a minute.
+GitHub allows 5,000 API calls an hour per token. A waiting player uses about 720 an hour, so roughly 6 games can run at the same time. The lobby is rebuilt at most every 8 seconds however many people have it open (about 450 calls an hour while anyone is looking, plus a read for each game that changed), and the host of an open game checks in once a minute. The spectator count doesn't use GitHub calls; each page asks for it every 10 seconds, which costs one Durable Object request (the free plan allows 100,000 a day).

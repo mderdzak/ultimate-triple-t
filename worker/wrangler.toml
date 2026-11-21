@@ -15,3 +15,13 @@ crons = ["* * * * *"]
 # The GitHub token is a secret, never put it in this file:
 #   npx wrangler secret put GITHUB_TOKEN
 # For local development, put GITHUB_TOKEN=... in worker/.dev.vars (gitignored).
+
+# Who is watching each game right now (one small object per game, kept in memory).
+# SQLite-backed, so it works on the free plan.
+[[durable_objects.bindings]]
+name = "SPECTATORS"
+class_name = "Spectators"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Spectators"]

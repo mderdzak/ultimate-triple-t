@@ -16,6 +16,9 @@
 //                                                      -> { code, token, role, state }
 //   GET    /games/:code?v=<tag>                        -> { state?, chat?, v } or { unchanged: true, v }
 //   GET    /games/:code?watch=1&v=<tag>                -> the same without chat (spectators; watchable games only)
+//          ...&viewer=<id>                             spectators: also "I'm still watching"; adds { spectators }
+//          ...&count=1                                 players: adds { spectators }
+//   POST   /games/:code/unwatch { viewer }             -> { ok: true }  (a spectator went back to the lobby)
 //   POST   /games/:code/join   { name }                -> { token, role, state }
 //   POST   /games/:code/move   { token, board, cell }  -> { state }
 //   POST   /games/:code/chat   { token, text }         -> { chat }
@@ -40,10 +43,16 @@
 //   - a tab just closes: the cron below catches finished games within a minute, and
 //                        abandoned ones after STALE_GAME_TTL_MS
 //
+// Spectator counts don't touch GitHub (a write every few seconds per spectator would use up
+// the rate limit). Each game has a small Durable Object, Spectators, that remembers in memory
+// which spectators checked in during the last SPECTATOR_TTL_MS. Pages ask for the count every
+// ~10 seconds, not on every poll.
+//
 // Polling is cheap: the page sends back the `v` tag from its last reply, the worker
 // asks GitHub "has this changed?" with conditional requests, and GitHub answers
 // "304 Not Modified" without counting it against the hourly rate limit.
 
+import { DurableObject } from 'cloudflare:workers';
 import { newBoardState, applyMove } from '../../js/game.js';
 
 const PURGE_DELAY_MS = 10 * 1000;                     // a finished game is deleted this long after its last move
@@ -58,6 +67,37 @@ const MAX_CHAT_MESSAGES = 100;
 const OPEN_GAME_LISTED_MS = 150 * 1000;               // an open game leaves the lobby if its host hasn't checked in for this long
 const OPEN_GAME_TTL_MS = 30 * 60 * 1000;              // ...and is deleted if nobody joined and the host has been gone this long
 const LOBBY_CACHE_MS = 8 * 1000;                      // the lobby is rebuilt at most this often
+const SPECTATOR_TTL_MS = 30 * 1000;                   // a spectator who hasn't checked in for this long has left
+const MAX_SPECTATORS = 1000;                          // ids kept per game, so made-up ids can't grow it forever
+
+// One per game (named by its code): who is watching right now. Kept in memory only; if the
+// object is evicted, the count fills back up as spectators check in.
+export class Spectators extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.seen = new Map(); // viewer id -> last check-in (ms)
+  }
+
+  // A spectator checks in. -> how many are watching
+  watching(viewer) {
+    this.seen.delete(viewer); // re-insert so the Map stays oldest-first
+    this.seen.set(viewer, Date.now());
+    return this.count();
+  }
+
+  leave(viewer) {
+    this.seen.delete(viewer);
+  }
+
+  count() {
+    const cutoff = Date.now() - SPECTATOR_TTL_MS;
+    for (const [id, at] of this.seen) {
+      if (at >= cutoff && this.seen.size <= MAX_SPECTATORS) break;
+      this.seen.delete(id);
+    }
+    return this.seen.size;
+  }
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -164,23 +204,33 @@ async function route(request, env, ctx) {
       // Spectators: the board only. The chat is never read or sent.
       const file = await gh.read(branch, STATE_FILE, stateTag || undefined);
       if (!file) throw new HttpError(404, 'No game with that code');
-      if (file.notModified) return json({ unchanged: true, v: `${stateTag}|` });
-      if (!file.data.watchable) throw new HttpError(403, 'This game is private');
-      return json({ state: publicState(file.data), v: `${file.etag || ''}|` });
+      if (!file.notModified && !file.data.watchable) throw new HttpError(403, 'This game is private');
+      const viewer = viewerId(url.searchParams.get('viewer'));
+      const extra = viewer ? await spectatorCount(env, code, (s) => s.watching(viewer)) : {};
+      if (file.notModified) return json({ unchanged: true, v: `${stateTag}|`, ...extra });
+      return json({ state: publicState(file.data), v: `${file.etag || ''}|`, ...extra });
     }
-    const [file, chatFile] = await Promise.all([
+    const [file, chatFile, extra] = await Promise.all([
       gh.read(branch, STATE_FILE, stateTag || undefined),
       readChat(gh, code, chatTag || undefined),
+      url.searchParams.get('count') ? spectatorCount(env, code, (s) => s.count()) : {},
     ]);
     if (!file) throw new HttpError(404, 'No game with that code');
 
     // chat is null if it can't be read; the game keeps working without it.
     const chat = chatFile === 'missing' ? null : chatFile;
-    const out = { v: `${file.etag || stateTag || ''}|${(chat && chat.etag) || chatTag}` };
-    if (file.notModified && (!chat || chat.notModified)) return json({ unchanged: true, v: out.v });
+    const out = { v: `${file.etag || stateTag || ''}|${(chat && chat.etag) || chatTag}`, ...extra };
+    if (file.notModified && (!chat || chat.notModified)) return json({ unchanged: true, ...out });
     if (!file.notModified) out.state = publicState(file.data);
     if (chat && !chat.notModified) out.chat = chat.data.messages;
     return json(out);
+  }
+
+  // POST /games/:code/unwatch — a spectator stopped watching (otherwise they drop off after SPECTATOR_TTL_MS)
+  if (parts.length === 3 && parts[2] === 'unwatch' && request.method === 'POST') {
+    const viewer = viewerId((await readJson(request)).viewer);
+    if (viewer) await spectatorCount(env, code, (s) => s.leave(viewer));
+    return json({ ok: true });
   }
 
   // POST /games/:code/join — second player joins
@@ -362,6 +412,22 @@ async function purgeAfterDelay(env, code, delay = PURGE_DELAY_MS) {
     console.error('purge failed, the cron will retry', err); // the minute cron catches it
   }
 }
+
+// Ask the game's Spectators object something. -> { spectators: n } when the answer is a
+// count, or {} if counting isn't available: the game works the same without it.
+async function spectatorCount(env, code, ask) {
+  if (!env.SPECTATORS) return {};
+  try {
+    const n = await ask(env.SPECTATORS.get(env.SPECTATORS.idFromName(code)));
+    return typeof n === 'number' ? { spectators: n } : {};
+  } catch (err) {
+    console.error('spectator count failed', err);
+    return {};
+  }
+}
+
+// A spectator's page makes up a random id for itself. -> the id, or null if it isn't one
+const viewerId = (value) => (typeof value === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(value) ? value : null);
 
 // Chat is a nice-to-have: if it can't be read, the game keeps working without it.
 // -> file | { notModified } | 'missing' | null (chat unavailable)

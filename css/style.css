@@ -431,12 +431,20 @@ body {
 .game-layout { display: block; }
 .game-main { max-width: 528px; margin: 0 auto; }
 
+/* The column beside (or, on narrow screens, under) the board: the chat, and under it the
+   number of spectators. */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 528px;
+  margin: 24px auto 0;
+}
+
 .chat {
   display: flex;
   flex-direction: column;
-  max-width: 528px;
   height: 340px;
-  margin: 24px auto 0;
   padding: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -451,14 +459,28 @@ body {
     align-items: start;
   }
   .game-main { margin: 0; }
-  .chat {
+  .side {
     position: sticky;
     top: 16px;
     max-width: none;
     height: min(620px, calc(100vh - 48px));
     margin: 0;
   }
+  .chat { flex: 1; min-height: 0; height: auto; }
 }
+
+.spectators {
+  flex: none;
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+.spectators strong { color: var(--ink); font-variant-numeric: tabular-nums; }
 
 .chat-title { margin: 0 0 8px; font-size: 16px; }
 
@@ -558,15 +580,15 @@ body {
     margin-right: auto;
   }
 
-  .app.in-game .chat {
+  .app.in-game .side {
     position: sticky;
     top: 16px;
     max-width: none;
     height: calc(100vh - 150px);
     min-height: 360px;
     margin: 0;
-    padding: 16px;
   }
+  .app.in-game .chat { padding: 16px; }
   .app.in-game .chat-title { font-size: 18px; }
   .app.in-game .chat-form input { padding: 11px 12px; font-size: 15px; }
 }
@@ -574,6 +596,17 @@ body {
 /* Grouped chat messages sit closer together. */
 .msg.continued { margin-top: -5px; }
 
-/* Spectators: no chat, so the board gets the room. */
-.app.watching .game-layout { display: block; }
-.app.watching .game-main { margin: 0 auto; }
+/* Spectators: no chat, just the number of spectators. */
+#leave { white-space: nowrap; }
+@media (max-width: 999px) {
+  /* The board centred, with the count under it. */
+  .app.watching .game-layout { display: block; }
+  .app.watching .game-main { margin: 0 auto; }
+  .app.watching .side { position: static; height: auto; max-width: 528px; margin: 16px auto 0; }
+}
+@media (min-width: 1000px) {
+  /* The right column as wide as the how-to on the left, so the board sits in the middle
+     of the page; the count sits at its top, level with the players' names. */
+  .app.in-game.watching .game-layout { grid-template-columns: minmax(0, 1fr) 260px; }
+  .app.in-game.watching .side { height: auto; min-height: 0; }
+}
