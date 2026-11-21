@@ -2,7 +2,7 @@ import { playableBoards, isLegalMove, winningLine } from './game.js';
 import { POLL_INTERVAL_MS, HIDDEN_POLL_INTERVAL_MS } from './config.js?v=7';
 import * as api from './api.js?v=9';
 import { markSvg, strikeSvg } from './marks.js?v=1';
-import * as hero from './hero.js?v=4';
+import * as hero from './hero.js?v=5';
 
 const SESSION_KEY = 'utt-session';
 const BASE_TITLE = document.title;
