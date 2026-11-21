@@ -12,7 +12,8 @@ const STEP_MS = 800;     // between moves
 // strike and big mark, done 800 ms after the move.
 const DRAW_MS = { X: 440, O: 300 };
 const BOARD_WIN_MS = 800;
-const HIGHLIGHT_PAUSE_MS = 150; // after the move has finished drawing, before the yellow moves on
+const GREY_AFTER_MS = 100;   // after the move has finished drawing, the played board goes grey...
+const YELLOW_AFTER_MS = 100; // ...and this long after that, the next board turns yellow
 const HOLD_MS = 2600;    // how long the final position stays up
 const MAX_MOVES = 60;    // a game that runs this long just ends there (very rare)
 
@@ -86,6 +87,11 @@ function animateIn(el, animate) {
   if (animate) { el.classList.add('animate'); el.style.setProperty('--since', '0ms'); }
 }
 
+// The small boards currently lit yellow.
+function lit() {
+  return [...boardEl.children].flatMap((small, i) => (small.classList.contains('playable') ? [i] : []));
+}
+
 function highlight(boards) {
   for (const [i, small] of [...boardEl.children].entries()) small.classList.toggle('playable', boards.includes(i));
 }
@@ -140,10 +146,15 @@ function tick() {
     state = applyMove(state, b, c);
     drawMove(state.moves[state.moves.length - 1], true);
     if (state.status === 'active' && state.moves.length < MAX_MOVES) {
-      // The board just played in stays yellow until the move has finished drawing, plus a beat;
-      // then the yellow moves straight to where the next player is sent.
+      // The board just played in stays yellow until the move has finished drawing, plus a beat,
+      // then goes grey; a beat later the board the next player is sent to turns yellow. A board
+      // that stays playable (sent back to the same one) stays yellow throughout.
       const drawn = !hadOwner && state.boardWinners[b] ? BOARD_WIN_MS : DRAW_MS[player];
-      timer = setTimeout(() => { highlight(playableBoards(state)); timer = setTimeout(tick, STEP_MS * 0.6); }, drawn + HIGHLIGHT_PAUSE_MS);
+      const next = playableBoards(state);
+      timer = setTimeout(() => {
+        highlight(lit().filter((i) => next.includes(i)));
+        timer = setTimeout(() => { highlight(next); timer = setTimeout(tick, STEP_MS * 0.6); }, YELLOW_AFTER_MS);
+      }, drawn + GREY_AFTER_MS);
     } else {
       highlight([]);
       drawGameWin(true);
