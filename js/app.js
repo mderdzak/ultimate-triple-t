@@ -1,6 +1,8 @@
 import { playableBoards, isLegalMove, winningLine } from './game.js';
 import { POLL_INTERVAL_MS, HIDDEN_POLL_INTERVAL_MS } from './config.js?v=7';
 import * as api from './api.js?v=9';
+import { markSvg, strikeSvg } from './marks.js?v=1';
+import * as hero from './hero.js?v=1';
 
 const SESSION_KEY = 'utt-session';
 const BASE_TITLE = document.title;
@@ -38,6 +40,7 @@ function show(name) {
   document.querySelector('.app').classList.toggle('in-game', name === 'game');
   document.querySelector('.app').classList.toggle('watching', name === 'game' && Boolean(session?.watching));
   if (name === 'lobby') startLobby(); else stopLobby();
+  if (name === 'home') hero.start(); else hero.stop();
   // On wide screens the how-to sits open beside the board during a game.
   if (name === 'game' && matchMedia(WIDE_LAYOUT).matches) document.querySelector('.rules').open = true;
 }
@@ -185,11 +188,21 @@ $('#leave').addEventListener('click', () => {
   goHome();
 });
 
+// "Copied ✓" for a moment, in green.
+function flashCopied(button, label) {
+  clearTimeout(button.copiedTimer);
+  button.textContent = 'Copied ✓';
+  button.classList.add('copied');
+  button.copiedTimer = setTimeout(() => {
+    button.textContent = label;
+    button.classList.remove('copied');
+  }, 1600);
+}
+
 $('#copy-code').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(session.code);
-    $('#copy-code').textContent = 'Copied';
-    setTimeout(() => { $('#copy-code').textContent = 'Copy'; }, 1500);
+    flashCopied($('#copy-code'), 'Copy');
   } catch {
     $('#copy-code').textContent = 'Copy failed';
   }
@@ -205,8 +218,7 @@ $('#copy-link').addEventListener('click', async () => {
   const link = joinLink();
   try {
     await navigator.clipboard.writeText(link);
-    $('#copy-link').textContent = 'Copied';
-    setTimeout(() => { $('#copy-link').textContent = 'Copy link'; }, 1500);
+    flashCopied($('#copy-link'), 'Copy link');
   } catch {
     // Clipboard blocked: show the link so it can be copied by hand.
     window.prompt('Copy this link and send it to your opponent:', link);
@@ -453,6 +465,7 @@ function render() {
   }
 
   $('#status').textContent = statusText(me, them, myTurn);
+  renderResult(me);
 
   renderBoard(myTurn);
 
@@ -464,6 +477,47 @@ function render() {
   updateChatEnabled();
 
   renderMeta();
+}
+
+// When the game ends, the status line becomes a banner in the result's colour, and a win
+// (or, for a spectator, any win) gets confetti. Only when we see it end, not on a reload.
+let lastStatus = null;
+function renderResult(me) {
+  const el = $('#status');
+  let result = '';
+  // 'gone': the opponent left (so we won), or the game was closed before anyone joined.
+  const winner = state.status === 'finished' ? state.winner
+    : state.status === 'gone' && !session.watching && state.players[opponentRole()].joined ? me : null;
+  if (winner === 'draw') result = 'draw';
+  else if (winner && session.watching) result = `win-${winner}`;
+  else if (winner) result = winner === me ? `win-${me}` : `lose-${winner}`;
+  el.className = result ? `status result result-${result}` : 'status';
+  const key = `${session.code}:${state.status}`;
+  if (lastStatus && lastStatus !== key && lastStatus.startsWith(`${session.code}:active`) && result.startsWith('win')) {
+    confetti(result.slice(4));
+  }
+  lastStatus = key;
+}
+
+function confetti(winner) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const layer = document.createElement('div');
+  layer.className = 'confetti';
+  layer.setAttribute('aria-hidden', 'true');
+  const colours = winner === 'O' ? ['var(--o)', 'var(--o)', 'var(--play)', 'var(--x)'] : ['var(--x)', 'var(--x)', 'var(--play)', 'var(--o)'];
+  for (let i = 0; i < 90; i++) {
+    const bit = document.createElement('i');
+    bit.style.left = `${Math.random() * 100}%`;
+    bit.style.background = colours[i % colours.length];
+    bit.style.setProperty('--drift', `${(Math.random() - 0.5) * 200}px`);
+    bit.style.setProperty('--spin', `${(Math.random() * 2 + 1) * 360 * (Math.random() < 0.5 ? -1 : 1)}deg`);
+    bit.style.animationDelay = `${Math.random() * 400}ms`;
+    bit.style.animationDuration = `${1800 + Math.random() * 1400}ms`;
+    if (i % 3 === 0) bit.style.borderRadius = '50%';
+    layer.append(bit);
+  }
+  document.body.append(layer);
+  setTimeout(() => layer.remove(), 4000);
 }
 
 function statusText(me, them, myTurn) {
@@ -514,12 +568,38 @@ function renderMeta() {
   $('#meta').textContent = parts.join(' · ');
 }
 
+// ---------- marks (drawn as SVG, not letters) ----------
+
+// Marks and wins animate in once, when they first appear. render() rebuilds the board often
+// (every poll that changes something, every click), so remember when each thing appeared and
+// carry on its animation from there instead of restarting it.
+const ANIM_MS = 1300;
+const appearedAt = new Map(); // key -> time it first showed up
+let animGame = null;          // which game `appearedAt` belongs to
+
+function animate(el, key, seen, now, firstRender) {
+  seen.add(key);
+  if (!appearedAt.has(key)) appearedAt.set(key, firstRender ? 0 : now);
+  const elapsed = now - appearedAt.get(key);
+  if (elapsed < ANIM_MS) {
+    el.classList.add('animate');
+    el.style.setProperty('--since', `${-elapsed}ms`);
+  }
+}
+
 function renderBoard(myTurn) {
   const boardEl = $('#board');
   boardEl.innerHTML = '';
   const playable = myTurn ? playableBoards(state) : [];
   const last = state.moves[state.moves.length - 1];
   const bigLine = winningLine(state.boardWinners) || [];
+
+  // Whatever is on the board when a game is first shown doesn't animate.
+  const gameKey = `${session.code}:${session.role || 'watch'}`;
+  const firstRender = animGame !== gameKey;
+  if (firstRender) { appearedAt.clear(); animGame = gameKey; }
+  const now = performance.now();
+  const seen = new Set();
 
   for (let b = 0; b < 9; b++) {
     const small = document.createElement('div');
@@ -528,6 +608,8 @@ function renderBoard(myTurn) {
     small.setAttribute('aria-label', `Board ${b + 1}`);
     if (playable.includes(b) && !busy) small.classList.add('playable');
     if (bigLine.includes(b)) small.classList.add('won-line');
+    const owner = state.boardWinners[b];
+    if (owner) small.classList.add('won', `won-${owner}`);
 
     for (let c = 0; c < 9; c++) {
       const cell = document.createElement('button');
@@ -536,29 +618,56 @@ function renderBoard(myTurn) {
       cell.dataset.board = b;
       cell.dataset.cell = c;
       const value = state.boards[b][c];
+      const legal = playable.includes(b) && !value && !busy;
       if (value) {
-        cell.textContent = value;
+        const mark = markSvg(value, false);
+        animate(mark, `m${b}.${c}${value}`, seen, now, firstRender);
+        cell.append(mark);
         cell.classList.add(value, 'filled');
         if (last && last.board === b && last.cell === c) cell.classList.add('last');
-      } else if (pending && pending.board === b && pending.cell === c) {
-        cell.textContent = session.role;
+      } else if (myTurn && pending && pending.board === b && pending.cell === c) {
+        const mark = markSvg(session.role, false);
+        animate(mark, `m${b}.${c}${session.role}`, seen, now, firstRender);
+        cell.append(mark);
         cell.classList.add(session.role, 'pending');
+      } else if (legal) {
+        // A faint preview of your mark, shown on hover.
+        const ghost = markSvg(session.role, false);
+        ghost.classList.add('ghost');
+        cell.classList.add(session.role);
+        cell.append(ghost);
       }
-      const legal = playable.includes(b) && !value && !busy;
       cell.tabIndex = legal ? 0 : -1;
       cell.setAttribute('aria-label', `Board ${b + 1}, square ${c + 1}: ${value || 'empty'}`);
       small.append(cell);
     }
 
-    const owner = state.boardWinners[b];
     if (owner) {
+      const smallLine = owner === 'D' ? null : winningLine(state.boards[b]);
+      if (smallLine) {
+        const strike = strikeSvg(smallLine, owner, 'strike-small');
+        animate(strike, `s${b}`, seen, now, firstRender);
+        small.append(strike);
+      }
       const overlay = document.createElement('div');
       overlay.className = `board-owner ${owner}`;
-      overlay.textContent = owner === 'D' ? 'Draw' : owner;
+      if (owner === 'D') overlay.textContent = 'Draw';
+      else overlay.append(markSvg(owner));
+      animate(overlay, `w${b}`, seen, now, firstRender);
       small.append(overlay);
     }
     boardEl.append(small);
   }
+
+  if (bigLine.length) {
+    const strike = strikeSvg(bigLine, state.boardWinners[bigLine[0]], 'strike-big');
+    animate(strike, 'big', seen, now, firstRender);
+    boardEl.append(strike);
+  }
+
+  // Forget things that are no longer on the board (a selected square that was cleared), so
+  // they animate again if they come back.
+  for (const key of appearedAt.keys()) if (!seen.has(key)) appearedAt.delete(key);
 }
 
 // ---------- chat ----------
@@ -755,7 +864,7 @@ function renderJoinDetails(s, hostRole, guestRole) {
     el.className = `jd-side side-${role}`;
     const mark = document.createElement('span');
     mark.className = `jd-mark mark mark-${role}`;
-    mark.textContent = role;
+    mark.append(markSvg(role));
     const who = document.createElement('span');
     who.className = 'jd-name';
     who.textContent = name;
@@ -843,7 +952,7 @@ function nameWithMark(name, role) {
   const span = document.createElement('span');
   const mark = document.createElement('span');
   mark.className = `mark mark-${role}`;
-  mark.textContent = role;
+  mark.append(markSvg(role));
   span.append(name, ' ', mark);
   return span;
 }
