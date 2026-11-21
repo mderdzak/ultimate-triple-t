@@ -11,7 +11,7 @@ Play Ultimate Tic Tac Toe with a friend in the browser. One player starts a game
 ```
 
 - **Start game:** creates two branches for the game: `game-<code>` (file `state.json`: the board, every move and the player names) and `chat-<code>` (file `chat.json`: the chat). The host plays X and moves first.
-- **Join game:** the second player enters the code and plays O.
+- **Join game:** the second player enters the code and plays O. The host can also press **Copy link** and send that instead: it opens the join form with the code already filled in, so the friend just taps **Join**.
 - **Submit move:** the worker checks the move against the rules in `js/game.js` and commits the new board.
 - **Waiting:** the waiting player's page checks for the opponent's move every couple of seconds.
 - **Leaving:** a player who leaves a game in progress forfeits, and the other player is shown the win.
