@@ -419,11 +419,37 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 .cell.O { color: var(--o); }
 /* The last move: the square tinted in the mover's colour. */
 .cell.last { background: color-mix(in srgb, currentColor 20%, var(--surface)); }
-/* Selected but not submitted yet: a dashed outline and a lighter mark. */
+/* Selected but not submitted yet: a dashed outline that runs around the square clockwise
+   ("marching ants") and a lighter mark. The dashes are four striped edges, each sliding along
+   its own side: top to the right, right side down, bottom to the left, left side up. */
 .cell.pending {
   background: color-mix(in srgb, currentColor 12%, var(--play-cell)) !important;
-  outline: 2px dashed currentColor;
-  outline-offset: -3px;
+}
+.cell.pending::after {
+  --dash: 8px;   /* one dash plus one gap */
+  --line: 2px;
+  content: '';
+  position: absolute;
+  inset: 3px;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, currentColor 50%, transparent 0) 0 0 / var(--dash) var(--line) repeat-x,
+    linear-gradient(0deg, currentColor 50%, transparent 0) 100% 0 / var(--line) var(--dash) repeat-y,
+    linear-gradient(90deg, currentColor 50%, transparent 0) 0 100% / var(--dash) var(--line) repeat-x,
+    linear-gradient(0deg, currentColor 50%, transparent 0) 0 0 / var(--line) var(--dash) repeat-y;
+  animation: march 0.5s linear infinite;
+}
+@keyframes march {
+  to {
+    background-position:
+      var(--dash) 0,
+      100% var(--dash),
+      calc(-1 * var(--dash)) 100%,
+      0 calc(-1 * var(--dash));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cell.pending::after { animation: none; }
 }
 .cell.pending .mark-svg { opacity: 0.6; }
 .cell:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
@@ -700,7 +726,11 @@ body {
 .msg.mine { align-self: flex-end; }
 .msg-name { font-size: 12px; color: var(--muted); margin: 0 6px 2px; }
 .msg.mine .msg-name { text-align: right; }
+.msg.mine .msg-text { margin-left: auto; }
 .msg-text {
+  /* As wide as its own text, not as wide as the name above it. */
+  width: fit-content;
+  max-width: 100%;
   margin: 0;
   padding: 7px 11px;
   border-radius: 14px;
