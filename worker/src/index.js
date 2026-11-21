@@ -35,7 +35,8 @@
 //   - a player leaves:   they forfeit, so the opponent is shown a win; deleted PURGE_DELAY_MS later
 //                        (a game nobody has joined yet, or one that is already over, goes at once)
 //   - the game ends:     PURGE_DELAY_MS after the last move (the other player's page also
-//                        deletes it as soon as it has shown them the result)
+//                        deletes it as soon as it has shown them the result, except in a
+//                        watchable game, which stays the full PURGE_DELAY_MS for spectators)
 //   - a tab just closes: the cron below catches finished games within a minute, and
 //                        abandoned ones after STALE_GAME_TTL_MS
 //
@@ -305,6 +306,16 @@ async function route(request, env, ctx) {
         return json({ deleted: true });
       }
 
+      // A game others can watch: keep the finished game for the rest of PURGE_DELAY_MS so
+      // spectators (who check every couple of seconds) get to see how it ended.
+      if (state.status === 'finished' && state.watchable && ctx) {
+        const left = PURGE_DELAY_MS - (Date.now() - Date.parse(state.updatedAt));
+        if (left > 0) {
+          ctx.waitUntil(purgeAfterDelay(env, code, left));
+          return json({ deleted: true });
+        }
+      }
+
       // Nobody has joined yet, or the game is already over: nothing to forfeit.
       await purgeGame(env, code);
       return json({ deleted: true });
@@ -343,8 +354,8 @@ async function purgeGame(env, code) {
   await Promise.all([gh.deleteBranch(gameBranch(code)), gh.deleteBranch(chatBranch(code))]);
 }
 
-async function purgeAfterDelay(env, code) {
-  await new Promise((resolve) => setTimeout(resolve, PURGE_DELAY_MS));
+async function purgeAfterDelay(env, code, delay = PURGE_DELAY_MS) {
+  await new Promise((resolve) => setTimeout(resolve, delay));
   try {
     await purgeGame(env, code);
   } catch (err) {
