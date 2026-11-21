@@ -387,6 +387,24 @@ h2 { margin: 0 0 16px; font-size: 22px; }
   box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
   cursor: pointer;
 }
+/* Same look as the theme button beside it, in both light and dark mode. */
+.feedback-fab {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  font: 600 14px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-decoration: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+}
 .theme-toggle svg { width: 20px; height: 20px; flex: none; display: none; }
 .theme-toggle[data-state="light"] .icon-sun,
 .theme-toggle[data-state="dark"] .icon-moon { display: block; }
