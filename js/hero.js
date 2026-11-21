@@ -7,6 +7,12 @@ import { markSvg, strikeSvg } from './marks.js?v=1';
 import { LINES, newBoardState, playableBoards, applyMove, lineWinner, winningLine } from './game.js';
 
 const STEP_MS = 800;     // between moves
+// How long a move takes to draw in (the .animate rules in css/style.css): an X is two strokes,
+// 0.3 s each with the second starting 140 ms in; an O is one. Winning a small board adds its
+// strike and big mark, done 800 ms after the move.
+const DRAW_MS = { X: 440, O: 300 };
+const BOARD_WIN_MS = 800;
+const HIGHLIGHT_PAUSE_MS = 200; // after the move has finished drawing, before the next board lights up
 const HOLD_MS = 2600;    // how long the final position stays up
 const MAX_MOVES = 60;    // a game that runs this long just ends there (very rare)
 
@@ -129,12 +135,15 @@ function tick() {
   if (!running) return;
   if (state.status === 'active' && state.moves.length < MAX_MOVES) {
     const [b, c] = chooseMove(state);
+    const player = state.turn;
+    const hadOwner = Boolean(state.boardWinners[b]);
     state = applyMove(state, b, c);
     drawMove(state.moves[state.moves.length - 1], true);
     highlight([]);
     if (state.status === 'active' && state.moves.length < MAX_MOVES) {
-      // Light up where the next player is sent, a beat after the move.
-      timer = setTimeout(() => { highlight(playableBoards(state)); timer = setTimeout(tick, STEP_MS * 0.6); }, STEP_MS * 0.4);
+      // Light up where the next player is sent once the move has finished drawing, plus a beat.
+      const drawn = !hadOwner && state.boardWinners[b] ? BOARD_WIN_MS : DRAW_MS[player];
+      timer = setTimeout(() => { highlight(playableBoards(state)); timer = setTimeout(tick, STEP_MS * 0.6); }, drawn + HIGHLIGHT_PAUSE_MS);
     } else {
       drawGameWin(true);
       timer = setTimeout(tick, HOLD_MS + (state.winner ? 900 : 0));
