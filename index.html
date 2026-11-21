@@ -13,7 +13,7 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=15">
+  <link rel="stylesheet" href="css/style.css?v=16">
 </head>
 <body>
   <main class="app">
@@ -72,11 +72,11 @@
     <!-- Join -->
     <section class="screen" id="screen-join" hidden>
       <h2 id="join-title">Join a game</h2>
-      <p class="lede" id="join-intro" hidden></p>
       <form id="join-form" class="form">
         <label>Game code
           <input name="code" class="code-input" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="000000" autocomplete="off" required>
         </label>
+        <div class="join-details" id="join-details" hidden></div>
         <label id="join-name-field" hidden>Your name
           <input name="name" maxlength="20" autocomplete="nickname">
         </label>
@@ -199,6 +199,6 @@
     })();
   </script>
 
-  <script type="module" src="js/app.js?v=14"></script>
+  <script type="module" src="js/app.js?v=15"></script>
 </body>
 </html>

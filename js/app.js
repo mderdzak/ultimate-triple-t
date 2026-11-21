@@ -439,14 +439,14 @@ function statusText(me, them, myTurn) {
   if (session.watching) return watchStatusText();
   const themName = state.players[them].name || 'your opponent';
   if (state.status === 'gone' && !state.players[them].joined) return 'This game was closed.';
-  if (state.status === 'gone') return `${themName} left the game, so you win. The game and chat were deleted.`;
+  if (state.status === 'gone') return `${themName} left the game, so you won. The game and chat were deleted.`;
   if (state.status === 'finished') {
     if (state.forfeitedBy) {
       const left = state.players[state.forfeitedBy].name;
-      return state.forfeitedBy === me ? 'You left the game, so you lose.' : `${left} left the game, so you win! 🎉`;
+      return state.forfeitedBy === me ? 'You left the game, so you lost.' : `${left} left the game, so you won! 🎉`;
     }
     if (state.winner === 'draw') return "It's a draw. No moves left.";
-    return state.winner === me ? 'You win! 🎉' : `${state.players[state.winner].name} wins.`;
+    return state.winner === me ? 'You won! 🎉' : `${state.players[state.winner].name} won.`;
   }
   if (myTurn) {
     if (pending) return 'Press Submit to play your move.';
@@ -461,11 +461,11 @@ function watchStatusText() {
   const name = (role) => state.players[role].name;
   if (state.status === 'gone') return 'This game has ended.';
   if (state.status === 'finished') {
-    if (state.forfeitedBy) return `${name(state.forfeitedBy)} left the game, so ${name(state.winner)} wins.`;
+    if (state.forfeitedBy) return `${name(state.forfeitedBy)} left the game, so ${name(state.winner)} won.`;
     if (state.winner === 'draw') return "It's a draw. No moves left.";
-    return `${name(state.winner)} wins! 🎉`;
+    return `${name(state.winner)} won! 🎉`;
   }
-  return `${name(state.turn)}'s turn (${state.turn}).`;
+  return `${name(state.turn)}'s turn (${state.turn})`;
 }
 
 function renderMeta() {
@@ -666,8 +666,8 @@ function resetJoinInvite() {
   inviteCode = null;
   $('#join-name-field').hidden = true;
   $('#join-title').textContent = 'Join a game';
-  $('#join-intro').hidden = true;
-  $('#join-intro').textContent = '';
+  $('#join-details').hidden = true;
+  $('#join-details').textContent = '';
   $('#join-error').textContent = '';
 }
 
@@ -685,13 +685,8 @@ async function showJoinInvite(code) {
   const hostRole = s.host === 'O' ? 'O' : 'X';
   const guestRole = hostRole === 'X' ? 'O' : 'X';
   const host = s.players[hostRole].name;
-  const guest = s.players[guestRole].name;
-  const side = guestRole === 'X' ? "You'll play X and go first." : "You'll play O.";
   $('#join-title').textContent = `Play against ${host}`;
-  $('#join-intro').textContent = s.open
-    ? `${host} is waiting for an opponent. Enter your name to join. ${side}`
-    : `Hi ${guest}! ${host} started a game and invited you. ${side}`;
-  $('#join-intro').hidden = false;
+  renderJoinDetails(s, hostRole, guestRole);
   $('#join-error').textContent = '';
   if (s.status !== 'active') $('#join-error').textContent = 'This game is already over.';
   else if (s.players[guestRole].joined) $('#join-error').textContent = 'Someone already joined this game.';
@@ -699,6 +694,56 @@ async function showJoinInvite(code) {
     $('#join-name-field').hidden = false;
     $('#join-form').name.focus();
   }
+}
+
+// The box on the join screen: who invited you, both sides, and whether others can watch.
+function renderJoinDetails(s, hostRole, guestRole) {
+  const box = $('#join-details');
+  box.textContent = '';
+  const line = (className, ...parts) => {
+    const el = document.createElement('div');
+    el.className = className;
+    el.append(...parts);
+    box.append(el);
+    return el;
+  };
+  const bold = (text) => {
+    const b = document.createElement('strong');
+    b.textContent = text;
+    return b;
+  };
+  const side = (role, name) => {
+    const el = document.createElement('div');
+    el.className = `jd-side side-${role}`;
+    const mark = document.createElement('span');
+    mark.className = `jd-mark mark mark-${role}`;
+    mark.textContent = role;
+    const who = document.createElement('span');
+    who.className = 'jd-name';
+    who.textContent = name;
+    const note = document.createElement('span');
+    note.className = 'jd-note';
+    const verb = name === 'You' ? 'go' : 'goes';
+    note.textContent = `${verb} ${role === 'X' ? 'first' : 'second'}`;
+    el.append(mark, who, note);
+    return el;
+  };
+
+  const host = s.players[hostRole].name;
+  if (s.open) line('jd-who', bold(host), ' is looking for an opponent');
+  else line('jd-who', bold(host), ' invited you to play');
+
+  const sides = [side(hostRole, host), side(guestRole, 'You')];
+  if (hostRole === 'O') sides.reverse(); // X on the left
+  const vs = document.createElement('span');
+  vs.className = 'vs';
+  vs.textContent = 'vs';
+  line('jd-sides', sides[0], vs, sides[1]);
+
+  line('jd-visibility', s.watchable
+    ? 'Public: anyone can watch from the lobby (not the chat)'
+    : 'Private: nobody else can watch');
+  box.hidden = false;
 }
 
 // ---------- lobby ----------

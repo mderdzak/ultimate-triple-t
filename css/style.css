@@ -190,6 +190,29 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 .lobby-item .meta { font-size: 13px; }
 .lobby-empty { color: var(--muted); font-size: 14px; padding: 4px 0; }
 #screen-lobby .btn { white-space: nowrap; }
+
+/* Join: the game's details */
+.join-details {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+}
+.jd-who { font-size: 17px; text-align: center; overflow-wrap: anywhere; }
+.jd-sides { display: flex; align-items: center; justify-content: center; gap: 16px; }
+.jd-side { display: grid; justify-items: center; gap: 2px; min-width: 0; flex: 1; }
+.jd-mark { font-size: 30px; line-height: 1; }
+.jd-name { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jd-note { font-size: 12px; color: var(--muted); }
+.jd-visibility {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
 .error { margin: 0; color: var(--error); font-size: 14px; min-height: 1em; }
 .error:empty { display: none; }
 
