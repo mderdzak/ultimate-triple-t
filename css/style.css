@@ -175,12 +175,34 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 .options { margin: 0; padding: 0; border: 0; min-width: 0; }
 .options legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 .segmented {
+  --n: 2;   /* number of options */
+  --i: 0;   /* which one is picked, from 0 */
+  position: relative;
+  isolation: isolate;
   display: flex;
   padding: 3px;
   gap: 3px;
   background: var(--surface);
   border: 1.5px solid var(--line);
   border-radius: var(--radius);
+}
+.segmented:has(> label:nth-child(3)) { --n: 3; }
+.segmented:has(> label:nth-child(2) input:checked) { --i: 1; }
+.segmented:has(> label:nth-child(3) input:checked) { --i: 2; }
+/* The black highlight is one block that slides to the picked option. The options are
+   equal widths (flex: 1), so it is one option wide and moves by option + gap. */
+.segmented::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px - (var(--n) - 1) * 3px) / var(--n));
+  border-radius: 7px;
+  background: var(--primary);
+  transform: translateX(calc(var(--i) * (100% + 3px)));
+  transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .form .segmented label { display: block; flex: 1; min-width: 0; font-weight: 600; }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
@@ -191,8 +213,17 @@ h2 { margin: 0 0 16px; font-size: 22px; }
   text-align: center;
   color: var(--muted);
   cursor: pointer;
+  transition: color 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.segmented input:checked + span { background: var(--primary); color: var(--primary-ink); }
+.segmented input:checked + span { color: var(--primary-ink); }
+@media (prefers-reduced-motion: reduce) {
+  .segmented::before, .segmented span { transition: none; }
+}
+/* Browsers without :has() can't tell where to slide, so they colour the picked option directly. */
+@supports not selector(:has(*)) {
+  .segmented::before { display: none; }
+  .segmented input:checked + span { background: var(--primary); }
+}
 .segmented input:focus-visible + span { outline: 2px solid var(--play); outline-offset: 1px; }
 .form label.check { display: flex; align-items: flex-start; gap: 10px; font-weight: 600; cursor: pointer; }
 .form .check input { width: 20px; height: 20px; margin: 2px 0 0; padding: 0; flex: none; accent-color: var(--primary); }
