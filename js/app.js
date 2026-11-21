@@ -1,13 +1,13 @@
 import { playableBoards, isLegalMove, winningLine } from './game.js';
 import { POLL_INTERVAL_MS, HIDDEN_POLL_INTERVAL_MS } from './config.js?v=7';
-import * as api from './api.js?v=7';
+import * as api from './api.js?v=8';
 
 const SESSION_KEY = 'utt-session';
 const BASE_TITLE = document.title;
 const WIDE_LAYOUT = '(min-width: 1000px)'; // keep in sync with css/style.css
 
 // Current game, if any.
-let session = null;   // { code, token, role }
+let session = null;   // { code, token, role }, or { code, watching: true } for a spectator
 let state = null;     // public game state from the server
 let pending = null;   // { board, cell } selected but not yet submitted
 let busy = false;     // a submit is in flight
@@ -15,6 +15,8 @@ let pollTimer = null;
 let polling = false;  // a poll request is in flight
 let syncTag = '';     // `v` from the last poll reply, so unchanged polls are cheap
 let lastChecked = null;
+let lastHere = 0;     // when the host of an open game last told the server they're still waiting
+const HERE_INTERVAL_MS = 60 * 1000;
 
 // Chat
 let chat = [];        // messages from the server
@@ -31,6 +33,8 @@ function show(name) {
     el.hidden = el.id !== `screen-${name}`;
   }
   document.querySelector('.app').classList.toggle('in-game', name === 'game');
+  document.querySelector('.app').classList.toggle('watching', name === 'game' && Boolean(session?.watching));
+  if (name === 'lobby') startLobby(); else stopLobby();
   // On wide screens the how-to sits open beside the board during a game.
   if (name === 'game' && matchMedia(WIDE_LAYOUT).matches) document.querySelector('.rules').open = true;
 }
@@ -70,9 +74,15 @@ $('#start-form').addEventListener('submit', async (e) => {
   $('#start-error').textContent = '';
   button.disabled = true;
   try {
-    const { code, token, role, state: s } = await api.createGame(form.hostName.value, form.guestName.value);
+    const open = form.opponent.value === 'anyone';
+    const { code, token, role, state: s } = await api.createGame(form.hostName.value, open ? '' : form.guestName.value, {
+      open,
+      side: form.side.value,
+      watchable: form.watchable.checked,
+    });
     enterGame({ code, token, role }, s);
     form.reset();
+    updateStartForm();
   } catch (err) {
     $('#start-error').textContent = err.message;
   } finally {
@@ -92,9 +102,18 @@ $('#join-form').addEventListener('submit', async (e) => {
   }
   button.disabled = true;
   try {
-    const { token, role, state: s } = await api.joinGame(code);
+    // An open game needs the joiner's name: look the game up first if that hasn't happened yet.
+    if (inviteCode !== code) await showJoinInvite(code);
+    const nameField = $('#join-name-field');
+    if (!nameField.hidden && !form.name.value.trim()) {
+      $('#join-error').textContent = 'Enter your name to join.';
+      form.name.focus();
+      return;
+    }
+    const { token, role, state: s } = await api.joinGame(code, nameField.hidden ? undefined : form.name.value);
     enterGame({ code, token, role }, s);
     form.reset();
+    resetJoinInvite();
   } catch (err) {
     $('#join-error').textContent = err.status === 404 ? 'No game with that code. Check the digits.' : err.message;
   } finally {
@@ -104,16 +123,57 @@ $('#join-form').addEventListener('submit', async (e) => {
 
 $('#join-form').code.addEventListener('input', (e) => {
   e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
+  // Once all six digits are in, show who the game is against (and ask for a name if it's open).
+  const code = e.target.value;
+  if (code.length === 6 && code !== inviteCode) showJoinInvite(code);
+  else if (code.length < 6 && inviteCode) resetJoinInvite();
 });
 
+// ---------- start options ----------
+
+function updateStartForm() {
+  const form = $('#start-form');
+  const anyone = form.opponent.value === 'anyone';
+  $('#guest-name-field').hidden = anyone;
+  form.guestName.required = !anyone;
+  const side = form.side.value;
+  const who = anyone ? 'your opponent' : (form.guestName.value.trim() || 'your opponent');
+  const sideText = side === 'X' ? 'You play X and go first.'
+    : side === 'O' ? `You play O, and ${who} plays X and goes first.`
+    : 'X or O is picked at random when you create the game. X goes first.';
+  const shareText = anyone
+    ? 'Your game is listed in the lobby until someone joins. You also get a code you can send.'
+    : `You'll get a 6-digit code to send to ${who}.`;
+  $('#start-hint').textContent = `${sideText} ${shareText}`;
+}
+$('#start-form').addEventListener('input', updateStartForm);
+$('#start-form').addEventListener('change', updateStartForm);
+
 $('#go-start').addEventListener('click', () => { show('start'); $('#start-form').hostName.focus(); });
-$('#go-join').addEventListener('click', () => { resetJoinInvite(); show('join'); $('#join-form').code.focus(); });
+$('#go-join').addEventListener('click', () => { resetJoinInvite(); $('#join-form').reset(); show('join'); $('#join-form').code.focus(); });
+$('#go-lobby').addEventListener('click', () => show('lobby'));
+$('#lobby-start').addEventListener('click', () => { show('start'); $('#start-form').hostName.focus(); });
 $('#home-link').addEventListener('click', () => { if (!session) show('home'); });
-for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', () => show('home'));
+for (const b of document.querySelectorAll('[data-back]')) {
+  b.addEventListener('click', () => {
+    // Back from a join or start opened from the lobby goes back to the lobby.
+    if (cameFromLobby && b.closest('#screen-join, #screen-start')) show('lobby');
+    else show('home');
+    cameFromLobby = false;
+  });
+}
 
 $('#leave').addEventListener('click', () => {
+  if (session?.watching) {
+    stopPolling();
+    session = null;
+    state = null;
+    syncTag = '';
+    show('lobby');
+    return;
+  }
   if (state?.status === 'active') {
-    const forfeit = state.players.O.joined ? ' You will forfeit and your opponent wins.' : '';
+    const forfeit = state.players[opponentRole()].joined ? ' You will forfeit and your opponent wins.' : '';
     if (!confirm(`Leave this game?${forfeit} The game and chat are deleted.`)) return;
     api.deleteGame(session.code, session.token).catch(() => {});
   }
@@ -157,15 +217,36 @@ function enterGame(newSession, newState) {
   chat = [];
   outbox = [];
   syncTag = '';
-  saveSession();
+  lastHere = Date.now(); // creating or joining counts as checking in
+  cameFromLobby = false;
+  if (!session.watching) saveSession();
   show('game');
   render();
-  renderChat();
+  if (!session.watching) renderChat();
   schedulePolling(0);
 }
 
+// Spectate a game from the lobby: the board only, no chat, no moves.
+async function watchGame(code) {
+  $('#lobby-error').textContent = '';
+  try {
+    const { state: s, v } = await api.watchGame(code);
+    enterGame({ code, watching: true }, s);
+    syncTag = v;
+  } catch (err) {
+    $('#lobby-error').textContent = err.status === 404 ? 'That game just ended.' : err.message;
+    refreshLobby();
+  }
+}
+
+// The host of an open game is waiting for anyone to join (and so is listed in the lobby).
+function waitingForAnyone() {
+  return Boolean(session && !session.watching && state && state.open && state.status === 'active'
+    && !state.players[opponentRole()].joined);
+}
+
 function isMyTurn() {
-  return state.status === 'active' && state.turn === session.role;
+  return !session.watching && state.status === 'active' && state.turn === session.role;
 }
 
 function opponentRole() {
@@ -217,24 +298,33 @@ async function poll() {
   polling = true;
   let keepGoing = true;
   try {
-    const res = await api.getGame(session.code, syncTag);
+    const watching = session.watching;
+    const res = await (watching ? api.watchGame(session.code, syncTag) : api.getGame(session.code, syncTag));
     if (!session) return;
     lastChecked = new Date();
     $('#game-error').textContent = '';
     applyPoll(res);
 
-    // We watched the game end: we're the last one who needs the folder, so remove it.
-    if (state.status === 'finished') {
+    // Keep an open game listed in the lobby while its host is here.
+    if (waitingForAnyone() && Date.now() - lastHere > HERE_INTERVAL_MS) {
+      lastHere = Date.now();
+      api.stillHere(session.code, session.token).catch(() => {});
+    }
+
+    if (watching && state.status === 'finished') {
+      keepGoing = false; // the players' pages clean up; a spectator just stops checking
+    } else if (state.status === 'finished') {
+      // We watched the game end: we're the last one who needs the folder, so remove it.
       api.deleteGame(session.code, session.token).catch(() => {});
       clearSession();
       renderChat();
       keepGoing = false;
     }
   } catch (err) {
-    if (err.status === 404) {
+    if (err.status === 404 || (err.status === 403 && session.watching)) {
       // The other player left (which deletes the game), or it expired.
       state.status = 'gone';
-      clearSession();
+      if (!session.watching) clearSession();
       render();
       keepGoing = false;
     } else {
@@ -252,6 +342,7 @@ document.addEventListener('visibilitychange', () => {
   unread = 0;
   updateTitle();
   if (session) schedulePolling(0);
+  if (lobbyActive) refreshLobby();
 });
 
 async function submitMove() {
@@ -301,15 +392,26 @@ function render() {
   const them = opponentRole();
   const myTurn = isMyTurn();
 
+  const watching = Boolean(session.watching);
+
   // Share box: host sees the code until the opponent joins.
-  $('#share').hidden = !(me === 'X' && !state.players.O.joined && state.status === 'active');
+  $('#share').hidden = watching || !(!state.players[them].joined && state.status === 'active');
   $('#share-code').textContent = session.code;
-  $('#share-name').textContent = state.players.O.name;
+  if (state.open) {
+    $('#share-label').textContent = 'Listed in the lobby. You can also send this code';
+  } else {
+    $('#share-label').textContent = 'Send this code to ';
+    const name = document.createElement('span');
+    name.id = 'share-name';
+    name.textContent = state.players[them].name;
+    $('#share-label').append(name);
+  }
+  $('#chat').hidden = watching;
 
   for (const role of ['X', 'O']) {
     const el = $(`#player-${role}`);
     el.querySelector('.pname').innerHTML = '';
-    el.querySelector('.pname').append(state.players[role].name);
+    el.querySelector('.pname').append(state.players[role].name || 'Open seat');
     if (role === me) {
       const you = document.createElement('span');
       you.className = 'you';
@@ -326,15 +428,17 @@ function render() {
   $('#submit-move').disabled = !pending || busy || !myTurn;
   $('#submit-move').textContent = busy ? 'Submitting…' : 'Submit move';
   $('#clear-move').disabled = !pending || busy;
-  document.querySelector('.actions').hidden = state.status !== 'active';
-  $('#leave').textContent = state.status === 'active' ? 'Leave game' : 'Back to home';
+  document.querySelector('.actions').hidden = watching || state.status !== 'active';
+  $('#leave').textContent = watching ? 'Back to lobby' : state.status === 'active' ? 'Leave game' : 'Back to home';
   updateChatEnabled();
 
   renderMeta();
 }
 
 function statusText(me, them, myTurn) {
-  const themName = state.players[them].name;
+  if (session.watching) return watchStatusText();
+  const themName = state.players[them].name || 'your opponent';
+  if (state.status === 'gone' && !state.players[them].joined) return 'This game was closed.';
   if (state.status === 'gone') return `${themName} left the game, so you win. The game and chat were deleted.`;
   if (state.status === 'finished') {
     if (state.forfeitedBy) {
@@ -348,12 +452,24 @@ function statusText(me, them, myTurn) {
     if (pending) return 'Press Submit to play your move.';
     return state.nextBoard === null ? 'Your turn. Play in any open board.' : 'Your turn. Play in the highlighted board.';
   }
-  if (!state.players.O.joined && me === 'X') return `Waiting for ${themName} to join…`;
+  if (!state.players[them].joined) return state.open ? 'Waiting for someone to join from the lobby…' : `Waiting for ${themName} to join…`;
   return `Waiting for ${themName} to move…`;
 }
 
+// What a spectator sees above the board.
+function watchStatusText() {
+  const name = (role) => state.players[role].name;
+  if (state.status === 'gone') return 'This game has ended.';
+  if (state.status === 'finished') {
+    if (state.forfeitedBy) return `${name(state.forfeitedBy)} left the game, so ${name(state.winner)} wins.`;
+    if (state.winner === 'draw') return "It's a draw. No moves left.";
+    return `${name(state.winner)} wins! 🎉`;
+  }
+  return `${name(state.turn)}'s turn (${state.turn}).`;
+}
+
 function renderMeta() {
-  const parts = [`Game ${session.code}`];
+  const parts = [session.watching ? `Watching game ${session.code}` : `Game ${session.code}`];
   if (needsPolling() && lastChecked) {
     parts.push(`checked ${lastChecked.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`);
   }
@@ -548,6 +664,7 @@ let inviteCode = null;
 
 function resetJoinInvite() {
   inviteCode = null;
+  $('#join-name-field').hidden = true;
   $('#join-title').textContent = 'Join a game';
   $('#join-intro').hidden = true;
   $('#join-intro').textContent = '';
@@ -565,13 +682,134 @@ async function showJoinInvite(code) {
     return; // Otherwise keep the plain join form; pressing Join will report any problem.
   }
   if (inviteCode !== code || !s) return;
-  const host = s.players.X.name;
-  const guest = s.players.O.name;
+  const hostRole = s.host === 'O' ? 'O' : 'X';
+  const guestRole = hostRole === 'X' ? 'O' : 'X';
+  const host = s.players[hostRole].name;
+  const guest = s.players[guestRole].name;
+  const side = guestRole === 'X' ? "You'll play X and go first." : "You'll play O.";
   $('#join-title').textContent = `Play against ${host}`;
-  $('#join-intro').textContent = `Hi ${guest}! ${host} started a game and invited you. You'll play O.`;
+  $('#join-intro').textContent = s.open
+    ? `${host} is waiting for an opponent. Enter your name to join. ${side}`
+    : `Hi ${guest}! ${host} started a game and invited you. ${side}`;
   $('#join-intro').hidden = false;
+  $('#join-error').textContent = '';
   if (s.status !== 'active') $('#join-error').textContent = 'This game is already over.';
-  else if (s.players.O.joined) $('#join-error').textContent = 'Someone already joined this game.';
+  else if (s.players[guestRole].joined) $('#join-error').textContent = 'Someone already joined this game.';
+  else if (s.open) {
+    $('#join-name-field').hidden = false;
+    $('#join-form').name.focus();
+  }
+}
+
+// ---------- lobby ----------
+
+const LOBBY_INTERVAL_MS = 10 * 1000;
+let lobbyTimer = null;
+let lobbyActive = false;
+let lobbyRun = 0;     // so only the latest refresh schedules the next one
+let cameFromLobby = false;
+
+function startLobby() {
+  if (lobbyActive) return;
+  lobbyActive = true;
+  refreshLobby();
+}
+
+function stopLobby() {
+  lobbyActive = false;
+  clearTimeout(lobbyTimer);
+  lobbyTimer = null;
+}
+
+async function refreshLobby() {
+  clearTimeout(lobbyTimer);
+  lobbyTimer = null;
+  if (!lobbyActive) return;
+  const run = ++lobbyRun;
+  try {
+    const lobby = await api.getLobby();
+    if (!lobbyActive || run !== lobbyRun) return;
+    $('#lobby-error').textContent = '';
+    renderLobby(lobby);
+    $('#lobby-meta').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`;
+  } catch (err) {
+    if (!lobbyActive || run !== lobbyRun) return;
+    $('#lobby-error').textContent = `${err.message} Retrying…`;
+  }
+  if (lobbyActive && run === lobbyRun && !document.hidden) lobbyTimer = setTimeout(refreshLobby, LOBBY_INTERVAL_MS);
+}
+
+function lobbyItem(namesEl, metaText, buttonText, primary, onClick) {
+  const li = document.createElement('li');
+  li.className = 'lobby-item';
+  const info = document.createElement('div');
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  meta.textContent = metaText;
+  info.append(namesEl, meta);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `btn btn-small${primary ? ' btn-primary' : ''}`;
+  button.textContent = buttonText;
+  button.addEventListener('click', onClick);
+  li.append(info, button);
+  return li;
+}
+
+function nameWithMark(name, role) {
+  const span = document.createElement('span');
+  const mark = document.createElement('span');
+  mark.className = `mark mark-${role}`;
+  mark.textContent = role;
+  span.append(name, ' ', mark);
+  return span;
+}
+
+function minutesAgo(iso) {
+  const min = Math.floor((Date.now() - Date.parse(iso)) / 60000);
+  return min < 1 ? 'just now' : `${min} min`;
+}
+
+function renderLobby({ open, live }) {
+  const openList = $('#lobby-open');
+  openList.innerHTML = '';
+  for (const g of open) {
+    const names = document.createElement('div');
+    names.className = 'lobby-names';
+    names.append(nameWithMark(g.hostName, g.hostRole));
+    const you = g.hostRole === 'X' ? 'O' : 'X';
+    const meta = `You'd play ${you}${you === 'X' ? ' and go first' : ''} · waiting ${minutesAgo(g.createdAt)}`;
+    openList.append(lobbyItem(names, meta, 'Play', true, () => {
+      cameFromLobby = true;
+      resetJoinInvite();
+      $('#join-form').reset();
+      show('join');
+      $('#join-form').code.value = g.code;
+      showJoinInvite(g.code);
+    }));
+  }
+  if (!open.length) openList.append(emptyItem('Nobody is waiting right now. Start a game and pick “Anyone” to be listed here.'));
+
+  const liveList = $('#lobby-live');
+  liveList.innerHTML = '';
+  for (const g of live) {
+    const names = document.createElement('div');
+    names.className = 'lobby-names';
+    const vs = document.createElement('span');
+    vs.className = 'vs';
+    vs.textContent = 'vs';
+    names.append(nameWithMark(g.X, 'X'), ' ', vs, ' ', nameWithMark(g.O, 'O'));
+    const meta = `${g.moves} move${g.moves === 1 ? '' : 's'} · ${g[g.turn]}'s turn`;
+    liveList.append(lobbyItem(names, meta, 'Watch', false, () => watchGame(g.code)));
+  }
+  if (!live.length) liveList.append(emptyItem('No games to watch right now.'));
+}
+
+function emptyItem(text) {
+  const li = document.createElement('li');
+  li.className = 'lobby-empty';
+  li.textContent = text;
+  return li;
 }
 
 // ---------- startup ----------
@@ -587,6 +825,8 @@ async function resume() {
     show('home');
   }
 }
+
+updateStartForm();
 
 // A link like ?join=123456 opens straight to the join form.
 const joinParam = new URLSearchParams(location.search).get('join');

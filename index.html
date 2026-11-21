@@ -13,7 +13,7 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=13">
+  <link rel="stylesheet" href="css/style.css?v=14">
 </head>
 <body>
   <main class="app">
@@ -27,6 +27,7 @@
       <div class="choice">
         <button class="btn btn-primary btn-big" id="go-start" type="button">Start game</button>
         <button class="btn btn-big" id="go-join" type="button">Join game</button>
+        <button class="btn btn-big" id="go-lobby" type="button">Lobby</button>
       </div>
     </section>
 
@@ -37,10 +38,29 @@
         <label>Your name
           <input name="hostName" maxlength="20" autocomplete="nickname" required>
         </label>
-        <label>Opponent's name
+        <fieldset class="options">
+          <legend>Who are you playing?</legend>
+          <div class="segmented">
+            <label><input type="radio" name="opponent" value="friend" checked><span>A friend</span></label>
+            <label><input type="radio" name="opponent" value="anyone"><span>Anyone</span></label>
+          </div>
+        </fieldset>
+        <label id="guest-name-field">Opponent's name
           <input name="guestName" maxlength="20" required>
         </label>
-        <p class="hint">You play X and go first. You'll get a 6-digit code to send to your opponent.</p>
+        <fieldset class="options">
+          <legend>Your side</legend>
+          <div class="segmented">
+            <label><input type="radio" name="side" value="X" checked><span>X</span></label>
+            <label><input type="radio" name="side" value="O"><span>O</span></label>
+            <label><input type="radio" name="side" value="random"><span>Random</span></label>
+          </div>
+        </fieldset>
+        <label class="check">
+          <input type="checkbox" name="watchable">
+          <span>Let people watch from the lobby<br><small>Once you're both in, anyone can watch the board. They can't see the chat.</small></span>
+        </label>
+        <p class="hint" id="start-hint">You play X and go first. You'll get a 6-digit code to send to your opponent.</p>
         <p class="error" id="start-error" role="alert"></p>
         <div class="row">
           <button class="btn" type="button" data-back>Back</button>
@@ -57,6 +77,9 @@
         <label>Game code
           <input name="code" class="code-input" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="000000" autocomplete="off" required>
         </label>
+        <label id="join-name-field" hidden>Your name
+          <input name="name" maxlength="20" autocomplete="nickname">
+        </label>
         <p class="error" id="join-error" role="alert"></p>
         <div class="row">
           <button class="btn" type="button" data-back>Back</button>
@@ -65,13 +88,30 @@
       </form>
     </section>
 
+    <!-- Lobby -->
+    <section class="screen" id="screen-lobby" hidden>
+      <h2>Lobby</h2>
+      <h3 class="lobby-heading">Waiting for an opponent</h3>
+      <ul class="lobby-list" id="lobby-open"></ul>
+      <h3 class="lobby-heading">Live games</h3>
+      <ul class="lobby-list" id="lobby-live"></ul>
+      <p class="error" id="lobby-error" role="alert"></p>
+      <div class="footer-row">
+        <span class="meta" id="lobby-meta"></span>
+        <div class="row">
+          <button class="btn" type="button" data-back>Back</button>
+          <button class="btn btn-primary" id="lobby-start" type="button">Start a game</button>
+        </div>
+      </div>
+    </section>
+
     <!-- Game -->
     <section class="screen" id="screen-game" hidden>
      <div class="game-layout">
       <div class="game-main">
       <div class="share" id="share" hidden>
         <div>
-          <div class="share-label">Send this code to <span id="share-name"></span></div>
+          <div class="share-label" id="share-label">Send this code to <span id="share-name"></span></div>
           <div class="share-code" id="share-code"></div>
         </div>
         <div class="share-buttons">
@@ -159,6 +199,6 @@
     })();
   </script>
 
-  <script type="module" src="js/app.js?v=13"></script>
+  <script type="module" src="js/app.js?v=14"></script>
 </body>
 </html>
