@@ -12,7 +12,7 @@ const STEP_MS = 800;     // between moves
 // strike and big mark, done 800 ms after the move.
 const DRAW_MS = { X: 440, O: 300 };
 const BOARD_WIN_MS = 800;
-const HIGHLIGHT_PAUSE_MS = 200; // after the move has finished drawing, before the next board lights up
+const HIGHLIGHT_PAUSE_MS = 150; // after the move has finished drawing, before the yellow moves on
 const HOLD_MS = 2600;    // how long the final position stays up
 const MAX_MOVES = 60;    // a game that runs this long just ends there (very rare)
 
@@ -139,12 +139,13 @@ function tick() {
     const hadOwner = Boolean(state.boardWinners[b]);
     state = applyMove(state, b, c);
     drawMove(state.moves[state.moves.length - 1], true);
-    highlight([]);
     if (state.status === 'active' && state.moves.length < MAX_MOVES) {
-      // Light up where the next player is sent once the move has finished drawing, plus a beat.
+      // The board just played in stays yellow until the move has finished drawing, plus a beat;
+      // then the yellow moves straight to where the next player is sent.
       const drawn = !hadOwner && state.boardWinners[b] ? BOARD_WIN_MS : DRAW_MS[player];
       timer = setTimeout(() => { highlight(playableBoards(state)); timer = setTimeout(tick, STEP_MS * 0.6); }, drawn + HIGHLIGHT_PAUSE_MS);
     } else {
+      highlight([]);
       drawGameWin(true);
       timer = setTimeout(tick, HOLD_MS + (state.winner ? 900 : 0));
     }
