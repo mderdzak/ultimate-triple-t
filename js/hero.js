@@ -6,7 +6,7 @@
 import { markSvg, strikeSvg } from './marks.js?v=1';
 import { LINES, newBoardState, playableBoards, applyMove, lineWinner, winningLine } from './game.js';
 
-const STEP_MS = 600;     // between moves
+const STEP_MS = 800;     // between moves
 const HOLD_MS = 2600;    // how long the final position stays up
 const MAX_MOVES = 60;    // a game that runs this long just ends there (very rare)
 
