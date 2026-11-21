@@ -20,7 +20,8 @@
   --frame-shadow: 0 1px 2px rgba(60, 50, 30, .08), 0 10px 30px -8px rgba(60, 50, 30, .22);
   --play-cell: #ffffff;
   --play-glow: rgba(242, 201, 76, .55);
-  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* A serif in the style of Claude's classic chat font (Tiempos), which is licensed. */
+  --font: "Source Serif 4", "Iowan Old Style", Georgia, serif;
   /* Cards (how-to, chat, lobby rows...): a soft shadow instead of a plain outline. */
   --card-border: rgba(60, 50, 30, .08);
   --card-shadow: 0 1px 2px rgba(60, 50, 30, .05), 0 6px 20px -10px rgba(60, 50, 30, .2);
@@ -767,9 +768,10 @@ body {
 
 /* ---------- Typography ---------- */
 
-/* Inter (Google Fonts) for the whole site, set on body. */
-.masthead h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; }
-h2 { font-weight: 700; letter-spacing: -0.015em; }
+/* Source Serif 4 (Google Fonts) for the whole site, set on body. Headings use semibold, not
+   bold: a serif at 700 reads heavy. */
+.masthead h1 { font-size: 31px; font-weight: 600; letter-spacing: -0.015em; }
+h2 { font-weight: 600; letter-spacing: -0.01em; }
 .status { font-size: 17px; font-weight: 600; }
 
 /* ---------- Home ---------- */
@@ -833,7 +835,7 @@ h2 { font-weight: 700; letter-spacing: -0.015em; }
 #go-start .btn-icon { background: var(--play); stroke: #1d1b18; }
 #go-join .btn-icon { background: var(--x); }
 #go-lobby .btn-icon { background: var(--o); }
-.btn-title { grid-area: title; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+.btn-title { grid-area: title; font-size: 19px; font-weight: 600; }
 .btn-sub {
   grid-area: sub;
   font-size: 13px;
