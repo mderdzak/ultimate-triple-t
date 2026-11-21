@@ -51,7 +51,8 @@
 
     <!-- Join -->
     <section class="screen" id="screen-join" hidden>
-      <h2>Join a game</h2>
+      <h2 id="join-title">Join a game</h2>
+      <p class="lede" id="join-intro" hidden></p>
       <form id="join-form" class="form">
         <label>Game code
           <input name="code" class="code-input" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="000000" autocomplete="off" required>
@@ -158,6 +159,6 @@
     })();
   </script>
 
-  <script type="module" src="js/app.js?v=12"></script>
+  <script type="module" src="js/app.js?v=13"></script>
 </body>
 </html>

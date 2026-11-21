@@ -107,7 +107,7 @@ $('#join-form').code.addEventListener('input', (e) => {
 });
 
 $('#go-start').addEventListener('click', () => { show('start'); $('#start-form').hostName.focus(); });
-$('#go-join').addEventListener('click', () => { show('join'); $('#join-form').code.focus(); });
+$('#go-join').addEventListener('click', () => { resetJoinInvite(); show('join'); $('#join-form').code.focus(); });
 $('#home-link').addEventListener('click', () => { if (!session) show('home'); });
 for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', () => show('home'));
 
@@ -130,9 +130,10 @@ $('#copy-code').addEventListener('click', async () => {
   }
 });
 
-// A link that opens straight to the join form with this game's code filled in.
+// A link to join.html, which previews in messaging apps as an invitation and then opens
+// the join form with this game's code filled in.
 function joinLink() {
-  return `${location.origin}${location.pathname}?join=${session.code}`;
+  return new URL(`join.html?code=${session.code}`, location.href).href;
 }
 
 $('#copy-link').addEventListener('click', async () => {
@@ -540,6 +541,39 @@ function openRepoLinks() {
   box.hidden = false;
 }
 
+// ---------- join link invite ----------
+
+// When the join form is opened from a link, look the game up and show who it's against.
+let inviteCode = null;
+
+function resetJoinInvite() {
+  inviteCode = null;
+  $('#join-title').textContent = 'Join a game';
+  $('#join-intro').hidden = true;
+  $('#join-intro').textContent = '';
+  $('#join-error').textContent = '';
+}
+
+async function showJoinInvite(code) {
+  inviteCode = code;
+  let s;
+  try {
+    ({ state: s } = await api.getGame(code));
+  } catch (err) {
+    if (inviteCode !== code) return;
+    if (err.status === 404) $('#join-error').textContent = 'This game has ended or the link is wrong.';
+    return; // Otherwise keep the plain join form; pressing Join will report any problem.
+  }
+  if (inviteCode !== code || !s) return;
+  const host = s.players.X.name;
+  const guest = s.players.O.name;
+  $('#join-title').textContent = `Play against ${host}`;
+  $('#join-intro').textContent = `Hi ${guest}! ${host} started a game and invited you. You'll play O.`;
+  $('#join-intro').hidden = false;
+  if (s.status !== 'active') $('#join-error').textContent = 'This game is already over.';
+  else if (s.players.O.joined) $('#join-error').textContent = 'Someone already joined this game.';
+}
+
 // ---------- startup ----------
 
 async function resume() {
@@ -560,6 +594,7 @@ if (joinParam && /^\d{6}$/.test(joinParam)) {
   clearSession();
   show('join');
   $('#join-form').code.value = joinParam;
+  showJoinInvite(joinParam);
 } else {
   resume();
 }
