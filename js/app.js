@@ -587,6 +587,22 @@ function animate(el, key, seen, now, firstRender) {
   }
 }
 
+// The dashed outline that runs around a selected square (styled in css/style.css, .ants).
+// The board is redrawn often; starting the animation at the right point in its cycle keeps the
+// dashes moving smoothly instead of jumping back each time.
+const ANTS_CYCLE_MS = 850; // keep in sync with .ants rect in css/style.css
+function antsSvg() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'ants');
+  svg.setAttribute('aria-hidden', 'true');
+  const rect = document.createElementNS(NS, 'rect');
+  for (const [k, v] of Object.entries({ width: '100%', height: '100%', rx: 2, pathLength: 100 })) rect.setAttribute(k, v);
+  rect.style.animationDelay = `-${Math.round(performance.now() % ANTS_CYCLE_MS)}ms`;
+  svg.append(rect);
+  return svg;
+}
+
 function renderBoard(myTurn) {
   const boardEl = $('#board');
   boardEl.innerHTML = '';
@@ -628,7 +644,7 @@ function renderBoard(myTurn) {
       } else if (myTurn && pending && pending.board === b && pending.cell === c) {
         const mark = markSvg(session.role, false);
         animate(mark, `m${b}.${c}${session.role}`, seen, now, firstRender);
-        cell.append(mark);
+        cell.append(mark, antsSvg());
         cell.classList.add(session.role, 'pending');
       } else if (legal) {
         // A faint preview of your mark, shown on hover.
