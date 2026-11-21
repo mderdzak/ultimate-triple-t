@@ -808,6 +808,14 @@ h2 { font-weight: 700; letter-spacing: -0.015em; }
   transition: transform 0.15s, box-shadow 0.15s;
 }
 .btn-card:hover:not(:disabled) { box-shadow: 0 10px 24px -10px rgba(0, 0, 0, .45); }
+/* The opposite colours to the theme and Feedback buttons: light cards in light mode,
+   dark cards in dark mode. */
+.btn-card.btn-primary {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--card-border);
+}
+.btn-card .btn-sub { color: var(--muted); opacity: 1; }
 .btn-icon {
   grid-area: icon;
   width: 22px;
