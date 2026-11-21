@@ -20,7 +20,7 @@
   --frame-shadow: 0 1px 2px rgba(60, 50, 30, .08), 0 10px 30px -8px rgba(60, 50, 30, .22);
   --play-cell: #ffffff;
   --play-glow: rgba(242, 201, 76, .55);
-  --font-display: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   /* Cards (how-to, chat, lobby rows...): a soft shadow instead of a plain outline. */
   --card-border: rgba(60, 50, 30, .08);
   --card-shadow: 0 1px 2px rgba(60, 50, 30, .05), 0 6px 20px -10px rgba(60, 50, 30, .2);
@@ -88,7 +88,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 16px/1.5 var(--font);
 }
 
 [hidden] { display: none !important; }
@@ -537,7 +537,7 @@ h2 { margin: 0 0 16px; font-size: 22px; }
   border-radius: 999px;
   background: var(--ink);
   color: var(--bg);
-  font: 600 14px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 600 14px/1 var(--font);
   text-decoration: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
 }
@@ -767,31 +767,10 @@ body {
 
 /* ---------- Typography ---------- */
 
-/* Space Grotesk (Google Fonts) for the title, headings, buttons and the status line;
-   the system font for everything else. */
-.masthead h1,
-h2,
-.btn,
-.status,
-.share-code,
-.code-input,
-.chat-title,
-.rules summary,
-.jd-who,
-.feedback-fab {
-  font-family: var(--font-display);
-}
-.masthead h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.025em; }
+/* Inter (Google Fonts) for the whole site, set on body. */
+.masthead h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; }
 h2 { font-weight: 700; letter-spacing: -0.015em; }
 .status { font-size: 17px; font-weight: 600; }
-
-.link-home { display: inline-flex; align-items: center; gap: 10px; }
-.logo { width: 34px; height: 34px; flex: none; }
-.logo-bg { fill: var(--surface); stroke: var(--card-border); stroke-width: 2; }
-.logo-grid { stroke: var(--muted); stroke-opacity: .45; stroke-width: 5; stroke-linecap: round; fill: none; }
-.logo-x { stroke: var(--x); stroke-width: 7; stroke-linecap: round; fill: none; }
-.logo-o { stroke: var(--o); stroke-width: 6; fill: none; }
-.masthead .logo { filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .12)); }
 
 /* ---------- Home ---------- */
 
@@ -848,7 +827,6 @@ h2 { font-weight: 700; letter-spacing: -0.015em; }
 .btn-title { grid-area: title; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
 .btn-sub {
   grid-area: sub;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 13px;
   font-weight: 500;
   line-height: 1.35;
