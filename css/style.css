@@ -134,6 +134,8 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 }
 .form input:focus { outline: none; border-color: var(--line-strong); }
 .code-input {
+  width: 100%;
+  min-width: 0; /* let it shrink to the screen instead of its default 20-character width */
   font-size: 28px !important;
   letter-spacing: 0.3em;
   text-align: center;
@@ -318,19 +320,23 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 .theme-toggle[data-state="light"] .icon-sun,
 .theme-toggle[data-state="dark"] .icon-moon { display: block; }
 
-.credit {
-  position: fixed;
-  left: 50%;
-  bottom: 12px;
-  transform: translateX(-50%);
-  margin: 0;
-  font-size: 11px;
-  line-height: 36px;
-  color: var(--muted);
-  white-space: nowrap;
-  pointer-events: none;
+/* The credit sits at the very end of the page (pushed to the bottom of the screen on
+   short pages), not over the board. The bottom padding keeps it clear of the fixed
+   theme and feedback buttons once you scroll to the end. */
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding-bottom: 64px;
 }
-body { padding-bottom: 64px; }
+.app { width: 100%; }
+.credit {
+  margin: auto 0 0;
+  padding: 16px 16px 0;
+  font-size: 11px;
+  text-align: center;
+  color: var(--muted);
+}
 @media (max-width: 400px) {
   .credit { font-size: 10px; }
 }
