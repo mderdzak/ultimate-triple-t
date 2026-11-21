@@ -13,7 +13,7 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=16">
+  <link rel="stylesheet" href="css/style.css?v=17">
 </head>
 <body>
   <main class="app">
@@ -142,6 +142,7 @@
       </div>
       </div>
 
+      <div class="side">
       <aside class="chat" id="chat" aria-label="Chat">
         <h2 class="chat-title">Chat</h2>
         <ol class="chat-log" id="chat-log" aria-live="polite"></ol>
@@ -153,6 +154,8 @@
         </form>
         <p class="chat-note">Messages are not encrypted and are publicly available for the duration of the game.</p>
       </aside>
+      <p class="spectators" id="spectators" aria-live="polite" hidden>Number of Spectators: <strong id="spectator-count">0</strong></p>
+      </div>
      </div>
     </section>
 
@@ -199,6 +202,6 @@
     })();
   </script>
 
-  <script type="module" src="js/app.js?v=15"></script>
+  <script type="module" src="js/app.js?v=16"></script>
 </body>
 </html>

@@ -1,13 +1,13 @@
 import { playableBoards, isLegalMove, winningLine } from './game.js';
 import { POLL_INTERVAL_MS, HIDDEN_POLL_INTERVAL_MS } from './config.js?v=7';
-import * as api from './api.js?v=8';
+import * as api from './api.js?v=9';
 
 const SESSION_KEY = 'utt-session';
 const BASE_TITLE = document.title;
 const WIDE_LAYOUT = '(min-width: 1000px)'; // keep in sync with css/style.css
 
 // Current game, if any.
-let session = null;   // { code, token, role }, or { code, watching: true } for a spectator
+let session = null;   // { code, token, role }, or { code, watching: true, viewer } for a spectator
 let state = null;     // public game state from the server
 let pending = null;   // { board, cell } selected but not yet submitted
 let busy = false;     // a submit is in flight
@@ -17,6 +17,9 @@ let syncTag = '';     // `v` from the last poll reply, so unchanged polls are ch
 let lastChecked = null;
 let lastHere = 0;     // when the host of an open game last told the server they're still waiting
 const HERE_INTERVAL_MS = 60 * 1000;
+let spectators = null; // how many people are watching, once the server has said
+let lastCountAt = 0;  // when we last asked for that count (asked every COUNT_INTERVAL_MS, not every poll)
+const COUNT_INTERVAL_MS = 10 * 1000;
 
 // Chat
 let chat = [];        // messages from the server
@@ -47,6 +50,7 @@ function goHome() {
   chat = [];
   outbox = [];
   syncTag = '';
+  spectators = null;
   clearSession();
   show('home');
 }
@@ -166,6 +170,7 @@ for (const b of document.querySelectorAll('[data-back]')) {
 $('#leave').addEventListener('click', () => {
   if (session?.watching) {
     stopPolling();
+    api.stopWatching(session.code, session.viewer);
     session = null;
     state = null;
     syncTag = '';
@@ -217,6 +222,8 @@ function enterGame(newSession, newState) {
   chat = [];
   outbox = [];
   syncTag = '';
+  spectators = null;
+  lastCountAt = 0;
   lastHere = Date.now(); // creating or joining counts as checking in
   cameFromLobby = false;
   if (!session.watching) saveSession();
@@ -230,14 +237,28 @@ function enterGame(newSession, newState) {
 async function watchGame(code) {
   $('#lobby-error').textContent = '';
   try {
-    const { state: s, v } = await api.watchGame(code);
-    enterGame({ code, watching: true }, s);
+    const viewer = randomId();
+    const { state: s, v, spectators: n } = await api.watchGame(code, '', viewer);
+    enterGame({ code, watching: true, viewer }, s);
     syncTag = v;
+    lastCountAt = Date.now();
+    if (typeof n === 'number') { spectators = n; renderSpectators(); }
   } catch (err) {
     $('#lobby-error').textContent = err.status === 404 ? 'That game just ended.' : err.message;
     refreshLobby();
   }
 }
+
+// A spectator's id, so the server can count each one once.
+function randomId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Closing the tab while watching: stop counting this spectator straight away.
+window.addEventListener('pagehide', () => {
+  if (session?.watching && state?.status === 'active') api.stopWatching(session.code, session.viewer);
+});
 
 // The host of an open game is waiting for anyone to join (and so is listed in the lobby).
 function waitingForAnyone() {
@@ -275,6 +296,10 @@ function stopPolling() {
 
 // Apply a poll reply: { unchanged } or { state?, chat?, v }.
 function applyPoll(res) {
+  if (typeof res.spectators === 'number' && res.spectators !== spectators) {
+    spectators = res.spectators;
+    renderSpectators();
+  }
   if (res.unchanged) {
     syncTag = res.v;
     renderMeta();
@@ -299,7 +324,12 @@ async function poll() {
   let keepGoing = true;
   try {
     const watching = session.watching;
-    const res = await (watching ? api.watchGame(session.code, syncTag) : api.getGame(session.code, syncTag));
+    // Every COUNT_INTERVAL_MS, also ask how many are watching (a spectator: and say we still are).
+    const count = Date.now() - lastCountAt >= COUNT_INTERVAL_MS;
+    if (count) lastCountAt = Date.now();
+    const res = await (watching
+      ? api.watchGame(session.code, syncTag, count ? session.viewer : '')
+      : api.getGame(session.code, syncTag, count));
     if (!session) return;
     lastChecked = new Date();
     $('#game-error').textContent = '';
@@ -407,6 +437,7 @@ function render() {
     $('#share-label').append(name);
   }
   $('#chat').hidden = watching;
+  renderSpectators();
 
   for (const role of ['X', 'O']) {
     const el = $(`#player-${role}`);
@@ -466,6 +497,13 @@ function watchStatusText() {
     return `${name(state.winner)} won! 🎉`;
   }
   return `${name(state.turn)}'s turn (${state.turn})`;
+}
+
+// "Number of Spectators: n", under the chat (or, for a spectator, beside the board).
+// Only games people can watch have spectators, so private games don't show it.
+function renderSpectators() {
+  $('#spectators').hidden = !state || !state.watchable || spectators === null;
+  $('#spectator-count').textContent = spectators ?? 0;
 }
 
 function renderMeta() {
