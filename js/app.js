@@ -130,6 +130,23 @@ $('#copy-code').addEventListener('click', async () => {
   }
 });
 
+// A link that opens straight to the join form with this game's code filled in.
+function joinLink() {
+  return `${location.origin}${location.pathname}?join=${session.code}`;
+}
+
+$('#copy-link').addEventListener('click', async () => {
+  const link = joinLink();
+  try {
+    await navigator.clipboard.writeText(link);
+    $('#copy-link').textContent = 'Copied';
+    setTimeout(() => { $('#copy-link').textContent = 'Copy link'; }, 1500);
+  } catch {
+    // Clipboard blocked: show the link so it can be copied by hand.
+    window.prompt('Copy this link and send it to your opponent:', link);
+  }
+});
+
 // ---------- game ----------
 
 function enterGame(newSession, newState) {

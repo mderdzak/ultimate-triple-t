@@ -13,7 +13,7 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=11">
+  <link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body>
   <main class="app">
@@ -73,7 +73,10 @@
           <div class="share-label">Send this code to <span id="share-name"></span></div>
           <div class="share-code" id="share-code"></div>
         </div>
-        <button class="btn btn-small" id="copy-code" type="button">Copy</button>
+        <div class="share-buttons">
+          <button class="btn btn-small" id="copy-code" type="button">Copy</button>
+          <button class="btn btn-small" id="copy-link" type="button">Copy link</button>
+        </div>
       </div>
 
       <div class="players">
@@ -155,6 +158,6 @@
     })();
   </script>
 
-  <script type="module" src="js/app.js?v=11"></script>
+  <script type="module" src="js/app.js?v=12"></script>
 </body>
 </html>
