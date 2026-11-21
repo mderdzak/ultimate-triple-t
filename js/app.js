@@ -514,12 +514,77 @@ function renderMeta() {
   $('#meta').textContent = parts.join(' · ');
 }
 
+// ---------- marks (drawn as SVG, not letters) ----------
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svgEl(tag, attrs) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+// An X (two rounded strokes) or an O (a ring). pathLength="1" lets the CSS "draw" each stroke in.
+function markSvg(role, label = true) {
+  const svg = svgEl('svg', { viewBox: '0 0 100 100', class: `mark-svg mark-svg-${role}` });
+  if (label) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', role); }
+  else svg.setAttribute('aria-hidden', 'true');
+  if (role === 'X') {
+    svg.append(
+      svgEl('line', { x1: 26, y1: 26, x2: 74, y2: 74, pathLength: 1, class: 'stroke s1' }),
+      svgEl('line', { x1: 74, y1: 26, x2: 26, y2: 74, pathLength: 1, class: 'stroke s2' }),
+    );
+  } else {
+    // Starts at the top and goes clockwise.
+    svg.append(svgEl('circle', { cx: 50, cy: 50, r: 25, pathLength: 1, class: 'stroke s1', transform: 'rotate(-90 50 50)' }));
+  }
+  return svg;
+}
+
+// A line through three cells of a 3 × 3 grid (cells 0-8), in a 0-100 box, run a little past the
+// end cells. Used for a won small board and for the winning line on the big board.
+function strikeSvg(line, role, className) {
+  const centre = (i) => [100 / 6 + (i % 3) * 100 / 3, 100 / 6 + Math.floor(i / 3) * 100 / 3];
+  const [x1, y1] = centre(line[0]);
+  const [x2, y2] = centre(line[2]);
+  const dx = (x2 - x1) * 0.12, dy = (y2 - y1) * 0.12;
+  const svg = svgEl('svg', { viewBox: '0 0 100 100', class: `strike ${className} strike-${role}`, 'aria-hidden': 'true' });
+  const ends = { x1: x1 - dx, y1: y1 - dy, x2: x2 + dx, y2: y2 + dy, pathLength: 1 };
+  // An outline in the board's colour under the line keeps the marks it crosses readable.
+  svg.append(svgEl('line', { ...ends, class: 'stroke halo' }), svgEl('line', { ...ends, class: 'stroke' }));
+  return svg;
+}
+
+// Marks and wins animate in once, when they first appear. render() rebuilds the board often
+// (every poll that changes something, every click), so remember when each thing appeared and
+// carry on its animation from there instead of restarting it.
+const ANIM_MS = 1300;
+const appearedAt = new Map(); // key -> time it first showed up
+let animGame = null;          // which game `appearedAt` belongs to
+
+function animate(el, key, seen, now, firstRender) {
+  seen.add(key);
+  if (!appearedAt.has(key)) appearedAt.set(key, firstRender ? 0 : now);
+  const elapsed = now - appearedAt.get(key);
+  if (elapsed < ANIM_MS) {
+    el.classList.add('animate');
+    el.style.setProperty('--since', `${-elapsed}ms`);
+  }
+}
+
 function renderBoard(myTurn) {
   const boardEl = $('#board');
   boardEl.innerHTML = '';
   const playable = myTurn ? playableBoards(state) : [];
   const last = state.moves[state.moves.length - 1];
   const bigLine = winningLine(state.boardWinners) || [];
+
+  // Whatever is on the board when a game is first shown doesn't animate.
+  const gameKey = `${session.code}:${session.role || 'watch'}`;
+  const firstRender = animGame !== gameKey;
+  if (firstRender) { appearedAt.clear(); animGame = gameKey; }
+  const now = performance.now();
+  const seen = new Set();
 
   for (let b = 0; b < 9; b++) {
     const small = document.createElement('div');
@@ -528,6 +593,8 @@ function renderBoard(myTurn) {
     small.setAttribute('aria-label', `Board ${b + 1}`);
     if (playable.includes(b) && !busy) small.classList.add('playable');
     if (bigLine.includes(b)) small.classList.add('won-line');
+    const owner = state.boardWinners[b];
+    if (owner) small.classList.add('won', `won-${owner}`);
 
     for (let c = 0; c < 9; c++) {
       const cell = document.createElement('button');
@@ -536,29 +603,56 @@ function renderBoard(myTurn) {
       cell.dataset.board = b;
       cell.dataset.cell = c;
       const value = state.boards[b][c];
+      const legal = playable.includes(b) && !value && !busy;
       if (value) {
-        cell.textContent = value;
+        const mark = markSvg(value, false);
+        animate(mark, `m${b}.${c}${value}`, seen, now, firstRender);
+        cell.append(mark);
         cell.classList.add(value, 'filled');
         if (last && last.board === b && last.cell === c) cell.classList.add('last');
-      } else if (pending && pending.board === b && pending.cell === c) {
-        cell.textContent = session.role;
+      } else if (myTurn && pending && pending.board === b && pending.cell === c) {
+        const mark = markSvg(session.role, false);
+        animate(mark, `m${b}.${c}${session.role}`, seen, now, firstRender);
+        cell.append(mark);
         cell.classList.add(session.role, 'pending');
+      } else if (legal) {
+        // A faint preview of your mark, shown on hover.
+        const ghost = markSvg(session.role, false);
+        ghost.classList.add('ghost');
+        cell.classList.add(session.role);
+        cell.append(ghost);
       }
-      const legal = playable.includes(b) && !value && !busy;
       cell.tabIndex = legal ? 0 : -1;
       cell.setAttribute('aria-label', `Board ${b + 1}, square ${c + 1}: ${value || 'empty'}`);
       small.append(cell);
     }
 
-    const owner = state.boardWinners[b];
     if (owner) {
+      const smallLine = owner === 'D' ? null : winningLine(state.boards[b]);
+      if (smallLine) {
+        const strike = strikeSvg(smallLine, owner, 'strike-small');
+        animate(strike, `s${b}`, seen, now, firstRender);
+        small.append(strike);
+      }
       const overlay = document.createElement('div');
       overlay.className = `board-owner ${owner}`;
-      overlay.textContent = owner === 'D' ? 'Draw' : owner;
+      if (owner === 'D') overlay.textContent = 'Draw';
+      else overlay.append(markSvg(owner));
+      animate(overlay, `w${b}`, seen, now, firstRender);
       small.append(overlay);
     }
     boardEl.append(small);
   }
+
+  if (bigLine.length) {
+    const strike = strikeSvg(bigLine, state.boardWinners[bigLine[0]], 'strike-big');
+    animate(strike, 'big', seen, now, firstRender);
+    boardEl.append(strike);
+  }
+
+  // Forget things that are no longer on the board (a selected square that was cleared), so
+  // they animate again if they come back.
+  for (const key of appearedAt.keys()) if (!seen.has(key)) appearedAt.delete(key);
 }
 
 // ---------- chat ----------
@@ -755,7 +849,7 @@ function renderJoinDetails(s, hostRole, guestRole) {
     el.className = `jd-side side-${role}`;
     const mark = document.createElement('span');
     mark.className = `jd-mark mark mark-${role}`;
-    mark.textContent = role;
+    mark.append(markSvg(role));
     const who = document.createElement('span');
     who.className = 'jd-name';
     who.textContent = name;
@@ -843,7 +937,7 @@ function nameWithMark(name, role) {
   const span = document.createElement('span');
   const mark = document.createElement('span');
   mark.className = `mark mark-${role}`;
-  mark.textContent = role;
+  mark.append(markSvg(role));
   span.append(name, ' ', mark);
   return span;
 }

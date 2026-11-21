@@ -13,7 +13,7 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=18">
+  <link rel="stylesheet" href="css/style.css?v=19">
 </head>
 <body>
   <main class="app">
@@ -121,9 +121,9 @@
       </div>
 
       <div class="players">
-        <div class="player" id="player-X"><span class="mark mark-X">X</span><span class="pname"></span></div>
+        <div class="player" id="player-X"><span class="mark mark-X"><svg class="mark-svg" viewBox="0 0 100 100" role="img" aria-label="X"><line class="stroke" x1="26" y1="26" x2="74" y2="74"/><line class="stroke" x1="74" y1="26" x2="26" y2="74"/></svg></span><span class="pname"></span></div>
         <div class="vs">vs</div>
-        <div class="player" id="player-O"><span class="mark mark-O">O</span><span class="pname"></span></div>
+        <div class="player" id="player-O"><span class="mark mark-O"><svg class="mark-svg" viewBox="0 0 100 100" role="img" aria-label="O"><circle class="stroke" cx="50" cy="50" r="25"/></svg></span><span class="pname"></span></div>
       </div>
 
       <p class="status" id="status" aria-live="polite"></p>
@@ -201,6 +201,6 @@
     })();
   </script>
 
-  <script type="module" src="js/app.js?v=16"></script>
+  <script type="module" src="js/app.js?v=17"></script>
 </body>
 </html>
