@@ -12,12 +12,24 @@
 // are no longer reachable from anything, so they don't stay behind in the history.
 //
 // Routes:
-//   POST   /games              { hostName, guestName } -> { code, token, role: 'X', state }
+//   POST   /games              { hostName, guestName, open, side, watchable }
+//                                                      -> { code, token, role, state }
 //   GET    /games/:code?v=<tag>                        -> { state?, chat?, v } or { unchanged: true, v }
-//   POST   /games/:code/join                           -> { token, role: 'O', state }
+//   GET    /games/:code?watch=1&v=<tag>                -> the same without chat (spectators; watchable games only)
+//   POST   /games/:code/join   { name }                -> { token, role, state }
 //   POST   /games/:code/move   { token, board, cell }  -> { state }
 //   POST   /games/:code/chat   { token, text }         -> { chat }
+//   POST   /games/:code/here   { token }               -> { ok: true }  (host of an open game is still waiting)
 //   DELETE /games/:code        { token }               -> { deleted: true }  (a player leaving, or done)
+//   GET    /lobby                                      -> { open: [...], live: [...] }
+//
+// Game options, chosen by the player who starts it (the host):
+//   side       'X', 'O' or 'random'. X always moves first.
+//   open       false: for a specific person, named by the host, who joins with the code or link.
+//              true:  for anyone. It is listed in the lobby, and whoever joins sets their own name.
+//   watchable  once both players are in, the game is listed in the lobby for anyone to watch.
+//              Spectators get the board only, never the chat.
+// Games started before these options existed have the host as X, closed, and not watchable.
 //
 // When does a game disappear?
 //   - a player leaves:   they forfeit, so the opponent is shown a win; deleted PURGE_DELAY_MS later
@@ -42,6 +54,9 @@ const CHAT_FILE = 'chat.json';
 const MAX_NAME_LENGTH = 20;
 const MAX_CHAT_LENGTH = 500;
 const MAX_CHAT_MESSAGES = 100;
+const OPEN_GAME_LISTED_MS = 150 * 1000;               // an open game leaves the lobby if its host hasn't checked in for this long
+const OPEN_GAME_TTL_MS = 30 * 60 * 1000;              // ...and is deleted if nobody joined and the host has been gone this long
+const LOBBY_CACHE_MS = 8 * 1000;                      // the lobby is rebuilt at most this often
 
 export default {
   async fetch(request, env, ctx) {
@@ -69,7 +84,9 @@ export default {
       const file = await gh.read(gameBranch(code), STATE_FILE);
       if (!file) { await purgeGame(env, code); continue; }
       const age = now - Date.parse(file.data.updatedAt);
-      const expired = file.data.status === 'finished' ? age > PURGE_DELAY_MS : age > STALE_GAME_TTL_MS;
+      const expired = file.data.status === 'finished' ? age > PURGE_DELAY_MS
+        : waitingForAnyone(file.data) ? now - lastSeen(file.data) > OPEN_GAME_TTL_MS
+        : age > STALE_GAME_TTL_MS;
       if (expired) await purgeGame(env, code);
     }
 
@@ -86,13 +103,23 @@ async function route(request, env, ctx) {
   const parts = url.pathname.split('/').filter(Boolean);
   const gh = github(env);
 
+  // GET /lobby — open games anyone can join, and games anyone can watch
+  if (parts.length === 1 && parts[0] === 'lobby' && request.method === 'GET') {
+    return json(await buildLobby(gh));
+  }
+
   if (parts[0] !== 'games') throw new HttpError(404, 'Not found');
 
   // POST /games — create a game
   if (parts.length === 1 && request.method === 'POST') {
     const body = await readJson(request);
+    const open = body.open === true;
+    const watchable = body.watchable === true;
     const hostName = cleanName(body.hostName);
-    const guestName = cleanName(body.guestName);
+    // An open game's opponent names themselves when they join.
+    const guestName = open ? null : cleanName(body.guestName);
+    const host = body.side === 'O' ? 'O' : body.side === 'random' ? (randomInt(2) ? 'O' : 'X') : 'X';
+    const guest = otherRole(host);
 
     const token = randomToken();
     const now = new Date().toISOString();
@@ -101,21 +128,25 @@ async function route(request, env, ctx) {
     // (no sha = "must not exist"), so a clash between two creates also fails safely.
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = String(100000 + randomInt(900000));
+      const players = {};
+      players[host] = { name: hostName, tokenHash: await sha256(token) };
+      players[guest] = { name: guestName, tokenHash: null };
       const state = {
         code,
         createdAt: now,
         updatedAt: now,
-        players: {
-          X: { name: hostName, tokenHash: await sha256(token) },
-          O: { name: guestName, tokenHash: null },
-        },
+        seenAt: now,
+        host,
+        open,
+        watchable,
+        players: { X: players.X, O: players.O },
         ...newBoardState(),
       };
       // Each game gets its own branches so they can be deleted outright later.
       const created = await gh.createBranch(gameBranch(code), STATE_FILE, state, `Create game ${code}`);
       if (created) {
         await gh.createBranch(chatBranch(code), CHAT_FILE, { messages: [] }, `Game ${code}: open chat`);
-        return json({ code, token, role: 'X', state: publicState(state) }, 201);
+        return json({ code, token, role: host, state: publicState(state) }, 201);
       }
     }
     throw new HttpError(503, 'Could not find a free game code, try again');
@@ -128,6 +159,14 @@ async function route(request, env, ctx) {
   // GET /games/:code — current state and chat (used for polling)
   if (parts.length === 2 && request.method === 'GET') {
     const [stateTag, chatTag = ''] = (url.searchParams.get('v') || '').split('|');
+    if (url.searchParams.get('watch')) {
+      // Spectators: the board only. The chat is never read or sent.
+      const file = await gh.read(branch, STATE_FILE, stateTag || undefined);
+      if (!file) throw new HttpError(404, 'No game with that code');
+      if (file.notModified) return json({ unchanged: true, v: `${stateTag}|` });
+      if (!file.data.watchable) throw new HttpError(403, 'This game is private');
+      return json({ state: publicState(file.data), v: `${file.etag || ''}|` });
+    }
     const [file, chatFile] = await Promise.all([
       gh.read(branch, STATE_FILE, stateTag || undefined),
       readChat(gh, code, chatTag || undefined),
@@ -145,16 +184,44 @@ async function route(request, env, ctx) {
 
   // POST /games/:code/join — second player joins
   if (parts.length === 3 && parts[2] === 'join' && request.method === 'POST') {
+    const body = await readJson(request);
+    // The host's "still here" check-ins also write the file, so retry if one lands at the same time.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const file = await gh.read(branch, STATE_FILE);
+      if (!file) throw new HttpError(404, 'No game with that code');
+      const state = file.data;
+      const role = otherRole(hostOf(state));
+      if (state.players[role].tokenHash) throw new HttpError(409, 'Someone already joined this game');
+      if (state.status !== 'active') throw new HttpError(409, 'The game is over');
+      if (state.open) {
+        const name = typeof body.name === 'string' ? body.name : '';
+        if (!name.trim()) throw new HttpError(400, 'Enter your name to join');
+        state.players[role].name = cleanName(name);
+      }
+
+      const token = randomToken();
+      state.players[role].tokenHash = await sha256(token);
+      state.updatedAt = new Date().toISOString();
+      if (await gh.write(branch, STATE_FILE, state, file.sha, `${state.players[role].name} joined game ${code}`)) {
+        return json({ token, role, state: publicState(state) });
+      }
+    }
+    throw new HttpError(409, 'The game changed at the same time, try again');
+  }
+
+  // POST /games/:code/here — the host of an open game is still waiting for someone to join.
+  // Keeps the game listed in the lobby; a game whose host closed the tab drops out.
+  if (parts.length === 3 && parts[2] === 'here' && request.method === 'POST') {
+    const body = await readJson(request);
     const file = await gh.read(branch, STATE_FILE);
     if (!file) throw new HttpError(404, 'No game with that code');
-    const state = file.data;
-    if (state.players.O.tokenHash) throw new HttpError(409, 'Someone already joined this game');
-
-    const token = randomToken();
-    state.players.O.tokenHash = await sha256(token);
-    state.updatedAt = new Date().toISOString();
-    await saveOrConflict(gh, branch, state, file.sha, `${state.players.O.name} joined game ${code}`);
-    return json({ token, role: 'O', state: publicState(state) });
+    await roleForToken(file.data, body.token);
+    if (waitingForAnyone(file.data)) {
+      file.data.seenAt = new Date().toISOString();
+      // A clash means something else just changed the game, which is fine to lose this to.
+      await gh.write(branch, STATE_FILE, file.data, file.sha, `Game ${code}: host still waiting`);
+    }
+    return json({ ok: true });
   }
 
   // POST /games/:code/move — play a move
@@ -222,7 +289,7 @@ async function route(request, env, ctx) {
       const state = file.data;
       const role = await roleForToken(state, body.token);
 
-      if (state.status === 'active' && state.players.O.tokenHash) {
+      if (state.status === 'active' && state.players.X.tokenHash && state.players.O.tokenHash) {
         // Leaving a game in progress is a forfeit: record the opponent's win so their page can
         // show it, then delete everything shortly after (their page also deletes it as soon as
         // it has shown them).
@@ -313,9 +380,72 @@ async function roleForToken(state, token) {
 // The repo is public, but there's no need to hand the token hashes to clients.
 function publicState(state) {
   const copy = structuredClone(state);
-  copy.players.X = { name: state.players.X.name, joined: true };
+  copy.host = hostOf(state);
+  copy.open = Boolean(state.open);
+  copy.watchable = Boolean(state.watchable);
+  delete copy.seenAt;
+  copy.players.X = { name: state.players.X.name, joined: Boolean(state.players.X.tokenHash) };
   copy.players.O = { name: state.players.O.name, joined: Boolean(state.players.O.tokenHash) };
   return copy;
+}
+
+const otherRole = (role) => (role === 'X' ? 'O' : 'X');
+// Games from before hosts could pick a side have the host as X.
+const hostOf = (state) => (state.host === 'O' ? 'O' : 'X');
+const lastSeen = (state) => Date.parse(state.seenAt || state.updatedAt);
+
+// An open game whose host is still waiting for someone to join.
+function waitingForAnyone(state) {
+  return Boolean(state.open) && state.status === 'active' && !state.players[otherRole(hostOf(state))].tokenHash;
+}
+
+// ---------- lobby ----------
+
+// Kept between requests while this worker instance is alive: the last lobby, plus each game's
+// summary keyed by its branch's commit, so only games that changed since are read again.
+const lobbyCache = { at: 0, data: null, games: new Map() };
+
+async function buildLobby(gh) {
+  const now = Date.now();
+  if (lobbyCache.data && now - lobbyCache.at < LOBBY_CACHE_MS) return lobbyCache.data;
+
+  const refs = (await gh.listRefs(GAME_PREFIX))
+    .map((r) => ({ code: r.name.slice(GAME_PREFIX.length), sha: r.sha }))
+    .filter((r) => /^\d{6}$/.test(r.code));
+  const seen = new Set(refs.map((r) => r.code));
+  for (const code of lobbyCache.games.keys()) if (!seen.has(code)) lobbyCache.games.delete(code);
+
+  await Promise.all(refs.map(async ({ code, sha }) => {
+    const cached = lobbyCache.games.get(code);
+    if (cached && cached.sha === sha) return;
+    try {
+      const file = await gh.read(gameBranch(code), STATE_FILE);
+      if (file) lobbyCache.games.set(code, { sha, state: file.data });
+      else lobbyCache.games.delete(code);
+    } catch {
+      // Leave this game out of this round.
+    }
+  }));
+
+  // Only games whose host chose to make them public are listed; private games never appear.
+  const open = [];
+  const live = [];
+  for (const [code, { state }] of lobbyCache.games) {
+    if (state.status !== 'active') continue;
+    const host = hostOf(state);
+    if (waitingForAnyone(state)) {
+      if (now - lastSeen(state) > OPEN_GAME_LISTED_MS) continue; // host seems to have left
+      open.push({ code, hostName: state.players[host].name, hostRole: host, createdAt: state.createdAt, watchable: Boolean(state.watchable) });
+    } else if (state.watchable && state.players.X.tokenHash && state.players.O.tokenHash) {
+      live.push({ code, X: state.players.X.name, O: state.players.O.name, moves: state.moves.length, turn: state.turn, updatedAt: state.updatedAt });
+    }
+  }
+  open.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  live.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+  lobbyCache.data = { open, live };
+  lobbyCache.at = now;
+  return lobbyCache.data;
 }
 
 function cleanName(value) {
@@ -453,9 +583,14 @@ function github(env) {
 
     // Names of branches starting with `prefix`.
     async listBranches(prefix) {
+      return (await this.listRefs(prefix)).map((r) => r.name);
+    },
+
+    // Branches starting with `prefix`, each with its latest commit: [{ name, sha }].
+    async listRefs(prefix) {
       const res = await call(`git/matching-refs/heads/${prefix}`, { cache: 'no-store' });
       if (!res.ok) throw new HttpError(502, `GitHub list failed (${res.status})`);
-      return (await res.json()).map((r) => r.ref.replace('refs/heads/', ''));
+      return (await res.json()).map((r) => ({ name: r.ref.replace('refs/heads/', ''), sha: r.object && r.object.sha }));
     },
   };
 }

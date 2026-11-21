@@ -142,6 +142,54 @@ h2 { margin: 0 0 16px; font-size: 22px; }
   font-variant-numeric: tabular-nums;
 }
 .hint { margin: 0; color: var(--muted); font-size: 14px; }
+
+/* Start options */
+.options { margin: 0; padding: 0; border: 0; min-width: 0; }
+.options legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.segmented {
+  display: flex;
+  padding: 3px;
+  gap: 3px;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+}
+.form .segmented label { display: block; flex: 1; min-width: 0; font-weight: 600; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented span {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 7px;
+  text-align: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+.segmented input:checked + span { background: var(--primary); color: var(--primary-ink); }
+.segmented input:focus-visible + span { outline: 2px solid var(--play); outline-offset: 1px; }
+.form label.check { display: flex; align-items: flex-start; gap: 10px; font-weight: 600; cursor: pointer; }
+.form .check input { width: 20px; height: 20px; margin: 2px 0 0; padding: 0; flex: none; accent-color: var(--primary); }
+.check small { font-weight: 400; color: var(--muted); font-size: 13px; }
+
+/* Lobby */
+.lobby-heading { margin: 20px 0 8px; font-size: 15px; color: var(--muted); font-weight: 600; }
+.lobby-heading:first-of-type { margin-top: 0; }
+.lobby-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.lobby-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.lobby-item > div { min-width: 0; }
+.lobby-names { font-weight: 600; overflow-wrap: anywhere; }
+.lobby-names .vs { margin: 0 4px; }
+.lobby-item .meta { font-size: 13px; }
+.lobby-empty { color: var(--muted); font-size: 14px; padding: 4px 0; }
+#screen-lobby .btn { white-space: nowrap; }
 .error { margin: 0; color: var(--error); font-size: 14px; min-height: 1em; }
 .error:empty { display: none; }
 
@@ -492,3 +540,7 @@ body {
 
 /* Grouped chat messages sit closer together. */
 .msg.continued { margin-top: -5px; }
+
+/* Spectators: no chat, so the board gets the room. */
+.app.watching .game-layout { display: block; }
+.app.watching .game-main { margin: 0 auto; }
