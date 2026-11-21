@@ -11,7 +11,7 @@ Play Ultimate Tic Tac Toe with a friend in the browser. One player starts a game
 ```
 
 - **Start game:** creates two branches for the game: `game-<code>` (file `state.json`: the board, every move and the player names) and `chat-<code>` (file `chat.json`: the chat). The host plays X and moves first.
-- **Join game:** the second player enters the code and plays O. The host can also press **Copy link** and send that instead: it opens the join form with the code already filled in, so the friend just taps **Join**.
+- **Join game:** the second player enters the code and plays O. The host can also press **Copy link** and send that instead. The link goes to `join.html?code=123456`, which messaging apps preview as "Join my game of Ultimate Tic Tac Toe". Opening it shows "Play against <host>" with the code already filled in, so the friend just taps **Join**.
 - **Submit move:** the worker checks the move against the rules in `js/game.js` and commits the new board.
 - **Waiting:** the waiting player's page checks for the opponent's move every couple of seconds.
 - **Leaving:** a player who leaves a game in progress forfeits, and the other player is shown the win.
@@ -58,6 +58,7 @@ To try both players on one computer, open one tab at `http://localhost:8000` and
 | Path | What it is |
 | --- | --- |
 | `index.html`, `css/style.css` | The page |
+| `join.html` | Where join links point: gives the link preview its invite text, then opens the join screen |
 | `js/app.js` | Screens, board UI, submit, polling |
 | `js/game.js` | Rules engine, shared by the page and the worker |
 | `js/api.js`, `js/config.js` | Calls to the worker, plus the worker URL |
