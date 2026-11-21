@@ -1,20 +1,64 @@
-// The little board on the home screen: plays a short game on a loop, so it's clear at a glance
-// what the game is. X wins the centre board with a diagonal, then it starts over.
+// The little board on the home screen: plays a new random game on every loop, so it's clear at a
+// glance what the game is. Moves follow the real rules (game.js). The players are random but not
+// clueless: they nearly always take a small board they can win (preferring one that helps on the
+// big board), often set up two in a row, and sometimes block. That way boards get won and most
+// games end with a winner in about 35 moves. After a game it holds, fades, and starts a new one.
 import { markSvg, strikeSvg } from './marks.js?v=1';
-import { winningLine } from './game.js';
+import { LINES, newBoardState, playableBoards, applyMove, lineWinner, winningLine } from './game.js';
 
-// [board, cell]. Each move sends the other player to the board matching its cell.
-const MOVES = [[4, 0], [0, 4], [4, 8], [8, 4], [4, 4]];
-const STEP_MS = 1000;   // between moves
-const HOLD_MS = 2600;   // how long the finished position stays up
+const STEP_MS = 600;     // between moves
+const HOLD_MS = 2600;    // how long the final position stays up
+const MAX_MOVES = 60;    // a game that runs this long just ends there (very rare)
 
 let boardEl = null;
 let timer = null;
-let step = 0;
 let running = false;
+let state = null;
 
-function cellAt(b, c) {
-  return boardEl.children[b].children[c];
+const rand = (n) => Math.floor(Math.random() * n);
+const pick = (list) => list[rand(list.length)];
+
+function legalMoves(s) {
+  return playableBoards(s).flatMap((b) => s.boards[b].flatMap((v, c) => (v ? [] : [[b, c]])));
+}
+
+// Would `role` playing (b, c) complete three in a row on that small board?
+function winsBoard(s, [b, c], role) {
+  const cells = s.boards[b].slice();
+  cells[c] = role;
+  return lineWinner(cells) === role;
+}
+
+// Would `role` taking square i of a 3 x 3 grid leave them one square from a line?
+function threatens(cells, i, role) {
+  const next = cells.slice();
+  next[i] = role;
+  return LINES.some((line) => line.includes(i)
+    && line.filter((j) => next[j] === role).length === 2 && line.some((j) => !next[j]));
+}
+
+// How much winning small board b helps `role` on the big board: 2 wins the game, 1 sets up a line.
+function bigValue(s, b, role) {
+  const winners = s.boardWinners.slice();
+  winners[b] = role;
+  if (lineWinner(winners) === role) return 2;
+  return threatens(s.boardWinners, b, role) ? 1 : 0;
+}
+
+function chooseMove(s) {
+  const moves = legalMoves(s);
+  const me = s.turn;
+  const them = me === 'X' ? 'O' : 'X';
+  const winning = moves.filter((m) => winsBoard(s, m, me));
+  if (winning.length && Math.random() < 0.95) {
+    const best = Math.max(...winning.map(([b]) => bigValue(s, b, me)));
+    return pick(winning.filter(([b]) => bigValue(s, b, me) === best));
+  }
+  const blocking = moves.filter((m) => winsBoard(s, m, them));
+  if (blocking.length && Math.random() < 0.4) return pick(blocking);
+  const setup = moves.filter(([b, c]) => threatens(s.boards[b], c, me));
+  if (setup.length && Math.random() < 0.6) return pick(setup);
+  return pick(moves);
 }
 
 function build() {
@@ -32,68 +76,97 @@ function build() {
   boardEl.classList.remove('hero-fade');
 }
 
-function highlight(b) {
-  for (const [i, small] of [...boardEl.children].entries()) small.classList.toggle('playable', i === b);
+function animateIn(el, animate) {
+  if (animate) { el.classList.add('animate'); el.style.setProperty('--since', '0ms'); }
 }
 
-function place([b, c], role, animate) {
-  const cell = cellAt(b, c);
-  const mark = markSvg(role, false);
-  if (animate) { mark.classList.add('animate'); mark.style.setProperty('--since', '0ms'); }
-  cell.append(mark);
-  cell.classList.add(role, 'filled');
+function highlight(boards) {
+  for (const [i, small] of [...boardEl.children].entries()) small.classList.toggle('playable', boards.includes(i));
 }
 
-// Mark the centre board won once its three X's are in.
-function finish(animate) {
-  highlight(-1);
-  const small = boardEl.children[4];
-  const cells = [...small.children].map((el) => (el.classList.contains('X') ? 'X' : el.classList.contains('O') ? 'O' : null));
-  const line = winningLine(cells);
-  small.classList.add('won', 'won-X');
-  const strike = strikeSvg(line, 'X', 'strike-small');
+// Draw one move, plus the small board's result if it decided one.
+function drawMove({ player, board, cell }, animate) {
+  const small = boardEl.children[board];
+  const cellEl = small.children[cell];
+  const mark = markSvg(player, false);
+  animateIn(mark, animate);
+  cellEl.append(mark);
+  cellEl.classList.add(player, 'filled');
+
+  const owner = state.boardWinners[board];
+  if (!owner || small.classList.contains('won')) return;
+  small.classList.add('won', `won-${owner}`);
   const overlay = document.createElement('div');
-  overlay.className = 'board-owner X';
-  overlay.append(markSvg('X', false));
-  for (const el of [strike, overlay]) {
-    if (animate) { el.classList.add('animate'); el.style.setProperty('--since', '0ms'); }
-    small.append(el);
+  overlay.className = `board-owner ${owner}`;
+  if (owner === 'D') {
+    overlay.textContent = 'Draw';
+  } else {
+    const strike = strikeSvg(winningLine(state.boards[board]), owner, 'strike-small');
+    animateIn(strike, animate);
+    small.append(strike);
+    overlay.append(markSvg(owner, false));
   }
+  animateIn(overlay, animate);
+  small.append(overlay);
+}
+
+// The line across the big board when someone wins the game.
+function drawGameWin(animate) {
+  const line = winningLine(state.boardWinners);
+  if (!line) return;
+  for (const b of line) boardEl.children[b].classList.add('won-line');
+  const strike = strikeSvg(line, state.winner, 'strike-big');
+  animateIn(strike, animate);
+  boardEl.append(strike);
+}
+
+function newGame() {
+  state = newBoardState();
+  build();
 }
 
 function tick() {
   if (!running) return;
-  if (step < MOVES.length) {
-    place(MOVES[step], step % 2 ? 'O' : 'X', true);
-    step++;
-    if (step < MOVES.length) {
-      // Light up the board the next player is sent to, a beat after the move.
-      const next = MOVES[step][0];
-      timer = setTimeout(() => { highlight(next); timer = setTimeout(tick, STEP_MS * 0.6); }, STEP_MS * 0.4);
+  if (state.status === 'active' && state.moves.length < MAX_MOVES) {
+    const [b, c] = chooseMove(state);
+    state = applyMove(state, b, c);
+    drawMove(state.moves[state.moves.length - 1], true);
+    highlight([]);
+    if (state.status === 'active' && state.moves.length < MAX_MOVES) {
+      // Light up where the next player is sent, a beat after the move.
+      timer = setTimeout(() => { highlight(playableBoards(state)); timer = setTimeout(tick, STEP_MS * 0.6); }, STEP_MS * 0.4);
     } else {
-      timer = setTimeout(() => { finish(true); timer = setTimeout(tick, HOLD_MS); }, 250);
+      drawGameWin(true);
+      timer = setTimeout(tick, HOLD_MS + (state.winner ? 900 : 0));
     }
     return;
   }
-  // Fade out, then start again.
+  // Fade out, then a new game.
   boardEl.classList.add('hero-fade');
-  timer = setTimeout(() => { build(); step = 0; highlight(MOVES[0][0]); timer = setTimeout(tick, STEP_MS * 0.7); }, 450);
+  timer = setTimeout(() => {
+    newGame();
+    highlight(playableBoards(state));
+    timer = setTimeout(tick, STEP_MS);
+  }, 450);
 }
 
 export function start() {
   boardEl = document.getElementById('hero-board');
   if (!boardEl || running) return;
-  build();
+  newGame();
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    // No animation: just show the finished position.
-    MOVES.forEach((m, i) => place(m, i % 2 ? 'O' : 'X', false));
-    finish(false);
+    // No animation: show a random game partway through.
+    while (state.status === 'active' && state.moves.length < 24) {
+      const [b, c] = chooseMove(state);
+      state = applyMove(state, b, c);
+      drawMove(state.moves[state.moves.length - 1], false);
+    }
+    drawGameWin(false);
     return;
   }
   running = true;
-  step = 0;
-  highlight(MOVES[0][0]);
-  timer = setTimeout(tick, STEP_MS * 0.7);
+  highlight(playableBoards(state));
+  timer = setTimeout(tick, STEP_MS);
 }
 
 export function stop() {
@@ -104,6 +177,7 @@ export function stop() {
 
 // Don't run in a background tab.
 document.addEventListener('visibilitychange', () => {
-  if (!boardEl || !document.getElementById('screen-home') || document.getElementById('screen-home').hidden) return;
+  const home = document.getElementById('screen-home');
+  if (!boardEl || !home || home.hidden) return;
   if (document.hidden) stop(); else start();
 });
