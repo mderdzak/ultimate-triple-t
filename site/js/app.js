@@ -1,7 +1,8 @@
 import { playableBoards, isLegalMove, winningLine } from './game.js';
-import * as api from './api.js?v=10';
-import { markSvg, strikeSvg } from './marks.js?v=1';
-import * as hero from './hero.js?v=7';
+import * as api from './api.js?v=11'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=1';
+import { markSvg, strikeSvg } from './marks.js?v=2';
+import * as hero from './hero.js?v=8';
 
 const SESSION_KEY = 'utt-session';
 const BASE_TITLE = document.title;
@@ -34,6 +35,7 @@ function show(name) {
   document.querySelector('.app').classList.toggle('watching', name === 'game' && Boolean(session?.watching));
   if (name === 'lobby') startLobby(); else stopLobby();
   if (name === 'home') hero.start(); else hero.stop();
+  social.onShow(name);
   // On wide screens the how-to sits open beside the board during a game.
   if (name === 'game' && matchMedia(WIDE_LAYOUT).matches) document.querySelector('.rules').open = true;
 }
@@ -74,10 +76,14 @@ $('#start-form').addEventListener('submit', async (e) => {
   button.disabled = true;
   try {
     const open = form.opponent.value === 'anyone';
+    // Signed in and the opponent is a friend: they get an invitation, and only they can join.
+    const friend = !open && social.signedIn() ? social.friendNamed(form.guestName.value) : null;
     const { code, token, role, state: s } = await api.createGame(form.hostName.value, open ? '' : form.guestName.value, {
       open,
       side: form.side.value,
       watchable: form.watchable.checked,
+      rated: social.signedIn() ? form.rated.checked : undefined,
+      friend: friend ? friend.username : undefined,
     });
     enterGame({ code, token, role }, s);
     form.reset();
@@ -135,30 +141,92 @@ function updateStartForm() {
   const anyone = form.opponent.value === 'anyone';
   $('#guest-name-field').hidden = anyone;
   form.guestName.required = !anyone;
+  // Signed in: you play under your username.
+  const me = social.user();
+  const signedIn = social.signedIn();
+  $('#host-name-field').hidden = signedIn;
+  $('#rated-field').hidden = !signedIn;
+  form.hostName.required = !signedIn;
+  const rated = signedIn && form.rated.checked;
+  $('#playing-as').hidden = !signedIn;
+  if (signedIn) {
+    $('#playing-as').textContent = '';
+    const b = document.createElement('strong');
+    b.textContent = me.username;
+    $('#playing-as').append('Playing as ', b, ' ', ratingPill(me.rating));
+  }
+  const friend = !anyone && signedIn ? social.friendNamed(form.guestName.value) : null;
   const side = form.side.value;
-  const who = anyone ? 'your opponent' : (form.guestName.value.trim() || 'your opponent');
+  const who = anyone ? 'your opponent' : (friend?.username || form.guestName.value.trim() || 'your opponent');
   const sideText = side === 'X' ? 'You play X and go first.'
     : side === 'O' ? `You play O, and ${who} plays X and goes first.`
     : 'X or O is picked at random when you create the game. X goes first.';
   const shareText = anyone
-    ? 'Your game is listed in the lobby until someone joins. You also get a code you can send.'
-    : `You'll get a 6-digit code to send to ${who}.`;
+    ? `Your game is listed in the lobby until someone joins. You also get a code you can send.${rated ? ' Rated if they are logged in.' : ''}`
+    : friend
+      ? `${friend.username} gets an invitation in their messages. Only they can join${rated ? ', and the game is rated' : ''}.`
+      : `You'll get a 6-digit code to send to ${who}.${rated ? ' Rated if they are logged in.' : ''}`;
   $('#start-hint').textContent = `${sideText} ${shareText}`;
+}
+
+// A small rounded rating next to a name.
+function ratingPill(rating) {
+  const pill = document.createElement('span');
+  pill.className = 'rating-pill';
+  pill.textContent = rating;
+  pill.title = 'Rating';
+  return pill;
+}
+
+// Open the start form to play a friend (from the friends list or a conversation).
+function playFriend(username) {
+  if (inGame()) {
+    alert('Finish or leave your current game first.');
+    return;
+  }
+  const form = $('#start-form');
+  form.reset();
+  form.opponent.value = 'friend';
+  form.guestName.value = username;
+  cameFrom = 'friends';
+  updateStartForm();
+  show('start');
+}
+
+// Playing (not watching) a game that isn't over.
+function inGame() {
+  return Boolean(session && !session.watching && state && state.status === 'active');
+}
+
+// Join the game a friend invited you to (from a message or a notification).
+async function joinInvite(code) {
+  if (session && session.code === code && !session.watching) { show('game'); return; }
+  if (inGame()) throw new api.ApiError(409, 'Finish or leave your current game first.');
+  const { token, role, state: s } = await api.joinGame(code);
+  enterGame({ code, token, role }, s);
 }
 $('#start-form').addEventListener('input', updateStartForm);
 $('#start-form').addEventListener('change', updateStartForm);
 
-$('#go-start').addEventListener('click', () => { show('start'); $('#start-form').hostName.focus(); });
-$('#go-join').addEventListener('click', () => { resetJoinInvite(); $('#join-form').reset(); show('join'); $('#join-form').code.focus(); });
+function openStart() {
+  show('start');
+  updateStartForm();
+  const form = $('#start-form');
+  (social.signedIn() ? form.guestName : form.hostName).focus();
+}
+
+$('#go-start').addEventListener('click', () => { cameFrom = null; openStart(); });
+$('#go-join').addEventListener('click', () => { cameFrom = null; resetJoinInvite(); $('#join-form').reset(); show('join'); $('#join-form').code.focus(); });
 $('#go-lobby').addEventListener('click', () => show('lobby'));
-$('#lobby-start').addEventListener('click', () => { show('start'); $('#start-form').hostName.focus(); });
-$('#home-link').addEventListener('click', () => { if (!session) show('home'); });
+$('#lobby-start').addEventListener('click', () => { cameFrom = 'lobby'; openStart(); });
+// The title goes home, or back to the game while one is on.
+$('#home-link').addEventListener('click', () => { if (session) show('game'); else show('home'); });
 for (const b of document.querySelectorAll('[data-back]')) {
   b.addEventListener('click', () => {
-    // Back from a join or start opened from the lobby goes back to the lobby.
-    if (cameFromLobby && b.closest('#screen-join, #screen-start')) show('lobby');
+    // Back from a join or start opened from the lobby (or friends) goes back there.
+    if (cameFrom && b.closest('#screen-join, #screen-start')) show(cameFrom);
     else show('home');
-    cameFromLobby = false;
+    cameFrom = null;
   });
 }
 
@@ -216,7 +284,7 @@ function enterGame(newSession, newState) {
   chat = [];
   outbox = [];
   spectators = null;
-  cameFromLobby = false;
+  cameFrom = null;
   if (!session.watching) saveSession();
   show('game');
   render();
@@ -334,6 +402,73 @@ async function submitMove() {
 }
 
 $('#submit-move').addEventListener('click', submitMove);
+
+// ---------- keyboard: arrow keys pick a square, Enter plays it ----------
+
+const KEY_DIRS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+
+// Where a square sits on the whole 9 × 9 grid: [row, column].
+const gridPos = ({ board, cell }) => [Math.floor(board / 3) * 3 + Math.floor(cell / 3), (board % 3) * 3 + (cell % 3)];
+
+function legalCells() {
+  const out = [];
+  for (const board of playableBoards(state)) {
+    for (let cell = 0; cell < 9; cell++) if (!state.boards[board][cell]) out.push({ board, cell });
+  }
+  return out;
+}
+
+// The first arrow press selects the open square nearest the middle of where you can play. After
+// that, each press moves to the nearest open square in that direction (skipping taken ones),
+// preferring squares in the same row or column.
+function moveSelection([dr, dc]) {
+  const cells = legalCells();
+  if (!cells.length) return;
+  let best = null;
+  let bestScore = Infinity;
+  if (!pending) {
+    const mid = cells.map(gridPos).reduce(([r, c], [y, x]) => [r + y / cells.length, c + x / cells.length], [0, 0]);
+    for (const m of cells) {
+      const [r, c] = gridPos(m);
+      const score = (r - mid[0]) ** 2 + (c - mid[1]) ** 2;
+      if (score < bestScore) { best = m; bestScore = score; }
+    }
+  } else {
+    const [r0, c0] = gridPos(pending);
+    for (const m of cells) {
+      const [r, c] = gridPos(m);
+      const along = (r - r0) * dr + (c - c0) * dc;
+      if (along <= 0) continue;
+      const across = Math.abs((r - r0) * dc + (c - c0) * dr);
+      const score = along + across * 3;
+      if (score < bestScore) { best = m; bestScore = score; }
+    }
+  }
+  if (!best) return;
+  pending = best;
+  render();
+}
+
+document.addEventListener('keydown', (e) => {
+  if ($('#screen-game').hidden || !session || session.watching || !state) return;
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const target = e.target instanceof Element ? e.target : null;
+  // Typing in the chat, or a button other than a square has the focus: leave the keys alone.
+  if (target?.closest('input, textarea, select, [contenteditable]')) return;
+  if (KEY_DIRS[e.key]) {
+    if (!isMyTurn() || busy) return;
+    e.preventDefault(); // don't scroll the page
+    moveSelection(KEY_DIRS[e.key]);
+  } else if (e.key === 'Enter') {
+    if (target?.closest('button, a, summary') && !target.closest('.cell')) return;
+    if (!pending || !isMyTurn() || busy) return;
+    e.preventDefault();
+    submitMove();
+  } else if (e.key === 'Escape' && pending && !busy) {
+    pending = null;
+    render();
+  }
+});
 $('#clear-move').addEventListener('click', () => { pending = null; render(); });
 
 $('#board').addEventListener('click', (e) => {
@@ -374,7 +509,8 @@ function render() {
   for (const role of ['X', 'O']) {
     const el = $(`#player-${role}`);
     el.querySelector('.pname').innerHTML = '';
-    el.querySelector('.pname').append(state.players[role].name || 'Open seat');
+    el.querySelector('.pname').append(state.players[role].name || state.players[role].reservedFor || 'Open seat');
+    if (state.players[role].rating != null) el.querySelector('.pname').append(' ', ratingPill(state.players[role].rating));
     if (role === me) {
       const you = document.createElement('span');
       you.className = 'you';
@@ -386,6 +522,7 @@ function render() {
 
   $('#status').textContent = statusText(me, them, myTurn);
   renderResult(me);
+  renderRatingChange();
 
   renderBoard(myTurn);
 
@@ -454,7 +591,7 @@ function statusText(me, them, myTurn) {
     return state.winner === me ? 'You won! 🎉' : `${state.players[state.winner].name} won.`;
   }
   if (myTurn) {
-    if (pending) return 'Press Submit to play your move.';
+    if (pending) return 'Press Submit (or Enter) to play your move.';
     return state.nextBoard === null ? 'Your turn. Play in any open board.' : 'Your turn. Play in the highlighted board.';
   }
   if (!state.players[them].joined) return state.open ? 'Waiting for someone to join from the lobby…' : `Waiting for ${themName} to join…`;
@@ -480,8 +617,23 @@ function renderSpectators() {
   $('#spectator-count').textContent = spectators ?? 0;
 }
 
+// After a rated game: how the ratings moved.
+function renderRatingChange() {
+  const el = $('#rating-change');
+  const change = state.ratingChange;
+  el.hidden = !change;
+  if (!change) return;
+  const line = ({ before, after }) => `${before} → ${after} (${after >= before ? '+' : '−'}${Math.abs(after - before)})`;
+  el.textContent = session.watching
+    ? `Ratings: ${state.players.X.name} ${line(change.X)} · ${state.players.O.name} ${line(change.O)}`
+    : `Your rating: ${line(change[session.role])}`;
+}
+
 function renderMeta() {
+  if (!session) return;
   const parts = [session.watching ? `Watching game ${session.code}` : `Game ${session.code}`];
+  // Rated or not, once the host is logged in (guests' games are never rated, so it's not said).
+  if (state && state.players[state.host].account) parts.push(state.rated ? 'rated' : 'unrated');
   if (state && state.status === 'active') parts.push(connection === 'live' ? 'live' : 'reconnecting…');
   $('#meta').textContent = parts.join(' · ');
 }
@@ -606,8 +758,10 @@ function renderBoard(myTurn) {
 
 // ---------- chat ----------
 
+// Unread game chat, plus new messages and friend requests.
 function updateTitle() {
-  document.title = unread ? `(${unread}) ${BASE_TITLE}` : BASE_TITLE;
+  const n = unread + social.unreadTotal();
+  document.title = n ? `(${n}) ${BASE_TITLE}` : BASE_TITLE;
 }
 
 // `list` is the server's full message list.
@@ -731,9 +885,13 @@ async function showJoinInvite(code) {
   $('#join-title').textContent = `Play against ${host}`;
   renderJoinDetails(s, hostRole, guestRole);
   $('#join-error').textContent = '';
+  const reserved = s.players[guestRole].reservedFor;
+  const me = social.user();
   if (s.status !== 'active') $('#join-error').textContent = 'This game is already over.';
   else if (s.players[guestRole].joined) $('#join-error').textContent = 'Someone already joined this game.';
-  else if (s.open) {
+  else if (reserved && (!social.signedIn() || me.username.toLowerCase() !== reserved.toLowerCase())) {
+    $('#join-error').textContent = `This game is for ${reserved}. Log in as ${reserved} to join.`;
+  } else if (s.open && !social.signedIn()) {
     $('#join-name-field').hidden = false;
     $('#join-form').name.focus();
   }
@@ -764,6 +922,8 @@ function renderJoinDetails(s, hostRole, guestRole) {
     const who = document.createElement('span');
     who.className = 'jd-name';
     who.textContent = name;
+    const rating = name === 'You' ? (social.signedIn() ? social.user().rating : null) : s.players[hostRole].rating;
+    if (rating != null) who.append(' ', ratingPill(rating));
     const note = document.createElement('span');
     note.className = 'jd-note';
     const verb = name === 'You' ? 'go' : 'goes';
@@ -783,21 +943,40 @@ function renderJoinDetails(s, hostRole, guestRole) {
   vs.textContent = 'vs';
   line('jd-sides', sides[0], vs, sides[1]);
 
-  line('jd-visibility', s.watchable
-    ? 'Public: anyone can watch from the lobby (not the chat)'
-    : 'Private: nobody else can watch');
+  // The game's settings: who can watch, and whether it's rated.
+  const settings = line('jd-settings');
+  const setting = (label, text) => {
+    const row = document.createElement('div');
+    row.className = 'jd-setting';
+    const l = document.createElement('span');
+    l.className = 'jd-setting-label';
+    l.textContent = label;
+    const t = document.createElement('span');
+    t.textContent = text;
+    row.append(l, t);
+    settings.append(row);
+  };
+  setting(s.watchable ? 'Public' : 'Private', s.watchable
+    ? 'Anyone can watch from the lobby (not the chat)'
+    : 'Nobody else can watch');
+  const ratedChoice = s.ratedChoice !== false;
+  if (!s.players[hostRole].account) setting('Unrated', `${host} isn't logged in, so ratings don't change`);
+  else if (!ratedChoice) setting('Unrated', `${host} made this a friendly game: ratings don't change`);
+  else if (social.signedIn()) setting('Rated', 'Both your ratings change when it ends');
+  else setting('Rated', "You're not logged in, so it won't count. Log in to play it rated");
   box.hidden = false;
 }
 
 // ---------- lobby ----------
 
 let lobbyLive = null; // the lobby's live connection, while it's on screen
-let cameFromLobby = false;
+let cameFrom = null;  // 'lobby' | 'friends': where Back on the start and join screens goes
 
 // The lobby is pushed by the server whenever a game is listed, starts, moves or ends.
 function startLobby() {
   if (lobbyLive) return;
   $('#lobby-meta').textContent = 'Connecting…';
+  loadLeaderboard();
   lobbyLive = api.connect(api.LOBBY_PATH, {
     message(msg) {
       if (msg.type !== 'lobby') return;
@@ -832,13 +1011,50 @@ function lobbyItem(namesEl, metaText, buttonText, primary, onClick) {
   return li;
 }
 
-function nameWithMark(name, role) {
+function nameWithMark(name, role, rating = null) {
   const span = document.createElement('span');
   const mark = document.createElement('span');
   mark.className = `mark mark-${role}`;
   mark.append(markSvg(role));
-  span.append(name, ' ', mark);
+  span.append(name, ' ');
+  if (rating != null) span.append(ratingPill(rating), ' ');
+  span.append(mark);
   return span;
+}
+
+// The highest-rated players, under the lobby's games.
+async function loadLeaderboard() {
+  const list = $('#leaderboard');
+  try {
+    const { users } = await api.leaderboard();
+    list.textContent = '';
+    const me = social.user();
+    users.forEach((u, i) => {
+      const li = document.createElement('li');
+      li.className = 'lobby-item leader';
+      if (me && me.username === u.username) li.classList.add('is-me');
+      const rank = document.createElement('span');
+      rank.className = 'leader-rank';
+      rank.textContent = i + 1;
+      const info = document.createElement('div');
+      const name = document.createElement('div');
+      name.className = 'lobby-names';
+      name.textContent = u.username;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = `${u.wins} W · ${u.losses} L · ${u.draws} D`;
+      info.append(name, meta);
+      const rating = document.createElement('span');
+      rating.className = 'leader-rating';
+      rating.textContent = u.rating;
+      li.append(rank, info, rating);
+      list.append(li);
+    });
+    if (!users.length) list.append(emptyItem('Nobody has played a rated game yet. Log in and play someone who is logged in too.'));
+  } catch {
+    list.textContent = '';
+    list.append(emptyItem("Couldn't load the ratings."));
+  }
 }
 
 function minutesAgo(iso) {
@@ -852,11 +1068,11 @@ function renderLobby({ open, live }) {
   for (const g of open) {
     const names = document.createElement('div');
     names.className = 'lobby-names';
-    names.append(nameWithMark(g.hostName, g.hostRole));
+    names.append(nameWithMark(g.hostName, g.hostRole, g.hostRating));
     const you = g.hostRole === 'X' ? 'O' : 'X';
-    const meta = `You'd play ${you}${you === 'X' ? ' and go first' : ''} · waiting ${minutesAgo(g.createdAt)}`;
+    const meta = `You'd play ${you}${you === 'X' ? ' and go first' : ''} · ${g.rated ? 'rated' : 'unrated'} · waiting ${minutesAgo(g.createdAt)}`;
     openList.append(lobbyItem(names, meta, 'Play', true, () => {
-      cameFromLobby = true;
+      cameFrom = 'lobby';
       resetJoinInvite();
       $('#join-form').reset();
       show('join');
@@ -874,8 +1090,8 @@ function renderLobby({ open, live }) {
     const vs = document.createElement('span');
     vs.className = 'vs';
     vs.textContent = 'vs';
-    names.append(nameWithMark(g.X, 'X'), ' ', vs, ' ', nameWithMark(g.O, 'O'));
-    const meta = `${g.moves} move${g.moves === 1 ? '' : 's'} · ${g[g.turn]}'s turn`;
+    names.append(nameWithMark(g.X, 'X', g.ratings?.X), ' ', vs, ' ', nameWithMark(g.O, 'O', g.ratings?.O));
+    const meta = `${g.moves} move${g.moves === 1 ? '' : 's'} · ${g[g.turn]}'s turn${g.rated ? ' · rated' : ''}`;
     liveList.append(lobbyItem(names, meta, 'Watch', false, () => watchGame(g.code)));
   }
   if (!live.length) liveList.append(emptyItem('No games to watch right now.'));
@@ -943,6 +1159,18 @@ async function resume() {
   }
 }
 
+social.init({
+  show,
+  back() { show(session ? 'game' : 'home'); },
+  playFriend,
+  joinInvite,
+  currentGameCode: () => (session && !session.watching ? session.code : null),
+  changed() {
+    updateTitle();
+    updateStartForm();
+    if (session && state) render();
+  },
+});
 updateStartForm();
 
 // A link like ?join=123456 opens straight to the join form.

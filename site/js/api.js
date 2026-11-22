@@ -10,12 +10,18 @@ export class ApiError extends Error {
   }
 }
 
+// The signed-in player's token (see social.js), sent with every request while it's set.
+let authToken = null;
+export function setAuthToken(token) { authToken = token || null; }
+
 async function request(method, path, body) {
   let res;
+  const headers = body ? { 'Content-Type': 'application/json' } : {};
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
   try {
     res = await fetch(SERVER_URL + path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers,
       body: body ? JSON.stringify(body) : undefined,
       cache: 'no-store',
     });
@@ -27,17 +33,35 @@ async function request(method, path, body) {
   return data;
 }
 
-// options: { open, side: 'X' | 'O' | 'random', watchable }
+// options: { open, side: 'X' | 'O' | 'random', watchable, friend } (friend: a friend's username, signed in only)
 export const createGame = (hostName, guestName, options = {}) => request('POST', '/games', { hostName, guestName, ...options });
 // Who's playing and the game's options (never the chat).
 export const getGame = (code) => request('GET', `/games/${code}`);
 export const joinGame = (code, name) => request('POST', `/games/${code}/join`, { name });
 export const deleteGame = (code, token) => request('DELETE', `/games/${code}`, { token });
 
+// ---------- accounts (optional: username and password, no email) ----------
+
+export const register = (username, password) => request('POST', '/auth/register', { username, password });
+export const login = (username, password) => request('POST', '/auth/login', { username, password });
+export const logout = () => request('POST', '/auth/logout', {});
+export const getMe = () => request('GET', '/me');
+export const changePassword = (oldPassword, newPassword) => request('POST', '/me/password', { oldPassword, newPassword });
+export const deleteAccount = (password) => request('DELETE', '/me', { password });
+export const leaderboard = () => request('GET', '/leaderboard');
+export const getFriends = () => request('GET', '/friends');
+export const addFriend = (username) => request('POST', '/friends', { username });
+export const removeFriend = (username) => request('DELETE', `/friends/${encodeURIComponent(username)}`);
+export const getMessages = (username, before) =>
+  request('GET', `/messages/${encodeURIComponent(username)}${before ? `?before=${before}` : ''}`);
+export const sendMessage = (username, text) => request('POST', `/messages/${encodeURIComponent(username)}`, { text });
+export const markRead = (username) => request('POST', `/messages/${encodeURIComponent(username)}/read`, {});
+
 // ---------- live connections ----------
 
 export const GONE = 4404;       // the game no longer exists
 export const FORBIDDEN = 4403;  // not a player, or a private game
+export const SIGNED_OUT = 4401; // the sign-in token is no longer valid
 
 const PING_MS = 25 * 1000;      // keeps the connection from being dropped as idle
 const REPLY_TIMEOUT_MS = 10 * 1000;
@@ -87,7 +111,7 @@ export function connect(path, handlers) {
       clearInterval(pingTimer);
       failWaiting("Lost the connection. Reconnecting…");
       if (stopped) return;
-      if (e.code === GONE || e.code === FORBIDDEN) {
+      if (e.code === GONE || e.code === FORBIDDEN || e.code === SIGNED_OUT) {
         stopped = true;
         handlers.closed?.(e.code, e.reason);
         return;
@@ -144,3 +168,4 @@ export function connect(path, handlers) {
 export const playerPath = (code, token) => `/games/${code}/live?token=${encodeURIComponent(token)}`;
 export const spectatorPath = (code) => `/games/${code}/live?watch=1`;
 export const LOBBY_PATH = '/lobby/live';
+export const mePath = (token) => `/me/live?token=${encodeURIComponent(token)}`;

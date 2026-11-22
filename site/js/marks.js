@@ -27,15 +27,14 @@ export function markSvg(role, label = true) {
 }
 
 // A line through three cells of a 3 × 3 grid (cells 0-8), in a 0-100 box, run a little past the
-// end cells. Used for a won small board and for the winning line on the big board.
+// end cells. Used for a won small board and for the winning line on the big board. The SVG's box
+// is set in css/style.css (.strike) so the thirds of it line up with the columns' centres.
 export function strikeSvg(line, role, className) {
   const centre = (i) => [100 / 6 + (i % 3) * 100 / 3, 100 / 6 + Math.floor(i / 3) * 100 / 3];
   const [x1, y1] = centre(line[0]);
   const [x2, y2] = centre(line[2]);
   const dx = (x2 - x1) * 0.12, dy = (y2 - y1) * 0.12;
   const svg = svgEl('svg', { viewBox: '0 0 100 100', class: `strike ${className} strike-${role}`, 'aria-hidden': 'true' });
-  const ends = { x1: x1 - dx, y1: y1 - dy, x2: x2 + dx, y2: y2 + dy, pathLength: 1 };
-  // An outline in the board's colour under the line keeps the marks it crosses readable.
-  svg.append(svgEl('line', { ...ends, class: 'stroke halo' }), svgEl('line', { ...ends, class: 'stroke' }));
+  svg.append(svgEl('line', { x1: x1 - dx, y1: y1 - dy, x2: x2 + dx, y2: y2 + dy, pathLength: 1, class: 'stroke' }));
   return svg;
 }

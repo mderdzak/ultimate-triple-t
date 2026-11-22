@@ -14,8 +14,19 @@ Play Ultimate Tic Tac Toe with a friend in the browser. One player starts a game
 - `server/` is the game server, a Cloudflare Worker. Each game is a Durable Object holding the board, the chat and the live connections; nothing is stored on GitHub. Moves, chat, joins and the lobby are pushed to pages instantly.
 - The chat only goes to the two players (never to spectators) and is deleted with the game. Games are deleted 30 s after they end, 30 min after an open game's host left without anyone joining, or after 24 h abandoned.
 - `site/js/game.js` is the rules engine, shared by the page and the server.
+- `server/src/accounts.js` holds accounts, ratings, friends and messages in a private SQLite database on Cloudflare (a Durable Object). Nothing goes to GitHub.
 
 Setup, running locally and cost: see [`server/README.md`](server/README.md). Both deploy automatically from `main`.
+
+## Accounts (optional)
+
+Anyone can still play by typing a name. Logging in adds:
+
+- **Log in / create account** with a username and password (no email). Usernames are 3 to 20 letters, numbers or `_`. Passwords are hashed (PBKDF2, 100,000 rounds, a salt each). With no email, a forgotten password can't be reset.
+- **Rating:** Elo, everyone starts at 1200. A game is rated when both players are logged in and the host left **Rated game** ticked (untick it for a friendly game; the join screen shows which it is); leaving a game in progress counts as a loss. Your rating and record are on your account page, and the top 25 players are under **Top players** in the lobby.
+- **Friends:** add someone by username; they accept or decline. You see who's online.
+- **Messages:** message friends any time, not just during a game. New messages show up live, with a notification and an unread count. **Invite to a game** (or **Play** in the friends list) makes a private game only that friend can join, and sends them the invitation in your messages. Removing a friend deletes your messages with them.
+- You can change your password or delete your account (rating, friends and messages go with it) from the account page.
 
 ## Game options
 
@@ -23,6 +34,7 @@ Setup, running locally and cost: see [`server/README.md`](server/README.md). Bot
   - **who to play:** *a friend* (the host types their name and sends them the code or link), or *anyone* (the game is listed in the lobby, and whoever joins types their own name);
   - **their side:** X, O or random. X always moves first;
   - **whether people can watch:** once both players are in, the game is listed in the lobby for anyone to spectate (board only, never the chat).
+- **Keyboard:** the arrow keys pick a square, Enter plays it, Esc clears the pick.
 - **Join game:** enter the code, or open the host's **Copy link** link (`join.html?code=123456`), which messaging apps preview as "Join my game of Ultimate Tic Tac Toe".
 - **Lobby:** open games waiting for anyone to join (while the host has the page open), and live games whose players allowed watching. Private games never appear.
 - **Leaving:** a player who leaves a game in progress forfeits, and the other player is shown the win.
