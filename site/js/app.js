@@ -1,7 +1,7 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=15'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=6';
-import { initPwa } from './pwa.js?v=2';
+import * as social from './social.js?v=7';
+import { initPwa } from './pwa.js?v=3';
 import { initInstall } from './install.js?v=1';
 import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
@@ -1452,6 +1452,7 @@ social.init({
   joinInvite,
   currentGameCode: () => (session && !session.watching ? session.code : null),
   openReplay,
+  openGame: (code) => openGameFromFriend(code),
   changed() {
     updateTitle();
     updateStartForm();
@@ -1461,6 +1462,7 @@ social.init({
 updateStartForm();
 
 // A link like ?join=123456 opens straight to the join form.
+let resumed = Promise.resolve();
 const joinParam = new URLSearchParams(location.search).get('join');
 if (joinParam && /^\d{6}$/.test(joinParam)) {
   clearSession();
@@ -1468,10 +1470,24 @@ if (joinParam && /^\d{6}$/.test(joinParam)) {
   $('#join-form').code.value = joinParam;
   showJoinInvite(joinParam);
 } else {
-  resume();
+  resumed = resume();
+}
+
+// A friend's game waiting in the lobby (from a notification or a pop-up): its join screen. A game
+// you're in the middle of comes first: you stay in it.
+function openGameFromFriend(code) {
+  resumed.then(() => {
+    if (inGame()) { show('game'); return; }
+    cameFrom = null;
+    resetJoinInvite();
+    $('#join-form').reset();
+    show('join');
+    $('#join-form').code.value = code;
+    showJoinInvite(code);
+  });
 }
 
 // The installed app: service worker (fast start, offline screen, notifications), and opening a
-// friend's conversation from a notification.
-initPwa({ openDm: social.openDmSoon });
+// friend's conversation or game from a notification.
+initPwa({ openDm: social.openDmSoon, openGame: openGameFromFriend });
 initInstall();

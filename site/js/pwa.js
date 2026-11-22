@@ -1,10 +1,22 @@
 // The installed app: registers the service worker (sw.js: fast start, offline screen,
-// notifications), and opens the right conversation when a notification is tapped.
+// notifications), and opens the right place when a notification is tapped:
+//   ./?dm=<friend>   that friend's conversation (a message or an invitation)
+//   ./?play=<code>   a friend's game waiting in the lobby
+//   ./               your turn in a game you'd closed (the app reopens it by itself)
 
 const USERNAME = /^[A-Za-z0-9_]{3,20}$/;
 
 // openDm(username): show the conversation with that friend (once the friends list has loaded).
-export function initPwa({ openDm }) {
+// openGame(code): show the join screen for that game.
+export function initPwa({ openDm, openGame }) {
+  const open = { openDm, openGame };
+  // Opened from a notification: go there, then tidy the address.
+  if (route(location.href, open)) {
+    const url = new URL(location.href);
+    url.searchParams.delete('dm');
+    url.searchParams.delete('play');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
   if (!('serviceWorker' in navigator)) return;
   // The site's Trusted Types policy (site/_headers) only allows script addresses made by this
   // policy, and this policy only makes one: our own service worker.
@@ -22,23 +34,17 @@ export function initPwa({ openDm }) {
 
   // A notification tapped while the app is open: sw.js passes on where it leads.
   navigator.serviceWorker.addEventListener('message', (e) => {
-    if (e.data?.type === 'open' && typeof e.data.url === 'string') route(e.data.url, openDm);
+    if (e.data?.type === 'open' && typeof e.data.url === 'string') route(e.data.url, open);
   });
-
-  // Opened from a notification: ./?dm=<friend>. Then tidy the address.
-  if (route(location.href, openDm)) {
-    const url = new URL(location.href);
-    url.searchParams.delete('dm');
-    history.replaceState(null, '', url.pathname + url.search + url.hash);
-  }
 }
 
-function route(href, openDm) {
+function route(href, { openDm, openGame }) {
   let url;
   try { url = new URL(href, location.href); } catch { return false; }
   if (url.origin !== location.origin) return false;
   const dm = url.searchParams.get('dm');
-  if (!dm || !USERNAME.test(dm)) return false;
-  openDm(dm);
-  return true;
+  if (dm && USERNAME.test(dm)) { openDm(dm); return true; }
+  const play = url.searchParams.get('play');
+  if (play && /^\d{6}$/.test(play)) { openGame(play); return true; }
+  return false;
 }

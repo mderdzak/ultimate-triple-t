@@ -333,6 +333,10 @@ export class Game extends DurableObject {
     this.chat = [];
     await this.save();
     await this.afterChange();
+    // A logged-in player waiting in the lobby for anyone: their friends hear about it.
+    if (open && user) {
+      this.ctx.waitUntil(accounts(this.env).friendWaiting(user.username, code).catch((err) => console.error('lobby notification failed', err)));
+    }
     return { code, token, role: host, state: publicState(this.game) };
   }
 
@@ -500,6 +504,12 @@ export class Game extends DurableObject {
     const state = publicState(this.game);
     this.broadcast({ type: 'state', state });
     await this.afterChange();
+    // The opponent closed the game (no page open on it) and it's now their turn: tell them.
+    const upNext = this.game.turn;
+    if (this.game.status === 'active' && this.game.players[upNext].user && !this.connected(upNext)) {
+      this.ctx.waitUntil(accounts(this.env).yourTurn(this.game.players[upNext].user, this.game.code, this.game.players[role].name)
+        .catch((err) => console.error('turn notification failed', err)));
+    }
     return { ok: true, state };
   }
 
