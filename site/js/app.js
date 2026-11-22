@@ -1,6 +1,7 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=12'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=2';
+import * as api from './api.js?v=13'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=3';
+import { avatarEl } from './avatars.js?v=1';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=8';
 
@@ -511,6 +512,7 @@ function render() {
   for (const role of ['X', 'O']) {
     const el = $(`#player-${role}`);
     el.querySelector('.pname').innerHTML = '';
+    if (state.players[role].account) el.querySelector('.pname').append(avatarEl({ username: state.players[role].name, avatar: state.players[role].avatar }, '22px'), ' ');
     el.querySelector('.pname').append(state.players[role].name || state.players[role].reservedFor || 'Open seat');
     if (state.players[role].rating != null) el.querySelector('.pname').append(' ', ratingPill(state.players[role].rating));
     if (role === me) {
@@ -1276,7 +1278,7 @@ async function loadLeaderboard() {
       const rating = document.createElement('span');
       rating.className = 'leader-rating';
       rating.textContent = u.rating;
-      li.append(rank, info, rating);
+      li.append(rank, avatarEl(u, '34px'), info, rating);
       list.append(li);
     });
     if (!users.length) list.append(emptyItem('Nobody has played a rated game yet. Log in and play someone who is logged in too.'));

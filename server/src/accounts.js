@@ -24,8 +24,12 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { START_RATING, MIN_RATING, stakes as eloStakes, change as eloChange } from './rating.js';
+import { AVATAR_IDS, DEFAULT_AVATAR } from '../../site/js/avatars.js';
 
 const HISTORY_PAGE = 20;
+const SEARCH_RESULTS = 8;
+const SEARCH_BURST = 30;            // at most this many searches...
+const SEARCH_BURST_MS = 10 * 1000;  // ...per this long, per user
 const PBKDF2_ROUNDS = 100000;
 const SESSION_TTL_MS = 365 * 24 * 60 * 60 * 1000;  // a sign-in lasts a year after it was last used
 const SESSION_TOUCH_MS = 24 * 60 * 60 * 1000;      // ...noted at most once a day
@@ -80,6 +84,10 @@ export class Accounts extends DurableObject {
       CREATE INDEX IF NOT EXISTS games_x ON games (x_id, id);
       CREATE INDEX IF NOT EXISTS games_o ON games (o_id, id);
     `);
+    // Added later: each player's profile picture (see site/js/avatars.js).
+    if (!this.rows('PRAGMA table_info(users)').some((c) => c.name === 'avatar')) {
+      this.sql.exec(`ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT '${DEFAULT_AVATAR}'`);
+    }
     this.recent = new Map(); // rate limits: key -> times
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -215,8 +223,45 @@ export class Accounts extends DurableObject {
   }
 
   publicUser(id) {
-    const u = this.row('SELECT username, rating, games, wins, losses, draws FROM users WHERE id = ?', id);
+    const u = this.row('SELECT username, rating, games, wins, losses, draws, avatar FROM users WHERE id = ?', id);
     return u || null;
+  }
+
+  // Pick a profile picture (one of AVATAR_IDS).
+  async setAvatar(token, avatar) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    if (!AVATAR_IDS.includes(avatar)) return fail(400, 'Pick one of the pictures');
+    this.sql.exec('UPDATE users SET avatar = ? WHERE id = ?', avatar, me);
+    const user = this.publicUser(me);
+    this.push(me, { type: 'me', user });
+    for (const f of this.friendIds(me)) this.pushFriends(f);
+    for (const r of this.rows("SELECT a, b FROM friends WHERE (a = ? OR b = ?) AND status = 'pending'", me, me)) {
+      this.pushFriends(r.a === me ? r.b : r.a);
+    }
+    return { user };
+  }
+
+  // Players whose username starts with `query` (as you type in "Add a friend"), with how each is
+  // related to me: 'friend', 'requested' (I asked), 'incoming' (they asked) or null.
+  async search(token, query) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return { users: [] };
+    if (!/^[a-z0-9_]{1,20}$/.test(q)) return { users: [] }; // can't match any username
+    if (!this.allow(`search:${me}`, SEARCH_BURST, SEARCH_BURST_MS)) return fail(429, 'Slow down a little');
+    this.remember(`search:${me}`);
+    // Usernames are a-z, 0-9 and _ in lower case, all below '~' (0x7e): a range scan on the key.
+    const rows = this.rows('SELECT id FROM users WHERE id >= ? AND id < ? AND id != ? ORDER BY id LIMIT ?',
+      q, `${q}~`, me, SEARCH_RESULTS);
+    const users = rows.map(({ id }) => {
+      const [a, b] = pair(me, id);
+      const link = this.row('SELECT status, requester FROM friends WHERE a = ? AND b = ?', a, b);
+      const relation = !link ? null : link.status === 'accepted' ? 'friend' : link.requester === me ? 'requested' : 'incoming';
+      return { ...this.publicUser(id), relation };
+    });
+    return { users };
   }
 
   // ---------- finished games: ratings and history ----------

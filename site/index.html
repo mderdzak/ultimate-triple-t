@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;0,8..60,700;1,8..60,400&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=32">
+  <link rel="stylesheet" href="css/style.css?v=33">
 </head>
 <body>
   <main class="app">
@@ -30,7 +30,7 @@
           <span>Friends</span><span class="badge" id="friends-badge" hidden></span>
         </button>
         <button class="btn btn-small btn-nav" id="go-account" type="button" hidden>
-          <span class="nav-name" id="nav-name"></span><span class="rating-pill" id="nav-rating"></span>
+          <span class="nav-avatar" id="nav-avatar"></span><span class="nav-name" id="nav-name"></span><span class="rating-pill" id="nav-rating"></span>
         </button>
       </nav>
     </header>
@@ -257,10 +257,15 @@
     <!-- Friends -->
     <section class="screen" id="screen-friends" hidden>
       <h2>Friends</h2>
-      <form class="add-friend" id="add-friend-form" autocomplete="off">
-        <input name="username" maxlength="20" placeholder="Add a friend by username" aria-label="Friend's username" autocapitalize="off" spellcheck="false">
-        <button class="btn btn-primary btn-small" type="submit">Add</button>
-      </form>
+      <!-- Matching players show under the box as you type (js/social.js). -->
+      <div class="friend-search">
+        <form class="add-friend" id="add-friend-form" autocomplete="off">
+          <input name="username" id="friend-search-input" maxlength="20" placeholder="Search players to add" aria-label="Search players by username"
+            autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="friend-search-results">
+          <button class="btn btn-primary btn-small" type="submit">Add</button>
+        </form>
+        <ul class="search-results" id="friend-search-results" role="listbox" aria-label="Players" hidden></ul>
+      </div>
       <p class="error" id="friends-error" role="alert"></p>
       <div id="requests-block" hidden>
         <h3 class="lobby-heading">Requests</h3>
@@ -300,8 +305,16 @@
 
     <!-- Your account -->
     <section class="screen" id="screen-account" hidden>
-      <h2 id="account-name"></h2>
+      <div class="account-head">
+        <span id="account-avatar"></span>
+        <h2 id="account-name"></h2>
+      </div>
       <div class="stats" id="account-stats"></div>
+      <section class="avatar-card" aria-labelledby="avatar-heading">
+        <h3 class="lobby-heading" id="avatar-heading">Profile picture</h3>
+        <div class="avatar-picker" id="avatar-picker" role="radiogroup" aria-labelledby="avatar-heading"></div>
+        <p class="error" id="avatar-error" role="alert"></p>
+      </section>
       <p class="hint">Games are rated when both players are logged in. Everyone starts at 1200. Beating a higher-rated player gains more, and losing to a lower-rated one costs more.</p>
       <h3 class="lobby-heading history-heading">Game history</h3>
       <ul class="lobby-list" id="history-list"></ul>
@@ -378,6 +391,6 @@
     })();
   </script>
 
-  <script type="module" src="js/app.js?v=31"></script>
+  <script type="module" src="js/app.js?v=32"></script>
 </body>
 </html>

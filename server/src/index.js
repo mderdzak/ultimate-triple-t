@@ -35,7 +35,9 @@
 //   GET    /me/games/:id                           -> { game }             (one game, with its moves)
 //   POST   /me/password    { oldPassword, newPassword }
 //   DELETE /me             { password }            -> { deleted }
-//   GET    /users/:name                            -> { user }      (rating and record)
+//   GET    /users/:name                            -> { user }      (rating, record, avatar)
+//   GET    /users?search=<start of a username>     -> { users }     (signed in: for adding friends)
+//   POST   /me/avatar      { avatar }              -> { user }      (one of site/js/avatars.js)
 //   GET    /leaderboard                            -> { users }
 //   GET    /friends                                -> { friends, incoming, outgoing }
 //   POST   /friends        { username }            ask, or accept their request
@@ -193,6 +195,8 @@ async function accountRoute(request, url, parts, env) {
     return a.changePassword(token, body.oldPassword, body.newPassword);
   }
   if (first === 'users' && parts.length === 2 && method === 'GET') return a.profile(name);
+  if (first === 'users' && parts.length === 1 && method === 'GET') return a.search(token, url.searchParams.get('search'));
+  if (first === 'me' && second === 'avatar' && method === 'POST' && parts.length === 2) return a.setAvatar(token, (await readJson(request)).avatar);
   if (first === 'leaderboard' && parts.length === 1 && method === 'GET') return a.leaderboard();
   if (first === 'friends') {
     if (parts.length === 1 && method === 'GET') return a.friends(token);
@@ -252,7 +256,7 @@ export class Game extends DurableObject {
     const token = randomToken();
     const now = Date.now();
     const players = {};
-    players[host] = { name: hostName.name, tokenHash: await sha256(token), user: user ? user.username : null, rating: user ? user.rating : null };
+    players[host] = { name: hostName.name, tokenHash: await sha256(token), user: user ? user.username : null, rating: user ? user.rating : null, avatar: user ? user.avatar : null };
     players[guest] = { name: guestName.name, tokenHash: null, user: null, rating: null, reservedFor: friend ? friend.username : null };
     this.game = {
       code,
@@ -296,6 +300,7 @@ export class Game extends DurableObject {
       g.players[role].name = user.username;
       g.players[role].user = user.username;
       g.players[role].rating = user.rating;
+      g.players[role].avatar = user.avatar;
     } else if (g.open) {
       if (typeof name !== 'string' || !name.trim()) return fail(400, 'Enter your name to join');
       const clean = cleanName(name);
@@ -705,6 +710,7 @@ function publicState(g) {
     joined: Boolean(p.tokenHash),
     account: Boolean(p.user),     // signed in: the name is their username
     rating: p.rating ?? null,     // their rating when the game started
+    avatar: p.avatar || null,     // their profile picture (accounts only)
     reservedFor: p.reservedFor || null, // an invitation only this account can accept
   });
   copy.players = { X: player(g.players.X), O: player(g.players.O) };

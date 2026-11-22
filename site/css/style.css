@@ -1325,3 +1325,104 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 .history-change.down { color: var(--x); }
 .history-change.same, .history-change.unrated { color: var(--muted); font-weight: 600; font-size: 13px; }
 .history-more { margin-top: 10px; }
+
+/* ---------- Profile pictures (js/avatars.js) ---------- */
+
+.avatar {
+  --size: 28px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  overflow: hidden;
+  vertical-align: middle;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.avatar svg { width: 100%; height: 100%; display: block; }
+/* A letter in the site's serif, sized to the circle. */
+.avatar-letter {
+  font-family: var(--font);
+  font-weight: 600;
+  font-size: calc(var(--size) * 0.52);
+  line-height: 1;
+  letter-spacing: 0;
+}
+.avatar-letter { background: var(--play-soft); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--play); }
+.avatar-letter-red { background: var(--x-soft); color: var(--x); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--x) 55%, transparent); }
+.avatar-letter-blue { background: var(--o-soft); color: var(--o); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--o) 55%, transparent); }
+.avatar-letter-ink { background: var(--primary); color: var(--primary-ink); box-shadow: none; }
+.avatar-x, .avatar-heart { background: var(--x-soft); }
+.avatar-o, .avatar-bolt { background: var(--o-soft); }
+.avatar-board { background: var(--frame); }
+.avatar-crown { background: var(--play-soft); }
+.avatar-star, .avatar-moon { background: #24211b; } /* night sky in both themes, so the gold shows */
+:root[data-theme="dark"] .avatar-star, :root[data-theme="dark"] .avatar-moon { background: #0b0a08; box-shadow: inset 0 0 0 1px #3a372f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .avatar-star, :root:not([data-theme="light"]) .avatar-moon { background: #0b0a08; box-shadow: inset 0 0 0 1px #3a372f; }
+}
+.avatar.is-online { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ok); }
+
+.nav-avatar { display: inline-flex; margin-left: -6px; }
+.account-bar .btn.current .avatar { box-shadow: 0 0 0 1.5px var(--primary-ink); }
+.player .pname .avatar { margin: -3px 0 -2px; vertical-align: -0.3em; }
+.dm-who h2 { display: flex; align-items: center; gap: 10px; }
+.friend-item { justify-content: flex-start; }
+.friend-item .friend-info { flex: 1; min-width: 0; }
+.leader .avatar { margin: 0 2px; }
+
+.account-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.account-head h2 { margin: 0; overflow-wrap: anywhere; }
+.avatar-card {
+  margin-bottom: 14px;
+  padding: 12px 14px 14px;
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+.avatar-card .lobby-heading { margin: 0 0 10px; }
+.avatar-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 8px; justify-items: center; }
+.avatar-choice {
+  all: unset;
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+.avatar-choice:hover { transform: translateY(-1px); }
+.avatar-choice[aria-checked="true"] { box-shadow: 0 0 0 2.5px var(--ink); }
+.avatar-choice:focus-visible { outline: 2px solid var(--play); outline-offset: 3px; }
+
+/* ---------- Finding players (Friends) ---------- */
+
+.friend-search { position: relative; margin-bottom: 8px; }
+.friend-search .add-friend { margin-bottom: 0; }
+.search-results {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+  animation: screen-in 0.18s ease-out;
+}
+.search-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.search-result.active, .search-result:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.search-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.search-name strong { color: var(--ink); font-weight: 700; }
+.search-action { flex: none; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1.5px solid var(--line-strong); }
+.search-action.relation-none, .search-action.relation-incoming { background: var(--primary); color: var(--primary-ink); }
+.search-action.relation-friend, .search-action.relation-requested { border-color: var(--line); color: var(--muted); }
+.search-empty { padding: 8px 10px; color: var(--muted); font-size: 14px; }
