@@ -528,6 +528,7 @@ export class Accounts extends DurableObject {
     if (existing?.requester === me) return fail(409, 'You already asked. Waiting for them to accept.');
     if (existing) {
       this.sql.exec("UPDATE friends SET status = 'accepted', at = ? WHERE a = ? AND b = ?", Date.now(), a, b);
+      this.friendEvent(other, 'accepted', me);
     } else {
       if (!this.allowed(`friendreq:${me}`, LIMITS.friendRequests)) return fail(429, "You've sent a lot of requests. Try again in a while.");
       if (this.row('SELECT COUNT(*) AS n FROM friends WHERE a = ? OR b = ?', me, me).n >= MAX_FRIENDS) {
@@ -535,6 +536,7 @@ export class Accounts extends DurableObject {
       }
       this.sql.exec("INSERT INTO friends (a, b, status, requester, at) VALUES (?, ?, 'pending', ?, ?)", a, b, me, Date.now());
       this.count(`friendreq:${me}`);
+      this.friendEvent(other, 'request', me);
     }
     this.pushFriends(other);
     return this.friendList(me);
@@ -725,6 +727,24 @@ export class Accounts extends DurableObject {
       url: './',
       tag: `turn-${code}`,
     });
+  }
+
+  // Tell `to` about a friend request from `fromId` ('request') or that `fromId` accepted theirs
+  // ('accepted'): a pop-up if they're in the app, otherwise a notification. Once an hour at most
+  // for the same pair, so cancelling and asking again doesn't spam anyone.
+  friendEvent(to, kind, fromId) {
+    const from = this.publicUser(fromId)?.username;
+    if (!from || !this.publicUser(to)) return;
+    const key = `friendnote:${kind}:${fromId}:${to}`;
+    if (!this.allowed(key, [1, HOUR])) return;
+    this.count(key);
+    if (this.online(to)) {
+      this.push(to, { type: 'friend-event', kind, from });
+      return;
+    }
+    this.ctx.waitUntil(this.notify(to, kind === 'request'
+      ? { title: `${from} wants to be friends`, body: 'Tap to accept or decline.', url: './?friends=1', tag: `friend-${fromId}` }
+      : { title: `${from} accepted your friend request`, body: 'You can message them and invite them to games now.', url: `./?dm=${encodeURIComponent(from)}`, tag: `friend-${fromId}` }));
   }
 
   // Send a notification to every device of `id` that asked for them and is still signed in.
