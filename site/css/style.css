@@ -792,7 +792,7 @@ body {
   .app.in-game { padding-bottom: 0; }
   /* The "send this code" box takes room until the opponent joins. */
   .app.in-game:has(#share:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 480px))); }
-  .app.in-game .masthead h1 { margin-bottom: 12px; }
+  .app.in-game .masthead { margin-bottom: 12px; }
   .app.in-game .share { padding: 8px 14px; margin-bottom: 10px; }
   .app.in-game .share-code { font-size: 24px; }
   .app.in-game .status { margin-bottom: 10px; }
@@ -998,4 +998,211 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
   .screen:not([hidden]),
   .status.result { animation: none; }
   .rules summary::before { transition: none; }
+}
+
+/* ---------- Accounts, friends and messages ---------- */
+
+/* The title and, beside it, Log in (or Friends and your name). When they don't fit on one line
+   the buttons go above the title (wrap-reverse), right-aligned. */
+.masthead {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 16px;
+  row-gap: 10px;
+  margin-bottom: 20px;
+}
+.masthead h1 { margin: 0; }
+.account-bar { display: flex; gap: 8px; margin-left: auto; }
+.account-bar .btn { white-space: nowrap; }
+.btn-nav { display: inline-flex; align-items: center; gap: 6px; max-width: 46vw; }
+.btn-nav svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; }
+.nav-name { overflow: hidden; text-overflow: ellipsis; }
+.account-bar .btn.current { background: var(--primary); color: var(--primary-ink); }
+.account-bar .btn.current .rating-pill { background: color-mix(in srgb, var(--primary-ink) 22%, transparent); color: inherit; }
+
+.badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 6px;
+  border-radius: 999px;
+  background: var(--x);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.btn-nav .badge { margin-left: 0; }
+
+.rating-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--play-soft);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  vertical-align: 0.1em;
+}
+.player .rating-pill { font-size: 11px; }
+
+.playing-as { margin: 0; font-weight: 600; }
+.playing-as strong { font-weight: 700; }
+
+.rating-change {
+  margin: -6px 0 12px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-danger { background: var(--error); border-color: var(--error); color: #fff; }
+
+/* Friends */
+.add-friend { display: flex; gap: 8px; margin-bottom: 8px; }
+.add-friend input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+.add-friend input:focus { outline: none; border-color: var(--line-strong); }
+#screen-friends .lobby-heading { margin-top: 20px; }
+.item-buttons { display: flex; gap: 8px; flex: none; }
+.item-buttons .btn { display: inline-flex; align-items: center; white-space: nowrap; }
+.friend-open {
+  all: unset;
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.friend-open:focus-visible { outline: 2px solid var(--play); outline-offset: 2px; border-radius: 4px; }
+.presence {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+  vertical-align: 0.05em;
+}
+.presence.online { background: var(--ok); border-color: var(--ok); }
+@media (max-width: 420px) {
+  .friend-item { flex-wrap: wrap; }
+  .friend-item .item-buttons { margin-left: auto; }
+}
+
+/* Messages */
+.dm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.dm-who { min-width: 0; }
+.dm-who h2 { margin: 0 0 2px; overflow-wrap: anywhere; }
+.dm-head .btn { flex: none; white-space: nowrap; }
+.dm-chat { height: min(480px, calc(100svh - 260px)); min-height: 300px; }
+.dm-chat .msg-text { background: var(--bg); }
+.dm-chat .msg.mine .msg-text { background: var(--o-soft); }
+.dm-chat .msg.invite .msg-text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--play-soft);
+  border: 1.5px dashed var(--play);
+  font-weight: 600;
+}
+.dm-day { align-self: center; font-size: 12px; color: var(--muted); padding: 4px 0; }
+.dm-older { align-self: center; }
+
+/* Your account */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.stat {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 12px 8px;
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+.stat-big { grid-column: 1 / -1; background: var(--play-soft); border-color: var(--play); }
+.stat-num { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stat-big .stat-num { font-size: 40px; }
+.stat-label { font-size: 12px; color: var(--muted); text-align: center; }
+.acct-more {
+  margin-top: 12px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+}
+.acct-more summary { cursor: pointer; font-weight: 600; }
+.acct-more .form { margin-top: 12px; }
+#screen-account .footer-row { margin-top: 20px; }
+
+/* Top players */
+.leader { justify-content: flex-start; }
+.leader-rank { width: 1.6em; flex: none; text-align: right; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.leader > div { flex: 1; }
+.leader-rating { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.leader.is-me { border-color: var(--play); background: var(--play-soft); }
+
+/* A new message while you're on another screen. */
+.toast {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 60px;
+  z-index: 2147483646;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: calc(100vw - 32px);
+  margin: 0 auto;
+  padding: 10px 10px 10px 16px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px -8px rgba(0, 0, 0, .35);
+  animation: screen-in 0.25s ease-out;
+}
+.toast-text {
+  all: unset;
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toast-close {
+  all: unset;
+  cursor: pointer;
+  padding: 0 6px;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+/* Phones: the player boxes are narrow, so names keep the room (your rating is in the top bar). */
+@media (max-width: 420px) {
+  .player .rating-pill { display: none; }
 }

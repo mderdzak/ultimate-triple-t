@@ -12,6 +12,10 @@
 //   Game    one per game, named by its 6-digit code: the board, the chat (players only), the
 //           players' secret tokens, and the open sockets (players and spectators).
 //   Lobby   just one: the games listed in the lobby, pushed live to anyone looking at it.
+//   Accounts just one (see accounts.js): usernames and passwords, ratings, friends, messages.
+//
+// Accounts are optional. A player who is signed in sends `Authorization: Bearer <token>` and plays
+// under their username; a game where both players are signed in is rated.
 //
 // HTTP routes (each answers JSON):
 //   POST   /games              { hostName, guestName, open, side, watchable }  -> { code, token, role, state }
@@ -19,6 +23,23 @@
 //   POST   /games/:code/join   { name }                -> { token, role, state }
 //   DELETE /games/:code        { token }               -> { deleted: true }   (a player leaving: a forfeit if both are in)
 //   GET    /lobby                                      -> { open: [...], live: [...] }
+//   POST   /games  with { friend: username } (signed in)   a private game only that friend can join;
+//                                                     they get an invitation message
+// Accounts (see accounts.js):
+//   POST   /auth/register  { username, password }  -> { token, user }
+//   POST   /auth/login     { username, password }  -> { token, user }
+//   POST   /auth/logout                            -> { ok }
+//   GET    /me                                     -> { user }
+//   POST   /me/password    { oldPassword, newPassword }
+//   DELETE /me             { password }            -> { deleted }
+//   GET    /users/:name                            -> { user }      (rating and record)
+//   GET    /leaderboard                            -> { users }
+//   GET    /friends                                -> { friends, incoming, outgoing }
+//   POST   /friends        { username }            ask, or accept their request
+//   DELETE /friends/:name                          remove, decline or cancel
+//   GET    /messages/:name?before=<id>             -> { messages, hasMore }
+//   POST   /messages/:name { text }                -> { message }
+//   POST   /messages/:name/read
 // WebSockets:
 //   /games/:code/live?token=<token>   a player. Gets { type: 'sync', state, chat, spectators } on connecting, then
 //                                     'state', 'chat' and 'spectators' messages. Sends
@@ -26,6 +47,7 @@
 //                                     { type: 'reply', id, ok: true, ... } or { type: 'reply', id, error, status } back.
 //   /games/:code/live?watch=1         a spectator (watchable games only): the same, without the chat.
 //   /lobby/live                       { type: 'lobby', open, live } now and whenever it changes.
+//   /me/live?token=<sign-in token>    friends, messages and my rating, pushed live (see accounts.js).
 //   The text 'ping' gets 'pong' back without waking anything up (keeps the connection alive).
 //   A game that no longer exists closes the socket with code 4404; not allowed, 4403.
 //
@@ -39,6 +61,9 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { newBoardState, applyMove } from '../../site/js/game.js';
+import { Accounts } from './accounts.js';
+
+export { Accounts };
 
 const FINISHED_KEEP_MS = 30 * 1000;
 const OPEN_GAME_TTL_MS = 30 * 60 * 1000;
@@ -66,6 +91,7 @@ export default {
       // Browsers always send Origin on a WebSocket; only our own site may connect.
       if (!originAllowed(origin, env)) return new Response('Origin not allowed', { status: 403 });
       if (parts.length === 2 && parts[0] === 'lobby' && parts[1] === 'live') return lobby(env).fetch(request);
+      if (parts.length === 2 && parts[0] === 'me' && parts[1] === 'live') return accounts(env).fetch(request);
       if (parts.length === 3 && parts[0] === 'games' && /^\d{6}$/.test(parts[1]) && parts[2] === 'live') {
         return game(env, parts[1]).fetch(request);
       }
@@ -83,16 +109,45 @@ export default {
 };
 
 async function route(request, url, parts, env) {
-  if (parts.length === 1 && parts[0] === 'lobby' && request.method === 'GET') return lobby(env).list();
+  const method = request.method;
+  if (parts.length === 1 && parts[0] === 'lobby' && method === 'GET') return lobby(env).list();
+  if (parts[0] === 'auth' || parts[0] === 'me' || parts[0] === 'users' || parts[0] === 'leaderboard'
+    || parts[0] === 'friends' || parts[0] === 'messages') {
+    return accountRoute(request, url, parts, env);
+  }
   if (parts[0] !== 'games') return fail(404, 'Not found');
 
-  if (parts.length === 1 && request.method === 'POST') {
+  // Signed in? Then the player plays under their username.
+  const token = bearer(request);
+  let user = null;
+  if (token) {
+    user = await accounts(env).whoIs(token);
+    if (!user) return fail(401, 'Please sign in again');
+  }
+
+  if (parts.length === 1 && method === 'POST') {
     const body = await readJson(request);
+    // A game for one friend: only they can join, and they get an invitation.
+    let friend = null;
+    if (typeof body.friend === 'string' && body.friend) {
+      if (!user) return fail(401, 'Sign in to invite a friend');
+      if (!(await accounts(env).areFriends(user.username, body.friend))) return fail(403, 'You can only invite friends');
+      friend = (await accounts(env).profile(body.friend)).user;
+      if (!friend) return fail(404, 'No player with that username');
+    }
     // Pick a code nobody is using. create() refuses if that game already exists.
     for (let attempt = 0; attempt < 8; attempt++) {
       const code = String(100000 + randomInt(900000));
-      const result = await game(env, code).create(code, body);
-      if (result) return result;
+      const result = await game(env, code).create(code, body, user, friend);
+      if (!result) continue;
+      if (friend && !result.error) {
+        const sent = await accounts(env).invite(user.username, friend.username, code);
+        if (sent.error) {
+          await game(env, code).leave(result.token);
+          return sent;
+        }
+      }
+      return result;
     }
     return fail(503, 'Could not find a free game code, try again');
   }
@@ -102,12 +157,55 @@ async function route(request, url, parts, env) {
   const stub = game(env, code);
   if (parts.length === 2 && request.method === 'GET') return stub.info();
   if (parts.length === 2 && request.method === 'DELETE') return stub.leave((await readJson(request)).token);
-  if (parts.length === 3 && parts[2] === 'join' && request.method === 'POST') return stub.join((await readJson(request)).name);
+  if (parts.length === 3 && parts[2] === 'join' && request.method === 'POST') return stub.join((await readJson(request)).name, user);
   return fail(404, 'Not found');
+}
+
+async function accountRoute(request, url, parts, env) {
+  const a = accounts(env);
+  const method = request.method;
+  const token = bearer(request);
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  const [first, second, third] = parts;
+  const name = second ? decodeURIComponent(second) : '';
+
+  if (first === 'auth' && method === 'POST' && parts.length === 2) {
+    const body = await readJson(request);
+    if (second === 'register') return a.register(body.username, body.password, ip);
+    if (second === 'login') return a.login(body.username, body.password, ip);
+    if (second === 'logout') return a.logout(token);
+  }
+  if (first === 'me' && parts.length === 1) {
+    if (method === 'GET') return a.me(token);
+    if (method === 'DELETE') return a.deleteAccount(token, (await readJson(request)).password);
+  }
+  if (first === 'me' && second === 'password' && method === 'POST' && parts.length === 2) {
+    const body = await readJson(request);
+    return a.changePassword(token, body.oldPassword, body.newPassword);
+  }
+  if (first === 'users' && parts.length === 2 && method === 'GET') return a.profile(name);
+  if (first === 'leaderboard' && parts.length === 1 && method === 'GET') return a.leaderboard();
+  if (first === 'friends') {
+    if (parts.length === 1 && method === 'GET') return a.friends(token);
+    if (parts.length === 1 && method === 'POST') return a.addFriend(token, (await readJson(request)).username);
+    if (parts.length === 2 && method === 'DELETE') return a.removeFriend(token, name);
+  }
+  if (first === 'messages' && second) {
+    if (parts.length === 2 && method === 'GET') return a.messages(token, name, url.searchParams.get('before'));
+    if (parts.length === 2 && method === 'POST') return a.sendMessage(token, name, (await readJson(request)).text);
+    if (parts.length === 3 && third === 'read' && method === 'POST') return a.markRead(token, name);
+  }
+  return fail(404, 'Not found');
+}
+
+function bearer(request) {
+  const m = /^Bearer\s+(\S+)$/i.exec(request.headers.get('Authorization') || '');
+  return m ? m[1] : null;
 }
 
 const game = (env, code) => env.GAMES.get(env.GAMES.idFromName(code));
 const lobby = (env) => env.LOBBY.get(env.LOBBY.idFromName('lobby'));
+const accounts = (env) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
 
 // ---------- one game ----------
 
@@ -127,13 +225,16 @@ export class Game extends DurableObject {
   }
 
   // -> { code, token, role, state }, or null if this code is taken.
-  async create(code, body) {
+  // user: the host's account ({ username, rating }) if signed in. friend: the account this game is
+  // reserved for, if it's an invitation to a friend.
+  async create(code, body, user = null, friend = null) {
     if (this.game) return null;
-    const open = body.open === true;
+    const open = !friend && body.open === true;
     const watchable = body.watchable === true;
-    const hostName = cleanName(body.hostName);
+    const hostName = user ? { name: user.username } : cleanName(body.hostName);
     if (hostName.error) return hostName;
-    const guestName = open ? { name: null } : cleanName(body.guestName); // an open game's opponent names themselves
+    // An open game's opponent names themselves.
+    const guestName = friend ? { name: friend.username } : open ? { name: null } : cleanName(body.guestName);
     if (guestName.error) return guestName;
     const host = body.side === 'O' ? 'O' : body.side === 'random' ? (randomInt(2) ? 'O' : 'X') : 'X';
     const guest = otherRole(host);
@@ -141,8 +242,8 @@ export class Game extends DurableObject {
     const token = randomToken();
     const now = Date.now();
     const players = {};
-    players[host] = { name: hostName.name, tokenHash: await sha256(token) };
-    players[guest] = { name: guestName.name, tokenHash: null };
+    players[host] = { name: hostName.name, tokenHash: await sha256(token), user: user ? user.username : null, rating: user ? user.rating : null };
+    players[guest] = { name: guestName.name, tokenHash: null, user: null, rating: null, reservedFor: friend ? friend.username : null };
     this.game = {
       code,
       createdAt: new Date(now).toISOString(),
@@ -166,13 +267,25 @@ export class Game extends DurableObject {
     return { state: publicState(this.game) };
   }
 
-  async join(name) {
+  // user: the joiner's account ({ username, rating }) if signed in.
+  async join(name, user = null) {
     if (!this.game) return fail(404, 'No game with that code');
     const g = this.game;
     const role = otherRole(g.host);
     if (g.players[role].tokenHash) return fail(409, 'Someone already joined this game');
     if (g.status !== 'active') return fail(409, 'The game is over');
-    if (g.open) {
+    const reserved = g.players[role].reservedFor;
+    if (reserved && (!user || user.username.toLowerCase() !== reserved.toLowerCase())) {
+      return fail(403, `This game is for ${reserved}. Sign in as ${reserved} to join.`);
+    }
+    if (user && g.players[g.host].user && g.players[g.host].user.toLowerCase() === user.username.toLowerCase()) {
+      return fail(409, "That's your own game. Send the code to someone else.");
+    }
+    if (user) {
+      g.players[role].name = user.username;
+      g.players[role].user = user.username;
+      g.players[role].rating = user.rating;
+    } else if (g.open) {
       if (typeof name !== 'string' || !name.trim()) return fail(400, 'Enter your name to join');
       const clean = cleanName(name);
       if (clean.error) return clean;
@@ -200,6 +313,7 @@ export class Game extends DurableObject {
       g.forfeitedBy = role;
       g.nextBoard = null;
       this.touch();
+      await this.recordResult();
       await this.save();
       this.broadcast({ type: 'state', state: publicState(g) });
       await this.afterChange();
@@ -265,6 +379,7 @@ export class Game extends DurableObject {
     }
     this.game = { ...g, ...next, players: g.players };
     this.touch();
+    if (this.game.status === 'finished') await this.recordResult();
     await this.save();
     const state = publicState(this.game);
     this.broadcast({ type: 'state', state });
@@ -290,6 +405,19 @@ export class Game extends DurableObject {
     // Players only: spectators never get the chat.
     this.broadcast({ type: 'chat', chat: this.chat }, ['X', 'O']);
     return { ok: true, chat: this.chat };
+  }
+
+  // A game between two signed-in players ended: update both ratings, once. The changes are kept
+  // in the game (ratingChange) so both players see them.
+  async recordResult() {
+    const g = this.game;
+    if (g.ratingRecorded || !g.players.X.user || !g.players.O.user) return;
+    g.ratingRecorded = true;
+    try {
+      g.ratingChange = await accounts(this.env).recordGame(g.players.X.user, g.players.O.user, g.winner);
+    } catch (err) {
+      console.error('recording the rating failed', err);
+    }
   }
 
   async webSocketClose(ws, code) {
@@ -475,10 +603,14 @@ function lobbyEntry(g, hostHere) {
   const guestJoined = Boolean(g.players[otherRole(g.host)].tokenHash);
   if (g.open && !guestJoined) {
     if (!hostHere) return null; // the host closed the page: hide it until they're back
-    return { kind: 'open', code: g.code, hostName: g.players[g.host].name, hostRole: g.host, createdAt: g.createdAt, watchable: g.watchable };
+    return { kind: 'open', code: g.code, hostName: g.players[g.host].name, hostRole: g.host, hostRating: g.players[g.host].rating ?? null, createdAt: g.createdAt, watchable: g.watchable };
   }
   if (g.watchable && guestJoined) {
-    return { kind: 'live', code: g.code, X: g.players.X.name, O: g.players.O.name, moves: g.moves.length, turn: g.turn, updatedAt: g.updatedAt };
+    return {
+      kind: 'live', code: g.code, X: g.players.X.name, O: g.players.O.name,
+      ratings: { X: g.players.X.rating ?? null, O: g.players.O.rating ?? null }, rated: isRated(g),
+      moves: g.moves.length, turn: g.turn, updatedAt: g.updatedAt,
+    };
   }
   return null;
 }
@@ -495,16 +627,28 @@ function refuse(client, server, code, reason) {
 // What pages get: no token hashes, and none of the server's own bookkeeping.
 function publicState(g) {
   const copy = stripServerFields(g);
-  copy.players = {
-    X: { name: g.players.X.name, joined: Boolean(g.players.X.tokenHash) },
-    O: { name: g.players.O.name, joined: Boolean(g.players.O.tokenHash) },
-  };
+  const player = (p) => ({
+    name: p.name,
+    joined: Boolean(p.tokenHash),
+    account: Boolean(p.user),     // signed in: the name is their username
+    rating: p.rating ?? null,     // their rating when the game started
+    reservedFor: p.reservedFor || null, // an invitation only this account can accept
+  });
+  copy.players = { X: player(g.players.X), O: player(g.players.O) };
+  copy.rated = isRated(g);
+  copy.ratingChange = g.ratingChange || null;
   return copy;
 }
 
 function stripServerFields(g) {
-  const { lastActivity, hostSeenAt, ...rest } = structuredClone(g);
+  const { lastActivity, hostSeenAt, ratingRecorded, ratingChange, ...rest } = structuredClone(g);
   return rest;
+}
+
+// Rated: both players signed in. (A game reserved for a friend is rated from the start.)
+function isRated(g) {
+  const guest = g.players[otherRole(g.host)];
+  return Boolean(g.players[g.host].user && (guest.user || guest.reservedFor));
 }
 
 async function roleForToken(g, token) {
@@ -572,7 +716,7 @@ function corsHeaders(origin, env) {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Vary': 'Origin',
   };
 }

@@ -16,12 +16,23 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;0,8..60,700;1,8..60,400&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=29">
+  <link rel="stylesheet" href="css/style.css?v=30">
 </head>
 <body>
   <main class="app">
     <header class="masthead">
       <h1><button class="link-home" id="home-link" type="button">Ultimate Tic Tac Toe</button></h1>
+      <!-- Accounts are optional (js/social.js). Signed out: Log in. Signed in: Friends, and you. -->
+      <nav class="account-bar" aria-label="Account">
+        <button class="btn btn-small" id="go-login" type="button">Log in</button>
+        <button class="btn btn-small btn-nav" id="go-friends" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>
+          <span>Friends</span><span class="badge" id="friends-badge" hidden></span>
+        </button>
+        <button class="btn btn-small btn-nav" id="go-account" type="button" hidden>
+          <span class="nav-name" id="nav-name"></span><span class="rating-pill" id="nav-rating"></span>
+        </button>
+      </nav>
     </header>
 
     <!-- Home -->
@@ -54,9 +65,10 @@
     <section class="screen" id="screen-start" hidden>
       <h2>Start a game</h2>
       <form id="start-form" class="form">
-        <label>Your name
+        <label id="host-name-field">Your name
           <input name="hostName" maxlength="20" autocomplete="nickname" required>
         </label>
+        <p class="playing-as" id="playing-as" hidden></p>
         <fieldset class="options">
           <legend>Who are you playing?</legend>
           <div class="segmented">
@@ -65,8 +77,9 @@
           </div>
         </fieldset>
         <label id="guest-name-field">Opponent's name
-          <input name="guestName" maxlength="20" required>
+          <input name="guestName" maxlength="20" list="friend-options" autocomplete="off" required>
         </label>
+        <datalist id="friend-options"></datalist>
         <fieldset class="options">
           <legend>Your side</legend>
           <div class="segmented">
@@ -114,6 +127,8 @@
       <ul class="lobby-list" id="lobby-open"></ul>
       <h3 class="lobby-heading">Live games</h3>
       <ul class="lobby-list" id="lobby-live"></ul>
+      <h3 class="lobby-heading">Top players</h3>
+      <ol class="lobby-list leaderboard" id="leaderboard"></ol>
       <p class="error" id="lobby-error" role="alert"></p>
       <div class="footer-row">
         <span class="meta" id="lobby-meta"></span>
@@ -145,6 +160,7 @@
       </div>
 
       <p class="status" id="status" aria-live="polite"></p>
+      <p class="rating-change" id="rating-change" hidden></p>
 
       <div class="big-board" id="board" role="grid" aria-label="Game board"></div>
 
@@ -176,6 +192,106 @@
      </div>
     </section>
 
+    <!-- Log in / create account -->
+    <section class="screen" id="screen-login" hidden>
+      <h2 id="login-title">Log in</h2>
+      <form id="login-form" class="form" novalidate>
+        <div class="segmented">
+          <label><input type="radio" name="mode" value="login" checked><span>Log in</span></label>
+          <label><input type="radio" name="mode" value="register"><span>Create account</span></label>
+        </div>
+        <label>Username
+          <input name="username" maxlength="20" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+        </label>
+        <label>Password
+          <input name="password" type="password" maxlength="200" autocomplete="current-password" required>
+        </label>
+        <label id="confirm-field" hidden>Confirm password
+          <input name="confirm" type="password" maxlength="200" autocomplete="new-password">
+        </label>
+        <p class="hint" id="login-hint"></p>
+        <p class="error" id="login-error" role="alert"></p>
+        <div class="row">
+          <button class="btn" type="button" data-social-back>Back</button>
+          <button class="btn btn-primary" type="submit" id="login-submit">Log in</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Friends -->
+    <section class="screen" id="screen-friends" hidden>
+      <h2>Friends</h2>
+      <form class="add-friend" id="add-friend-form" autocomplete="off">
+        <input name="username" maxlength="20" placeholder="Add a friend by username" aria-label="Friend's username" autocapitalize="off" spellcheck="false">
+        <button class="btn btn-primary btn-small" type="submit">Add</button>
+      </form>
+      <p class="error" id="friends-error" role="alert"></p>
+      <div id="requests-block" hidden>
+        <h3 class="lobby-heading">Requests</h3>
+        <ul class="lobby-list" id="friend-requests"></ul>
+      </div>
+      <h3 class="lobby-heading">Your friends</h3>
+      <ul class="lobby-list" id="friend-list"></ul>
+      <div class="footer-row">
+        <span class="meta" id="friends-meta"></span>
+        <button class="btn" type="button" data-social-back>Back</button>
+      </div>
+    </section>
+
+    <!-- Messages with one friend -->
+    <section class="screen" id="screen-dm" hidden>
+      <div class="dm-head">
+        <div class="dm-who">
+          <h2 id="dm-name"></h2>
+          <div class="meta" id="dm-meta"></div>
+        </div>
+        <button class="btn btn-primary btn-small" id="dm-invite" type="button">Invite to a game</button>
+      </div>
+      <section class="chat dm-chat" aria-label="Messages">
+        <ol class="chat-log" id="dm-log" aria-live="polite"></ol>
+        <p class="error" id="dm-error" role="alert"></p>
+        <form class="chat-form" id="dm-form" autocomplete="off">
+          <input id="dm-input" maxlength="500" placeholder="Message…" aria-label="Message">
+          <button class="btn btn-primary btn-small" type="submit">Send</button>
+        </form>
+        <p class="chat-note">Only you two see these messages. Removing each other as friends deletes them.</p>
+      </section>
+      <div class="footer-row">
+        <button class="btn btn-small btn-quiet" id="dm-remove" type="button">Remove friend</button>
+        <button class="btn" id="dm-back" type="button">Back to friends</button>
+      </div>
+    </section>
+
+    <!-- Your account -->
+    <section class="screen" id="screen-account" hidden>
+      <h2 id="account-name"></h2>
+      <div class="stats" id="account-stats"></div>
+      <p class="hint">Games are rated when both players are logged in. Everyone starts at 1200; beating a higher-rated player gains more.</p>
+      <details class="acct-more">
+        <summary>Change password</summary>
+        <form class="form" id="password-form">
+          <label>Current password <input name="oldPassword" type="password" autocomplete="current-password" required></label>
+          <label>New password <input name="newPassword" type="password" minlength="8" maxlength="200" autocomplete="new-password" required></label>
+          <p class="hint">You'll stay logged in here and be logged out everywhere else.</p>
+          <p class="error" id="password-error" role="alert"></p>
+          <div class="row"><button class="btn btn-primary" type="submit">Change password</button></div>
+        </form>
+      </details>
+      <details class="acct-more">
+        <summary>Delete account</summary>
+        <form class="form" id="delete-form">
+          <p class="hint">Deletes your account, rating, friends and messages for good.</p>
+          <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+          <p class="error" id="delete-error" role="alert"></p>
+          <div class="row"><button class="btn btn-danger" type="submit">Delete my account</button></div>
+        </form>
+      </details>
+      <div class="footer-row">
+        <button class="btn btn-small btn-quiet" id="logout" type="button">Log out</button>
+        <button class="btn" type="button" data-social-back>Back</button>
+      </div>
+    </section>
+
     <details class="rules">
       <summary>How to play</summary>
       <ul>
@@ -189,6 +305,8 @@
   </main>
 
   <p class="credit">Made by Michael Derdzakyan</p>
+
+  <div class="toast" id="toast" role="status" hidden></div>
 
   <a id="feedback-fab" class="feedback-fab" href="https://forms.gle/Hr88gu3oVYAp1Anb8" target="_blank" rel="noopener noreferrer">Feedback</a>
 
@@ -218,6 +336,6 @@
     })();
   </script>
 
-  <script type="module" src="js/app.js?v=28"></script>
+  <script type="module" src="js/app.js?v=29"></script>
 </body>
 </html>

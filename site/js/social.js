@@ -1,0 +1,670 @@
+// Accounts, friends and messages. Accounts are optional: anyone can still play by typing a name.
+//
+// Signed in, the page keeps one live connection to the server (/me/live) that pushes the friends
+// list (requests, who's online, unread counts), new messages, and my rating when it changes.
+// The sign-in token is kept in localStorage; the password never is.
+//
+// app.js calls init(hooks) with what this module needs from the game side:
+//   show(name)               switch screens
+//   back()                   leave a social screen: to the game if one is on, else home
+//   playFriend(username)     open the start form to invite a friend
+//   joinInvite(code) -> Promise   join a game a friend invited you to
+//   currentGameCode() -> code | null
+//   changed()                sign-in state, rating or unread count changed (redraw names, title)
+import * as api from './api.js?v=11';
+
+const AUTH_KEY = 'utt-auth';
+const TOAST_MS = 6000;
+
+let hooks = null;
+let token = null;
+let me = null;           // { username, rating, games, wins, losses, draws }
+let friendData = { friends: [], incoming: [], outgoing: [] };
+let live = null;         // the /me/live connection
+let screen = null;       // which screen is showing
+let dmWith = null;       // username of the open conversation
+let dmMessages = [];
+let dmHasMore = false;
+let dmOutbox = [];
+let localId = 0;
+
+const $ = (sel) => document.querySelector(sel);
+
+// ---------- state other modules read ----------
+
+export const user = () => me;
+export const signedIn = () => Boolean(me && token);
+export const friends = () => friendData.friends;
+export const isFriend = (name) => Boolean(name) && friendData.friends.some((f) => f.username.toLowerCase() === name.trim().toLowerCase());
+export const friendNamed = (name) => friendData.friends.find((f) => f.username.toLowerCase() === String(name).trim().toLowerCase()) || null;
+export const unreadTotal = () => friendData.friends.reduce((n, f) => n + f.unread, 0) + friendData.incoming.length;
+
+// ---------- sign in / out ----------
+
+function saveAuth() {
+  try {
+    if (token) localStorage.setItem(AUTH_KEY, JSON.stringify({ token, username: me?.username }));
+    else localStorage.removeItem(AUTH_KEY);
+  } catch {}
+}
+
+function loadAuth() {
+  try { return JSON.parse(localStorage.getItem(AUTH_KEY)); } catch { return null; }
+}
+
+function signedInAs(newToken, newUser) {
+  token = newToken;
+  me = newUser;
+  api.setAuthToken(token);
+  saveAuth();
+  connectLive();
+  renderNav();
+  hooks.changed();
+}
+
+function signOutLocally() {
+  token = null;
+  me = null;
+  friendData = { friends: [], incoming: [], outgoing: [] };
+  api.setAuthToken(null);
+  saveAuth();
+  if (live) live.close();
+  live = null;
+  renderNav();
+  hooks.changed();
+  if (['friends', 'dm', 'account'].includes(screen)) hooks.back();
+}
+
+// ---------- live updates ----------
+
+function connectLive() {
+  if (live) live.close();
+  live = api.connect(api.mePath(token), {
+    message: onLive,
+    closed(code) {
+      live = null;
+      if (code === api.SIGNED_OUT) signOutLocally();
+    },
+  });
+}
+
+function onLive(msg) {
+  if (msg.type === 'me' && msg.user) {
+    me = msg.user;
+    saveAuth();
+    renderNav();
+    if (screen === 'account') renderAccount();
+    hooks.changed();
+  } else if (msg.type === 'friends') {
+    friendData = { friends: msg.friends || [], incoming: msg.incoming || [], outgoing: msg.outgoing || [] };
+    renderNav();
+    renderFriendOptions();
+    if (screen === 'friends') renderFriends();
+    if (screen === 'dm') {
+      if (!friendNamed(dmWith)) { showScreen('friends'); return; } // they removed you
+      renderDmHead();
+    }
+    hooks.changed();
+  } else if (msg.type === 'message' && msg.message) {
+    onMessage(msg.message);
+  }
+}
+
+function onMessage(m) {
+  const mine = m.from.toLowerCase() === me?.username.toLowerCase();
+  const other = mine ? m.to : m.from;
+  if (screen === 'dm' && dmWith && other.toLowerCase() === dmWith.toLowerCase()) {
+    if (!dmMessages.some((x) => x.id === m.id)) dmMessages.push(m);
+    renderDm();
+    if (!mine && !document.hidden) api.markRead(dmWith).catch(() => {});
+    else if (!mine) toast(m);
+    return;
+  }
+  if (!mine) toast(m);
+}
+
+// Back to the tab: catch up on messages read meanwhile, and reconnect at once.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (live) live.reconnectNow();
+  if (screen === 'dm' && dmWith) api.markRead(dmWith).catch(() => {});
+});
+
+// ---------- toasts: a new message while you're elsewhere ----------
+
+let toastTimer = null;
+function toast(m) {
+  const el = $('#toast');
+  el.textContent = '';
+  const text = document.createElement('button');
+  text.type = 'button';
+  text.className = 'toast-text';
+  const who = document.createElement('strong');
+  who.textContent = m.from;
+  text.append(who, m.code ? ' invited you to a game' : `: ${m.text}`);
+  text.addEventListener('click', () => { hideToast(); openDm(m.from); });
+  el.append(text);
+  if (m.code) {
+    const join = document.createElement('button');
+    join.type = 'button';
+    join.className = 'btn btn-small btn-primary';
+    join.textContent = 'Join';
+    join.addEventListener('click', () => {
+      hideToast();
+      hooks.joinInvite(m.code).catch((err) => openDm(m.from, inviteError(err)));
+    });
+    el.append(join);
+  }
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.setAttribute('aria-label', 'Dismiss');
+  close.textContent = '×';
+  close.addEventListener('click', hideToast);
+  el.append(close);
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, m.code ? TOAST_MS * 2 : TOAST_MS);
+}
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  $('#toast').hidden = true;
+}
+
+function inviteError(err) {
+  return err.status === 404 ? 'That game has ended.' : err.message;
+}
+
+// ---------- screens ----------
+
+// Called by app.js whenever the screen changes.
+export function onShow(name) {
+  screen = name;
+  if (name !== 'dm') { dmWith = null; dmMessages = []; dmOutbox = []; }
+  document.querySelectorAll('.account-bar .btn').forEach((b) => b.classList.remove('current'));
+  if (name === 'friends' || name === 'dm') $('#go-friends').classList.add('current');
+  if (name === 'account') $('#go-account').classList.add('current');
+  if (name === 'login') $('#go-login').classList.add('current');
+}
+
+function showScreen(name) {
+  hooks.show(name);
+  if (name === 'friends') renderFriends();
+  if (name === 'account') renderAccount();
+}
+
+function renderNav() {
+  const inn = signedIn();
+  $('#go-login').hidden = inn;
+  $('#go-friends').hidden = !inn;
+  $('#go-account').hidden = !inn;
+  if (!inn) return;
+  $('#nav-name').textContent = me.username;
+  $('#nav-rating').textContent = me.rating;
+  const n = unreadTotal();
+  $('#friends-badge').hidden = !n;
+  $('#friends-badge').textContent = n > 99 ? '99+' : n;
+  $('#go-friends').setAttribute('aria-label', n ? `Friends, ${n} new` : 'Friends');
+  $('#go-account').setAttribute('aria-label', `Your account: ${me.username}, rating ${me.rating}`);
+}
+
+// The start form suggests friends' names as you type the opponent's name.
+function renderFriendOptions() {
+  const list = $('#friend-options');
+  list.textContent = '';
+  for (const f of friendData.friends) {
+    const opt = document.createElement('option');
+    opt.value = f.username;
+    list.append(opt);
+  }
+}
+
+// ---------- log in / create account ----------
+
+function loginMode() {
+  return $('#login-form').mode.value;
+}
+
+function updateLoginForm() {
+  const form = $('#login-form');
+  const register = loginMode() === 'register';
+  $('#login-title').textContent = register ? 'Create an account' : 'Log in';
+  $('#login-submit').textContent = register ? 'Create account' : 'Log in';
+  $('#confirm-field').hidden = !register;
+  form.password.autocomplete = register ? 'new-password' : 'current-password';
+  $('#login-hint').textContent = register
+    ? 'Pick a username (3 to 20 letters, numbers or _) and a password of at least 8 characters. No email needed, which also means a forgotten password can\'t be reset, so keep it somewhere safe.'
+    : 'Log in to keep a rating, add friends and message them. You can still play without an account.';
+}
+
+export function openLogin(mode = 'login') {
+  const form = $('#login-form');
+  form.reset();
+  form.mode.value = mode;
+  $('#login-error').textContent = '';
+  updateLoginForm();
+  showScreen('login');
+  form.username.focus();
+}
+
+async function submitLogin(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const register = loginMode() === 'register';
+  const username = form.username.value.trim();
+  const password = form.password.value;
+  const error = $('#login-error');
+  error.textContent = '';
+  if (!username || !password) { error.textContent = 'Enter a username and password.'; return; }
+  if (register) {
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) { error.textContent = 'Usernames are 3 to 20 letters, numbers or _.'; return; }
+    if (password.length < 8) { error.textContent = 'Passwords need at least 8 characters.'; return; }
+    if (password !== form.confirm.value) { error.textContent = "The passwords don't match."; return; }
+  }
+  const button = $('#login-submit');
+  button.disabled = true;
+  try {
+    const { token: t, user: u } = register ? await api.register(username, password) : await api.login(username, password);
+    form.reset();
+    signedInAs(t, u);
+    hooks.back();
+  } catch (err) {
+    error.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// ---------- friends ----------
+
+function friendsItem({ name, online, meta, buttons, onOpen }) {
+  const li = document.createElement('li');
+  li.className = 'lobby-item friend-item';
+  const info = document.createElement('div');
+  const names = document.createElement(onOpen ? 'button' : 'div');
+  names.className = 'lobby-names';
+  if (onOpen) { names.type = 'button'; names.classList.add('friend-open'); names.addEventListener('click', onOpen); }
+  if (online !== undefined) {
+    const dot = document.createElement('span');
+    dot.className = `presence${online ? ' online' : ''}`;
+    dot.title = online ? 'Online' : 'Offline';
+    names.append(dot);
+  }
+  names.append(name);
+  const m = document.createElement('div');
+  m.className = 'meta';
+  m.textContent = meta;
+  info.append(names, m);
+  const row = document.createElement('div');
+  row.className = 'item-buttons';
+  for (const b of buttons) row.append(b);
+  li.append(info, row);
+  return li;
+}
+
+function button(text, primary, onClick, badge = 0) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = `btn btn-small${primary ? ' btn-primary' : ''}`;
+  b.textContent = text;
+  if (badge) {
+    const s = document.createElement('span');
+    s.className = 'badge';
+    s.textContent = badge > 99 ? '99+' : badge;
+    b.append(s);
+  }
+  b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await onClick(); } finally { b.disabled = false; }
+  });
+  return b;
+}
+
+const record = (u) => (u.games ? `${u.wins} W · ${u.losses} L · ${u.draws} D` : 'No rated games yet');
+
+function renderFriends() {
+  if (!signedIn()) return;
+  const { friends: list, incoming, outgoing } = friendData;
+  const reqs = $('#friend-requests');
+  reqs.textContent = '';
+  for (const u of incoming) {
+    reqs.append(friendsItem({
+      name: u.username,
+      meta: `${u.rating} · wants to be friends`,
+      buttons: [
+        button('Decline', false, () => friendAction(() => api.removeFriend(u.username))),
+        button('Accept', true, () => friendAction(() => api.addFriend(u.username))),
+      ],
+    }));
+  }
+  for (const u of outgoing) {
+    reqs.append(friendsItem({
+      name: u.username,
+      meta: 'Waiting for them to accept',
+      buttons: [button('Cancel', false, () => friendAction(() => api.removeFriend(u.username)))],
+    }));
+  }
+  $('#requests-block').hidden = !incoming.length && !outgoing.length;
+
+  const ul = $('#friend-list');
+  ul.textContent = '';
+  for (const f of list) {
+    ul.append(friendsItem({
+      name: f.username,
+      online: f.online,
+      meta: `${f.rating} · ${f.online ? 'online' : 'offline'}`,
+      onOpen: () => openDm(f.username),
+      buttons: [
+        button('Play', false, () => hooks.playFriend(f.username)),
+        button('Message', true, () => openDm(f.username), f.unread),
+      ],
+    }));
+  }
+  if (!list.length) {
+    const li = document.createElement('li');
+    li.className = 'lobby-empty';
+    li.textContent = 'No friends yet. Add someone by their username above. They need an account too.';
+    ul.append(li);
+  }
+  $('#friends-meta').textContent = live ? '' : 'Connecting…';
+}
+
+async function friendAction(fn) {
+  $('#friends-error').textContent = '';
+  try {
+    const data = await fn();
+    friendData = { friends: data.friends, incoming: data.incoming, outgoing: data.outgoing };
+    renderFriends();
+    renderNav();
+    renderFriendOptions();
+    hooks.changed();
+  } catch (err) {
+    $('#friends-error').textContent = err.message;
+  }
+}
+
+async function submitAddFriend(e) {
+  e.preventDefault();
+  const input = e.currentTarget.username;
+  const name = input.value.trim();
+  if (!name) return;
+  await friendAction(async () => {
+    const data = await api.addFriend(name);
+    input.value = '';
+    return data;
+  });
+}
+
+async function refreshFriends() {
+  try {
+    const data = await api.getFriends();
+    friendData = { friends: data.friends, incoming: data.incoming, outgoing: data.outgoing };
+    renderNav();
+    renderFriendOptions();
+    hooks.changed();
+  } catch (err) {
+    if (err.status === 401) signOutLocally();
+  }
+}
+
+// ---------- messages ----------
+
+export async function openDm(username, errorText = '') {
+  if (!signedIn()) return openLogin();
+  const f = friendNamed(username);
+  if (!f) return showScreen('friends');
+  showScreen('dm');
+  dmWith = f.username;
+  dmMessages = [];
+  dmOutbox = [];
+  dmHasMore = false;
+  $('#dm-error').textContent = errorText;
+  $('#dm-input').value = '';
+  renderDmHead();
+  renderDm();
+  try {
+    const { messages, hasMore } = await api.getMessages(f.username);
+    if (dmWith !== f.username) return;
+    dmMessages = messages;
+    dmHasMore = hasMore;
+    renderDm(true);
+    api.markRead(f.username).catch(() => {});
+  } catch (err) {
+    $('#dm-error').textContent = err.message;
+  }
+  if (matchMedia('(hover: hover)').matches) $('#dm-input').focus();
+}
+
+async function loadOlder() {
+  if (!dmMessages.length) return;
+  const name = dmWith;
+  try {
+    const { messages, hasMore } = await api.getMessages(name, dmMessages[0].id);
+    if (dmWith !== name) return;
+    const log = $('#dm-log');
+    const fromBottom = log.scrollHeight - log.scrollTop;
+    dmMessages = [...messages, ...dmMessages];
+    dmHasMore = hasMore;
+    renderDm();
+    log.scrollTop = log.scrollHeight - fromBottom; // stay where you were
+  } catch (err) {
+    $('#dm-error').textContent = err.message;
+  }
+}
+
+function renderDmHead() {
+  const f = friendNamed(dmWith);
+  if (!f) return;
+  $('#dm-name').textContent = f.username;
+  const meta = $('#dm-meta');
+  meta.textContent = '';
+  const dot = document.createElement('span');
+  dot.className = `presence${f.online ? ' online' : ''}`;
+  meta.append(dot, `${f.online ? 'Online' : 'Offline'} · rating ${f.rating} · ${record(f)}`);
+}
+
+function renderDm(scrollToEnd = false) {
+  const log = $('#dm-log');
+  const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const myName = me ? me.username.toLowerCase() : '';
+  const waiting = dmOutbox.filter((o) => !dmMessages.some((m) => m.id > o.afterId && m.from.toLowerCase() === myName && m.text === o.text));
+  const all = [...dmMessages, ...waiting];
+  log.textContent = '';
+
+  if (dmHasMore) {
+    const li = document.createElement('li');
+    li.className = 'dm-older';
+    li.append(button('Show earlier messages', false, loadOlder));
+    log.append(li);
+  }
+  if (!all.length) {
+    const empty = document.createElement('li');
+    empty.className = 'chat-empty';
+    empty.textContent = `Say hi to ${dmWith}.`;
+    log.append(empty);
+  }
+  let lastDay = null;
+  all.forEach((m, i) => {
+    const mine = m.from.toLowerCase() === myName;
+    const at = m.at ? new Date(m.at) : new Date();
+    const day = at.toDateString();
+    if (day !== lastDay) {
+      lastDay = day;
+      const sep = document.createElement('li');
+      sep.className = 'dm-day';
+      sep.textContent = dayLabel(at);
+      log.append(sep);
+    }
+    const prev = all[i - 1];
+    const continued = prev && prev.from === m.from && (!prev.at || new Date(prev.at).toDateString() === day);
+    const li = document.createElement('li');
+    li.className = `msg${mine ? ' mine' : ''}${m.pending ? ' sending' : ''}${continued ? ' continued' : ''}${m.code ? ' invite' : ''}`;
+    const text = document.createElement('p');
+    text.className = 'msg-text';
+    text.title = at.toLocaleString();
+    if (m.code) {
+      text.textContent = mine ? `You invited ${dmWith} to a game` : `${m.from} invited you to a game`;
+      if (!mine) {
+        const join = button('Join', true, async () => {
+          $('#dm-error').textContent = '';
+          try { await hooks.joinInvite(m.code); } catch (err) { $('#dm-error').textContent = inviteError(err); }
+        });
+        text.append(join);
+      } else if (hooks.currentGameCode() === m.code) {
+        text.append(button('Open', false, () => hooks.show('game')));
+      }
+    } else {
+      text.textContent = m.text;
+    }
+    li.append(text);
+    log.append(li);
+  });
+  if (scrollToEnd || nearBottom || waiting.length) log.scrollTop = log.scrollHeight;
+}
+
+function dayLabel(d) {
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 86400000);
+  if (d.toDateString() === today.toDateString()) return 'Today';
+  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+}
+
+async function submitDm(e) {
+  e.preventDefault();
+  const input = $('#dm-input');
+  const text = input.value.trim();
+  if (!text || !dmWith) return;
+  input.value = '';
+  $('#dm-error').textContent = '';
+  const local = { id: `local-${++localId}`, from: me.username, text, pending: true, afterId: dmMessages.length ? dmMessages[dmMessages.length - 1].id : 0 };
+  dmOutbox.push(local);
+  renderDm();
+  const name = dmWith;
+  try {
+    const { message } = await api.sendMessage(name, text);
+    dmOutbox = dmOutbox.filter((m) => m !== local);
+    if (dmWith === name && !dmMessages.some((m) => m.id === message.id)) dmMessages.push(message);
+    renderDm();
+  } catch (err) {
+    dmOutbox = dmOutbox.filter((m) => m !== local);
+    if (dmWith === name) {
+      input.value = text;
+      $('#dm-error').textContent = err.message;
+      renderDm();
+    }
+  }
+}
+
+async function removeDmFriend() {
+  const name = dmWith;
+  if (!name || !confirm(`Remove ${name} as a friend? Your messages with them are deleted.`)) return;
+  try {
+    const data = await api.removeFriend(name);
+    friendData = { friends: data.friends, incoming: data.incoming, outgoing: data.outgoing };
+    renderNav();
+    renderFriendOptions();
+    showScreen('friends');
+  } catch (err) {
+    $('#dm-error').textContent = err.message;
+  }
+}
+
+// ---------- your account ----------
+
+function renderAccount() {
+  if (!me) return;
+  $('#account-name').textContent = me.username;
+  const box = $('#account-stats');
+  box.textContent = '';
+  const stat = (value, label, big) => {
+    const el = document.createElement('div');
+    el.className = `stat${big ? ' stat-big' : ''}`;
+    const v = document.createElement('span');
+    v.className = 'stat-num';
+    v.textContent = value;
+    const l = document.createElement('span');
+    l.className = 'stat-label';
+    l.textContent = label;
+    el.append(v, l);
+    box.append(el);
+  };
+  stat(me.rating, 'Rating', true);
+  stat(me.games, me.games === 1 ? 'Rated game' : 'Rated games');
+  stat(me.wins, me.wins === 1 ? 'Win' : 'Wins');
+  stat(me.losses, me.losses === 1 ? 'Loss' : 'Losses');
+  stat(me.draws, me.draws === 1 ? 'Draw' : 'Draws');
+}
+
+async function submitPassword(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const error = $('#password-error');
+  error.textContent = '';
+  if (form.newPassword.value.length < 8) { error.textContent = 'Passwords need at least 8 characters.'; return; }
+  try {
+    await api.changePassword(form.oldPassword.value, form.newPassword.value);
+    form.reset();
+    form.closest('details').open = false;
+    error.textContent = '';
+    alert('Password changed.');
+  } catch (err) {
+    error.textContent = err.message;
+  }
+}
+
+async function submitDelete(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  $('#delete-error').textContent = '';
+  if (!confirm('Delete your account for good? Your rating, friends and messages are deleted too.')) return;
+  try {
+    await api.deleteAccount(form.password.value);
+    form.reset();
+    signOutLocally();
+  } catch (err) {
+    $('#delete-error').textContent = err.message;
+  }
+}
+
+async function logOut() {
+  api.logout().catch(() => {});
+  signOutLocally();
+}
+
+// ---------- startup ----------
+
+export async function init(h) {
+  hooks = h;
+  $('#go-login').addEventListener('click', () => openLogin());
+  $('#go-friends').addEventListener('click', () => { showScreen('friends'); refreshFriends().then(() => screen === 'friends' && renderFriends()); });
+  $('#go-account').addEventListener('click', () => showScreen('account'));
+  for (const b of document.querySelectorAll('[data-social-back]')) b.addEventListener('click', () => hooks.back());
+  $('#login-form').addEventListener('submit', submitLogin);
+  $('#login-form').addEventListener('change', (e) => { if (e.target.name === 'mode') { $('#login-error').textContent = ''; updateLoginForm(); } });
+  $('#add-friend-form').addEventListener('submit', submitAddFriend);
+  $('#dm-form').addEventListener('submit', submitDm);
+  $('#dm-back').addEventListener('click', () => showScreen('friends'));
+  $('#dm-remove').addEventListener('click', removeDmFriend);
+  $('#dm-invite').addEventListener('click', () => dmWith && hooks.playFriend(dmWith));
+  $('#password-form').addEventListener('submit', submitPassword);
+  $('#delete-form').addEventListener('submit', submitDelete);
+  $('#logout').addEventListener('click', logOut);
+  updateLoginForm();
+
+  // Signed in on this device before? Check the token is still good.
+  const saved = loadAuth();
+  if (!saved?.token) return renderNav();
+  token = saved.token;
+  api.setAuthToken(token);
+  me = saved.username ? { username: saved.username, rating: '…', games: 0, wins: 0, losses: 0, draws: 0 } : null;
+  renderNav();
+  try {
+    const { user: u } = await api.getMe();
+    signedInAs(saved.token, u);
+  } catch (err) {
+    if (err.status === 401) signOutLocally();
+    else if (me) connectLive(); // offline for now: keep the sign-in and keep trying
+  }
+}

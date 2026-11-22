@@ -25,3 +25,12 @@ class_name = "Lobby"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Game", "Lobby"]
+
+# Accounts, ratings, friends and messages (src/accounts.js): one object with its own SQLite database.
+[[durable_objects.bindings]]
+name = "ACCOUNTS"
+class_name = "Accounts"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Accounts"]
