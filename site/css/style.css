@@ -1606,3 +1606,21 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
    and the buttons fit on a phone screen. */
 #screen-home.has-games .hero-board { width: min(150px, 42vw); }
 #screen-home.has-games .hero { margin-bottom: 18px; }
+
+/* ---------- What's new (js/whatsnew.js) ---------- */
+
+/* "Updated 22 Nov 2026" in the footer: looks like the links beside it, opens the list again. */
+.link-button {
+  all: unset;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.link-button:focus-visible { outline: 2px solid var(--play); border-radius: 3px; }
+.whatsnew-dialog .install-head .hint { margin: 0; }
+.whatsnew-date { margin: 14px 0 6px; font-size: 14px; color: var(--muted); }
+.whatsnew-date:first-child { margin-top: 0; }
+.whatsnew-items { margin: 0 0 16px; padding-left: 20px; display: grid; gap: 10px; line-height: 1.45; }
+.whatsnew-items li::marker { color: var(--play); }
+.whatsnew-items strong { display: block; }
+.whatsnew-items span { color: var(--muted); font-size: 15px; }

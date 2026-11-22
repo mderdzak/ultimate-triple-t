@@ -20,7 +20,7 @@
   <script src="js/theme.js?v=5"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=43">
+  <link rel="stylesheet" href="css/style.css?v=44">
 </head>
 <body>
   <main class="app">
@@ -423,7 +423,7 @@
     </details>
   </main>
 
-  <p class="credit">Made by Michael Derdzakyan · <a href="privacy.html">Privacy &amp; security</a> · <a href="https://forms.gle/Hr88gu3oVYAp1Anb8" target="_blank" rel="noopener noreferrer">Feedback</a></p>
+  <p class="credit">Made by Michael Derdzakyan · <a href="privacy.html">Privacy &amp; security</a> · <a href="https://forms.gle/Hr88gu3oVYAp1Anb8" target="_blank" rel="noopener noreferrer">Feedback</a> · <button class="link-button" id="version-link" type="button">What's new</button></p>
 
   <div class="toast" id="toast" role="status" hidden></div>
   <!-- Something happened in one of your games while you were elsewhere (js/app.js). -->
@@ -447,6 +447,21 @@
   </dialog>
 
 
-  <script type="module" src="js/app.js?v=40"></script>
+  <!-- What's new in the latest update: shown once after each update (js/whatsnew.js). -->
+  <dialog class="install-dialog whatsnew-dialog" id="whatsnew" aria-labelledby="whatsnew-title">
+    <div class="install-head">
+      <img src="icons/icon-192.png" width="56" height="56" alt="">
+      <div>
+        <h2 id="whatsnew-title">What's new</h2>
+        <p class="hint" id="whatsnew-version"></p>
+      </div>
+    </div>
+    <div id="whatsnew-list"></div>
+    <div class="row">
+      <button class="btn btn-primary" id="whatsnew-close" type="button">Got it</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/app.js?v=41"></script>
 </body>
 </html>

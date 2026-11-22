@@ -16,6 +16,10 @@ Play Ultimate Tic Tac Toe with a friend in the browser. One player starts a game
 - `site/js/game.js` is the rules engine, shared by the page and the server.
 - `server/src/accounts.js` holds accounts, ratings, friends, messages and game history in a private SQLite database on Cloudflare (a Durable Object). `server/src/guard.js` rate-limits requests per address. Nothing goes to GitHub.
 
+## Updates
+
+After each update, a **What's new** pop-up lists what it added (once per device; not on a first visit). The footer shows which update you're on ("Updated 22 Nov 2026"); tap it to see the list again. The notes live in `site/js/whatsnew.js`, and every update adds an entry there (see `CLAUDE.md`).
+
 ## Security and privacy
 
 The site only runs its own code (strict Content-Security-Policy with Trusted Types, no third-party scripts or fonts), passwords are hashed with 600,000-round PBKDF2, sign-ins and game codes are rate-limited, and players can block others, download all their data, log out everywhere and delete their account. Details: [`SECURITY.md`](SECURITY.md) (including a checklist of dashboard settings only the owner can change) and, for players, the site's [privacy page](site/privacy.html).
