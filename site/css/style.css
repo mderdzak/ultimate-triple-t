@@ -1460,3 +1460,7 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   font-weight: 700;
   color: var(--muted);
 }
+
+/* Installed app: the page is exactly as tall as the visible screen when everything fits, so the
+   credit line sits at the bottom without any scrolling (--app-height: js/theme.js). */
+.is-app body { min-height: var(--app-height, 100svh); padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
