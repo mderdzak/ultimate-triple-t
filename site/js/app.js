@@ -166,7 +166,7 @@ function updateStartForm() {
   const who = anyone ? 'your opponent' : (friend?.username || form.guestName.value.trim() || 'your opponent');
   const sideText = side === 'X' ? 'You play X and go first.'
     : side === 'O' ? `You play O, and ${who} plays X and goes first.`
-    : 'X or O is picked at random when you create the game. X goes first.';
+    : 'X or O is picked at random when your opponent joins. X goes first.';
   const shareText = anyone
     ? `Your game is listed in the lobby until someone joins. You also get a code you can send.${rated ? ' Rated if they are logged in.' : ''}`
     : friend
@@ -317,7 +317,8 @@ function waitingForAnyone() {
 }
 
 function isMyTurn() {
-  return !session.watching && state.status === 'active' && state.turn === session.role;
+  // Random sides that aren't picked yet (the opponent hasn't joined): nobody's turn.
+  return !session.watching && state.status === 'active' && !state.sidePending && state.turn === session.role;
 }
 
 function opponentRole() {
@@ -359,6 +360,11 @@ function onServerMessage(msg) {
   if (typeof msg.spectators === 'number' && msg.spectators !== spectators) {
     spectators = msg.spectators;
     renderSpectators();
+  }
+  // Which side we're on (random sides are only picked when the opponent joins).
+  if (typeof msg.you === 'string' && !session.watching && msg.you !== session.role && (msg.you === 'X' || msg.you === 'O')) {
+    session.role = msg.you;
+    saveSession();
   }
   if (msg.chat && !session.watching) mergeChat(msg.chat);
   if (msg.state) applyState(msg.state);
@@ -514,6 +520,8 @@ function render() {
   $('#chat').hidden = watching;
   renderSpectators();
 
+  // Random sides not picked yet: there's no X or O to show until the opponent joins.
+  $('#player-X').parentElement.hidden = Boolean(state.sidePending);
   for (const role of ['X', 'O']) {
     const el = $(`#player-${role}`);
     el.querySelector('.pname').replaceChildren();
@@ -614,7 +622,10 @@ function statusText(me, them, myTurn) {
     if (pending) return 'Press Submit (or Enter) to play your move.';
     return state.nextBoard === null ? 'Your turn. Play in any open board.' : 'Your turn. Play in the highlighted board.';
   }
-  if (!state.players[them].joined) return state.open ? 'Waiting for someone to join from the lobby…' : `Waiting for ${themName} to join…`;
+  if (!state.players[them].joined) {
+    const waiting = state.open ? 'Waiting for someone to join from the lobby…' : `Waiting for ${themName} to join…`;
+    return state.sidePending ? `${waiting} X and O are picked at random when they do.` : waiting;
+  }
   return `Waiting for ${themName} to move…`;
 }
 
@@ -1177,12 +1188,18 @@ function renderJoinDetails(s, hostRole, guestRole) {
     b.textContent = text;
     return b;
   };
+  // role null: random sides, not picked until you join.
   const side = (role, name) => {
     const el = document.createElement('div');
-    el.className = `jd-side side-${role}`;
+    el.className = `jd-side side-${role || 'random'}`;
     const mark = document.createElement('span');
-    mark.className = `jd-mark mark mark-${role}`;
-    mark.append(markSvg(role));
+    if (role) {
+      mark.className = `jd-mark mark mark-${role}`;
+      mark.append(markSvg(role));
+    } else {
+      mark.className = 'jd-mark jd-random';
+      mark.textContent = '?';
+    }
     const who = document.createElement('span');
     who.className = 'jd-name';
     who.textContent = name;
@@ -1191,7 +1208,7 @@ function renderJoinDetails(s, hostRole, guestRole) {
     const note = document.createElement('span');
     note.className = 'jd-note';
     const verb = name === 'You' ? 'go' : 'goes';
-    note.textContent = `${verb} ${role === 'X' ? 'first' : 'second'}`;
+    note.textContent = role ? `${verb} ${role === 'X' ? 'first' : 'second'}` : 'X or O';
     el.append(mark, who, note);
     return el;
   };
@@ -1200,8 +1217,8 @@ function renderJoinDetails(s, hostRole, guestRole) {
   if (s.open) line('jd-who', bold(host), ' is looking for an opponent');
   else line('jd-who', bold(host), ' invited you to play');
 
-  const sides = [side(hostRole, host), side(guestRole, 'You')];
-  if (hostRole === 'O') sides.reverse(); // X on the left
+  const sides = s.sidePending ? [side(null, host), side(null, 'You')] : [side(hostRole, host), side(guestRole, 'You')];
+  if (!s.sidePending && hostRole === 'O') sides.reverse(); // X on the left
   const vs = document.createElement('span');
   vs.className = 'vs';
   vs.textContent = 'vs';
@@ -1220,6 +1237,7 @@ function renderJoinDetails(s, hostRole, guestRole) {
     row.append(l, t);
     settings.append(row);
   };
+  if (s.sidePending) setting('Random sides', 'X or O is picked for each of you when you join. X goes first');
   setting(s.watchable ? 'Public' : 'Private', s.watchable
     ? 'Anyone can watch from the lobby (not the chat)'
     : 'Nobody else can watch');
@@ -1277,12 +1295,14 @@ function lobbyItem(namesEl, metaText, buttonText, primary, onClick) {
 
 function nameWithMark(name, role, rating = null) {
   const span = document.createElement('span');
-  const mark = document.createElement('span');
-  mark.className = `mark mark-${role}`;
-  mark.append(markSvg(role));
   span.append(name, ' ');
   if (rating != null) span.append(ratingPill(rating), ' ');
-  span.append(mark);
+  if (role) { // no mark yet with random sides
+    const mark = document.createElement('span');
+    mark.className = `mark mark-${role}`;
+    mark.append(markSvg(role));
+    span.append(mark);
+  }
   return span;
 }
 
@@ -1334,7 +1354,8 @@ function renderLobby({ open, live }) {
     names.className = 'lobby-names';
     names.append(nameWithMark(g.hostName, g.hostRole, g.hostRating));
     const you = g.hostRole === 'X' ? 'O' : 'X';
-    const meta = `You'd play ${you}${you === 'X' ? ' and go first' : ''} · ${g.rated ? 'rated' : 'unrated'} · waiting ${minutesAgo(g.createdAt)}`;
+    const sides = g.sidePending || !g.hostRole ? 'Random sides' : `You'd play ${you}${you === 'X' ? ' and go first' : ''}`;
+    const meta = `${sides} · ${g.rated ? 'rated' : 'unrated'} · waiting ${minutesAgo(g.createdAt)}`;
     openList.append(lobbyItem(names, meta, 'Play', true, () => {
       cameFrom = 'lobby';
       resetJoinInvite();

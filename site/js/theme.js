@@ -1,12 +1,47 @@
-// Light or dark: the saved choice, or the system's. Loaded in <head> (not as an inline script, so
-// the page's Content-Security-Policy can forbid inline scripts) so the right colours are there
-// before anything is drawn. The round button in the corner switches and remembers.
+// Appearance: Light Mode, Dark Mode, or System (follow the phone or computer, and change with it).
+// Loaded in <head> (not as an inline script, so the page's Content-Security-Policy can forbid
+// inline scripts) so the right colours are there before anything is drawn. The choice is made on
+// the account page (name="theme-mode" buttons) and remembered on this device.
 (function () {
   var root = document.documentElement;
-  var t = null;
-  try { t = localStorage.getItem('theme'); } catch (e) {}
-  if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  root.dataset.theme = t;
+  var KEY = 'theme'; // 'light' | 'dark'; nothing saved means System
+  var systemDark = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function savedMode() {
+    var t = null;
+    try { t = localStorage.getItem(KEY); } catch (e) {}
+    return t === 'light' || t === 'dark' ? t : 'system';
+  }
+  function resolve(mode) {
+    if (mode === 'light' || mode === 'dark') return mode;
+    return systemDark && systemDark.matches ? 'dark' : 'light';
+  }
+
+  // The installed app's status bar (and the browser's toolbar on phones) takes its colour from
+  // <meta name="theme-color">. Those tags follow the system setting; this makes them follow the
+  // theme actually shown.
+  var COLORS = { light: '#f6f4ef', dark: '#15140f' };
+  function syncThemeColor(theme) {
+    var tags = document.querySelectorAll('meta[name="theme-color"]');
+    for (var i = 0; i < tags.length; i++) {
+      tags[i].setAttribute('content', COLORS[theme] || COLORS.light);
+      tags[i].removeAttribute('media');
+    }
+  }
+
+  function apply(mode) {
+    var theme = resolve(mode);
+    root.dataset.theme = theme;
+    syncThemeColor(theme);
+  }
+  apply(savedMode());
+
+  // System: follow the device when it switches (for example at sunset).
+  function onSystemChange() { if (savedMode() === 'system') apply('system'); }
+  if (systemDark) {
+    if (systemDark.addEventListener) systemDark.addEventListener('change', onSystemChange);
+    else if (systemDark.addListener) systemDark.addListener(onSystemChange);
+  }
 
   // Opened from the Home Screen / Dock as an installed app (css/style.css, "Installed app").
   if (navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)) {
@@ -18,38 +53,20 @@
     if (viewport) viewport.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
   }
 
-  // The installed app's status bar (and the browser's toolbar on phones) takes its colour from
-  // <meta name="theme-color">. Those tags follow the system setting; this makes them follow the
-  // theme actually shown, which the button can change.
-  var COLORS = { light: '#f6f4ef', dark: '#15140f' };
-  function syncThemeColor(theme) {
-    var tags = document.querySelectorAll('meta[name="theme-color"]');
-    for (var i = 0; i < tags.length; i++) {
-      tags[i].setAttribute('content', COLORS[theme] || COLORS.light);
-      tags[i].removeAttribute('media');
-    }
-  }
-  syncThemeColor(t);
-
+  // The Light Mode / Dark Mode / System picker on the account page.
   document.addEventListener('DOMContentLoaded', function () {
-    var btn = document.getElementById('theme-toggle');
-    if (!btn) return;
-    var labels = { light: 'Light mode', dark: 'Dark mode' };
-    var next = { light: 'dark', dark: 'light' };
-    function current() { return root.dataset.theme === 'dark' ? 'dark' : 'light'; }
-    function render() {
-      var s = current();
-      btn.dataset.state = s;
-      btn.setAttribute('aria-label', labels[s] + ' (click to change)');
-      btn.title = labels[s];
+    var choices = document.querySelectorAll('input[name="theme-mode"]');
+    var current = savedMode();
+    for (var i = 0; i < choices.length; i++) {
+      choices[i].checked = choices[i].value === current;
+      choices[i].addEventListener('change', function (e) {
+        var mode = e.target.value;
+        try {
+          if (mode === 'system') localStorage.removeItem(KEY);
+          else localStorage.setItem(KEY, mode);
+        } catch (err) {}
+        apply(mode);
+      });
     }
-    btn.addEventListener('click', function () {
-      var c = next[current()];
-      root.dataset.theme = c;
-      try { localStorage.setItem('theme', c); } catch (e) {}
-      syncThemeColor(c);
-      render();
-    });
-    render();
   });
 })();
