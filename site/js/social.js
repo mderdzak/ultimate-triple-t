@@ -9,7 +9,8 @@
 //   back()                   leave a social screen: to the game if one is on, else home
 //   playFriend(username)     open the start form to invite a friend
 //   joinInvite(code) -> Promise   join a game a friend invited you to
-//   currentGameCode() -> code | null
+//   isMyGame(code) -> bool    you're playing that game on this device
+//   openGame(code)           open one of your games, or else the join screen for that game
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
 import * as api from './api.js?v=15';
@@ -743,14 +744,14 @@ function renderDm(scrollToEnd = false) {
     text.title = at.toLocaleString();
     if (m.code) {
       text.textContent = mine ? `You invited ${dmWith} to a game` : `${m.from} invited you to a game`;
-      if (!mine) {
+      if (hooks.isMyGame(m.code)) {
+        text.append(button('Open', false, () => hooks.openGame(m.code)));
+      } else if (!mine) {
         const join = button('Join', true, async () => {
           $('#dm-error').textContent = '';
           try { await hooks.joinInvite(m.code); } catch (err) { $('#dm-error').textContent = inviteError(err); }
         });
         text.append(join);
-      } else if (hooks.currentGameCode() === m.code) {
-        text.append(button('Open', false, () => hooks.show('game')));
       }
     } else {
       text.textContent = m.text;

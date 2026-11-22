@@ -724,7 +724,7 @@ export class Accounts extends DurableObject {
     await this.notify(id, {
       title: `${by} played`,
       body: "It's your turn. Tap to jump back into the game.",
-      url: './',
+      url: `./?game=${encodeURIComponent(code)}`,
       tag: `turn-${code}`,
     });
   }

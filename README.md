@@ -50,6 +50,8 @@ Anyone can still play by typing a name. Logging in adds:
 - **Keyboard:** the arrow keys pick a square, Enter plays it, Esc clears the pick.
 - **Join game:** enter the code, or open the host's **Copy link** link (`join.html?code=123456`), which messaging apps preview as "Join my game of Ultimate Tic Tac Toe".
 - **Lobby:** open games waiting for anyone to join (while the host has the page open), and live games whose players allowed watching. Private games never appear.
+- **Several games at once:** the **×** at the top of a game takes you back to the home screen without leaving it. **Your games** on the home screen lists every game you're playing on that device (yours to move first, with a **Play** button), and each keeps its live connection, so the games carry on while you're in another one or anywhere else in the app. When something happens in a game you're not looking at (your opponent moves, joins, offers a draw, sends a chat message, or the game ends), a pop-up at the top of the screen says so, with **Go to game**. While the app is open that replaces the "your turn" notification; once it's closed, the notification opens that game. Finished games stay in the list until you open and close them, or remove them with ×.
+- **Looking back:** the slider under the board steps through the moves played so far in the game you're in (or watching); when it isn't your turn, ← and → do it too. The board shows that position until you go back to the current move.
 - **Leaving:** a player who leaves a game in progress forfeits, and the other player is shown the win.
 
 ## The old version
