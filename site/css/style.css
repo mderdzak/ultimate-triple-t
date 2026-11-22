@@ -278,12 +278,24 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 .jd-mark { font-size: 30px; line-height: 1; }
 .jd-name { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jd-note { font-size: 12px; color: var(--muted); }
-.jd-visibility {
+.jd-settings {
+  display: grid;
+  gap: 4px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
-  text-align: center;
   font-size: 14px;
   color: var(--muted);
+}
+.jd-setting { display: flex; gap: 8px; align-items: baseline; justify-content: center; text-align: left; }
+.jd-setting-label {
+  flex: none;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
 }
 .error { margin: 0; color: var(--error); font-size: 14px; min-height: 1em; }
 .error:empty { display: none; }
@@ -361,6 +373,7 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 /* Board */
 .big-board {
   --pad: 8px;
+  --gap: var(--pad); /* between the small boards */
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -382,7 +395,8 @@ h2 { margin: 0 0 16px; font-size: 22px; }
   grid-template-rows: repeat(3, minmax(0, 1fr));
   min-width: 0;
   min-height: 0;
-  gap: 3px;
+  --gap: 3px; /* between the squares */
+  gap: var(--gap);
   padding: var(--pad);
   background: var(--surface);
   border-radius: 8px;
@@ -475,11 +489,14 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 .small-board.won-O { background: var(--o-soft); }
 .small-board.won .cell { opacity: 0.22; }
 .strike {
+  /* The line's SVG puts the three columns' centres at 1/6, 1/2 and 5/6 of its width. Each
+     column is a board (or square) plus one gap, so the box runs from half a gap before the first
+     column to half a gap after the last: then those thirds land exactly on the centres. */
   position: absolute;
-  top: var(--pad);
-  left: var(--pad);
-  width: calc(100% - 2 * var(--pad));
-  height: calc(100% - 2 * var(--pad));
+  top: calc(var(--pad) - var(--gap) / 2);
+  left: calc(var(--pad) - var(--gap) / 2);
+  width: calc(100% - 2 * var(--pad) + var(--gap));
+  height: calc(100% - 2 * var(--pad) + var(--gap));
   overflow: visible;
   pointer-events: none;
 }
@@ -508,11 +525,10 @@ h2 { margin: 0 0 16px; font-size: 22px; }
   font-size: 18px;
 }
 
-/* The winning line across the whole board. */
-.strike-big { z-index: 2; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .25)); }
-.strike-big .stroke { stroke-width: 1.7; }
-.strike-big .halo { stroke: var(--surface); stroke-width: 3.1; }
-.strike-small .halo { display: none; }
+/* The winning line across the whole board: gold, like the outline of the boards it joins (not
+   the winner's colour), drawn over the big marks with a soft shadow. */
+.strike-big { z-index: 4; filter: drop-shadow(0 1px 3px rgba(80, 60, 0, .35)); }
+.strike-big .stroke { stroke: var(--play); stroke-width: 1.8; }
 
 /* Drawing things in. --since (set by js/app.js) is how long ago each thing appeared, as a
    negative delay, so a re-render carries on the animation instead of restarting it. */
@@ -563,7 +579,7 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 
 @media (max-width: 420px) {
   .big-board { --pad: 5px; }
-  .small-board { --pad: 3px; gap: 2px; }
+  .small-board { --pad: 3px; --gap: 2px; }
   .choice { flex-direction: column; }
   .share-code { font-size: 24px; }
 }
@@ -861,7 +877,7 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
   transition: opacity 0.4s;
 }
 .hero-board.hero-fade { opacity: 0; }
-.hero-board .small-board { --pad: 3px; gap: 2px; border-radius: 6px; }
+.hero-board .small-board { --pad: 3px; --gap: 2px; border-radius: 6px; }
 /* Concentric corners: the frame's radius is the mini boards' radius plus the gap around them. */
 .hero-board { border-radius: calc(6px + var(--pad)); }
 .hero-board .cell { border-radius: 2px; cursor: default !important; box-shadow: none !important; }

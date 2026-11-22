@@ -1,8 +1,8 @@
 import { playableBoards, isLegalMove, winningLine } from './game.js';
 import * as api from './api.js?v=11'; // same URL as in social.js, so both share one sign-in
 import * as social from './social.js?v=1';
-import { markSvg, strikeSvg } from './marks.js?v=1';
-import * as hero from './hero.js?v=7';
+import { markSvg, strikeSvg } from './marks.js?v=2';
+import * as hero from './hero.js?v=8';
 
 const SESSION_KEY = 'utt-session';
 const BASE_TITLE = document.title;
@@ -82,6 +82,7 @@ $('#start-form').addEventListener('submit', async (e) => {
       open,
       side: form.side.value,
       watchable: form.watchable.checked,
+      rated: social.signedIn() ? form.rated.checked : undefined,
       friend: friend ? friend.username : undefined,
     });
     enterGame({ code, token, role }, s);
@@ -144,7 +145,9 @@ function updateStartForm() {
   const me = social.user();
   const signedIn = social.signedIn();
   $('#host-name-field').hidden = signedIn;
+  $('#rated-field').hidden = !signedIn;
   form.hostName.required = !signedIn;
+  const rated = signedIn && form.rated.checked;
   $('#playing-as').hidden = !signedIn;
   if (signedIn) {
     $('#playing-as').textContent = '';
@@ -159,10 +162,10 @@ function updateStartForm() {
     : side === 'O' ? `You play O, and ${who} plays X and goes first.`
     : 'X or O is picked at random when you create the game. X goes first.';
   const shareText = anyone
-    ? `Your game is listed in the lobby until someone joins. You also get a code you can send.${signedIn ? ' Rated if they are logged in.' : ''}`
+    ? `Your game is listed in the lobby until someone joins. You also get a code you can send.${rated ? ' Rated if they are logged in.' : ''}`
     : friend
-      ? `${friend.username} gets an invitation in their messages. Only they can join, and the game is rated.`
-      : `You'll get a 6-digit code to send to ${who}.`;
+      ? `${friend.username} gets an invitation in their messages. Only they can join${rated ? ', and the game is rated' : ''}.`
+      : `You'll get a 6-digit code to send to ${who}.${rated ? ' Rated if they are logged in.' : ''}`;
   $('#start-hint').textContent = `${sideText} ${shareText}`;
 }
 
@@ -399,6 +402,73 @@ async function submitMove() {
 }
 
 $('#submit-move').addEventListener('click', submitMove);
+
+// ---------- keyboard: arrow keys pick a square, Enter plays it ----------
+
+const KEY_DIRS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+
+// Where a square sits on the whole 9 × 9 grid: [row, column].
+const gridPos = ({ board, cell }) => [Math.floor(board / 3) * 3 + Math.floor(cell / 3), (board % 3) * 3 + (cell % 3)];
+
+function legalCells() {
+  const out = [];
+  for (const board of playableBoards(state)) {
+    for (let cell = 0; cell < 9; cell++) if (!state.boards[board][cell]) out.push({ board, cell });
+  }
+  return out;
+}
+
+// The first arrow press selects the open square nearest the middle of where you can play. After
+// that, each press moves to the nearest open square in that direction (skipping taken ones),
+// preferring squares in the same row or column.
+function moveSelection([dr, dc]) {
+  const cells = legalCells();
+  if (!cells.length) return;
+  let best = null;
+  let bestScore = Infinity;
+  if (!pending) {
+    const mid = cells.map(gridPos).reduce(([r, c], [y, x]) => [r + y / cells.length, c + x / cells.length], [0, 0]);
+    for (const m of cells) {
+      const [r, c] = gridPos(m);
+      const score = (r - mid[0]) ** 2 + (c - mid[1]) ** 2;
+      if (score < bestScore) { best = m; bestScore = score; }
+    }
+  } else {
+    const [r0, c0] = gridPos(pending);
+    for (const m of cells) {
+      const [r, c] = gridPos(m);
+      const along = (r - r0) * dr + (c - c0) * dc;
+      if (along <= 0) continue;
+      const across = Math.abs((r - r0) * dc + (c - c0) * dr);
+      const score = along + across * 3;
+      if (score < bestScore) { best = m; bestScore = score; }
+    }
+  }
+  if (!best) return;
+  pending = best;
+  render();
+}
+
+document.addEventListener('keydown', (e) => {
+  if ($('#screen-game').hidden || !session || session.watching || !state) return;
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const target = e.target instanceof Element ? e.target : null;
+  // Typing in the chat, or a button other than a square has the focus: leave the keys alone.
+  if (target?.closest('input, textarea, select, [contenteditable]')) return;
+  if (KEY_DIRS[e.key]) {
+    if (!isMyTurn() || busy) return;
+    e.preventDefault(); // don't scroll the page
+    moveSelection(KEY_DIRS[e.key]);
+  } else if (e.key === 'Enter') {
+    if (target?.closest('button, a, summary') && !target.closest('.cell')) return;
+    if (!pending || !isMyTurn() || busy) return;
+    e.preventDefault();
+    submitMove();
+  } else if (e.key === 'Escape' && pending && !busy) {
+    pending = null;
+    render();
+  }
+});
 $('#clear-move').addEventListener('click', () => { pending = null; render(); });
 
 $('#board').addEventListener('click', (e) => {
@@ -521,7 +591,7 @@ function statusText(me, them, myTurn) {
     return state.winner === me ? 'You won! 🎉' : `${state.players[state.winner].name} won.`;
   }
   if (myTurn) {
-    if (pending) return 'Press Submit to play your move.';
+    if (pending) return 'Press Submit (or Enter) to play your move.';
     return state.nextBoard === null ? 'Your turn. Play in any open board.' : 'Your turn. Play in the highlighted board.';
   }
   if (!state.players[them].joined) return state.open ? 'Waiting for someone to join from the lobby…' : `Waiting for ${themName} to join…`;
@@ -562,7 +632,8 @@ function renderRatingChange() {
 function renderMeta() {
   if (!session) return;
   const parts = [session.watching ? `Watching game ${session.code}` : `Game ${session.code}`];
-  if (state && state.rated) parts.push('rated');
+  // Rated or not, once the host is logged in (guests' games are never rated, so it's not said).
+  if (state && state.players[state.host].account) parts.push(state.rated ? 'rated' : 'unrated');
   if (state && state.status === 'active') parts.push(connection === 'live' ? 'live' : 'reconnecting…');
   $('#meta').textContent = parts.join(' · ');
 }
@@ -872,12 +943,27 @@ function renderJoinDetails(s, hostRole, guestRole) {
   vs.textContent = 'vs';
   line('jd-sides', sides[0], vs, sides[1]);
 
-  const visibility = s.watchable
-    ? 'Public: anyone can watch from the lobby (not the chat)'
-    : 'Private: nobody else can watch';
-  const rated = !s.players[hostRole].account ? ''
-    : social.signedIn() ? ' · Rated game' : ' · Log in to make it rated';
-  line('jd-visibility', visibility + rated);
+  // The game's settings: who can watch, and whether it's rated.
+  const settings = line('jd-settings');
+  const setting = (label, text) => {
+    const row = document.createElement('div');
+    row.className = 'jd-setting';
+    const l = document.createElement('span');
+    l.className = 'jd-setting-label';
+    l.textContent = label;
+    const t = document.createElement('span');
+    t.textContent = text;
+    row.append(l, t);
+    settings.append(row);
+  };
+  setting(s.watchable ? 'Public' : 'Private', s.watchable
+    ? 'Anyone can watch from the lobby (not the chat)'
+    : 'Nobody else can watch');
+  const ratedChoice = s.ratedChoice !== false;
+  if (!s.players[hostRole].account) setting('Unrated', `${host} isn't logged in, so ratings don't change`);
+  else if (!ratedChoice) setting('Unrated', `${host} made this a friendly game: ratings don't change`);
+  else if (social.signedIn()) setting('Rated', 'Both your ratings change when it ends');
+  else setting('Rated', "You're not logged in, so it won't count. Log in to play it rated");
   box.hidden = false;
 }
 
@@ -984,7 +1070,7 @@ function renderLobby({ open, live }) {
     names.className = 'lobby-names';
     names.append(nameWithMark(g.hostName, g.hostRole, g.hostRating));
     const you = g.hostRole === 'X' ? 'O' : 'X';
-    const meta = `You'd play ${you}${you === 'X' ? ' and go first' : ''} · waiting ${minutesAgo(g.createdAt)}`;
+    const meta = `You'd play ${you}${you === 'X' ? ' and go first' : ''} · ${g.rated ? 'rated' : 'unrated'} · waiting ${minutesAgo(g.createdAt)}`;
     openList.append(lobbyItem(names, meta, 'Play', true, () => {
       cameFrom = 'lobby';
       resetJoinInvite();

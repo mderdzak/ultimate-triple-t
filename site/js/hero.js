@@ -3,7 +3,7 @@
 // clueless: they nearly always take a small board they can win (preferring one that helps on the
 // big board), often set up two in a row, and sometimes block. That way boards get won and most
 // games end with a winner in about 35 moves. After a game it holds, fades, and starts a new one.
-import { markSvg, strikeSvg } from './marks.js?v=1';
+import { markSvg, strikeSvg } from './marks.js?v=2';
 import { LINES, newBoardState, playableBoards, applyMove, lineWinner, winningLine } from './game.js';
 
 const STEP_MS = 800;     // between moves

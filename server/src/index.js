@@ -18,7 +18,8 @@
 // under their username; a game where both players are signed in is rated.
 //
 // HTTP routes (each answers JSON):
-//   POST   /games              { hostName, guestName, open, side, watchable }  -> { code, token, role, state }
+//   POST   /games              { hostName, guestName, open, side, watchable, rated }  -> { code, token, role, state }
+//                               rated: false makes it unrated even if both players are signed in
 //   GET    /games/:code                                -> { state }   (who's playing, options; never the chat)
 //   POST   /games/:code/join   { name }                -> { token, role, state }
 //   DELETE /games/:code        { token }               -> { deleted: true }   (a player leaving: a forfeit if both are in)
@@ -231,6 +232,7 @@ export class Game extends DurableObject {
     if (this.game) return null;
     const open = !friend && body.open === true;
     const watchable = body.watchable === true;
+    const ratedChoice = body.rated !== false; // the host's setting; rated only if both are signed in
     const hostName = user ? { name: user.username } : cleanName(body.hostName);
     if (hostName.error) return hostName;
     // An open game's opponent names themselves.
@@ -251,6 +253,7 @@ export class Game extends DurableObject {
       host,
       open,
       watchable,
+      ratedChoice,
       players: { X: players.X, O: players.O },
       ...newBoardState(),
       lastActivity: now,
@@ -411,7 +414,7 @@ export class Game extends DurableObject {
   // in the game (ratingChange) so both players see them.
   async recordResult() {
     const g = this.game;
-    if (g.ratingRecorded || !g.players.X.user || !g.players.O.user) return;
+    if (g.ratingRecorded || !isRated(g) || !g.players.X.user || !g.players.O.user) return;
     g.ratingRecorded = true;
     try {
       g.ratingChange = await accounts(this.env).recordGame(g.players.X.user, g.players.O.user, g.winner);
@@ -603,7 +606,10 @@ function lobbyEntry(g, hostHere) {
   const guestJoined = Boolean(g.players[otherRole(g.host)].tokenHash);
   if (g.open && !guestJoined) {
     if (!hostHere) return null; // the host closed the page: hide it until they're back
-    return { kind: 'open', code: g.code, hostName: g.players[g.host].name, hostRole: g.host, hostRating: g.players[g.host].rating ?? null, createdAt: g.createdAt, watchable: g.watchable };
+    return {
+      kind: 'open', code: g.code, hostName: g.players[g.host].name, hostRole: g.host, hostRating: g.players[g.host].rating ?? null,
+      rated: g.ratedChoice !== false && Boolean(g.players[g.host].user), createdAt: g.createdAt, watchable: g.watchable,
+    };
   }
   if (g.watchable && guestJoined) {
     return {
@@ -636,6 +642,7 @@ function publicState(g) {
   });
   copy.players = { X: player(g.players.X), O: player(g.players.O) };
   copy.rated = isRated(g);
+  copy.ratedChoice = g.ratedChoice !== false; // older games had no setting: rated
   copy.ratingChange = g.ratingChange || null;
   return copy;
 }
@@ -645,8 +652,10 @@ function stripServerFields(g) {
   return rest;
 }
 
-// Rated: both players signed in. (A game reserved for a friend is rated from the start.)
+// Rated: the host left it rated, and both players are signed in. (A game reserved for a friend
+// counts as rated from the start.)
 function isRated(g) {
+  if (g.ratedChoice === false) return false;
   const guest = g.players[otherRole(g.host)];
   return Boolean(g.players[g.host].user && (guest.user || guest.reservedFor));
 }
