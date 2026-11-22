@@ -693,6 +693,40 @@ export class Accounts extends DurableObject {
     return { ok: true };
   }
 
+  // A friend is waiting in the lobby for anyone to play (called by the game). Friends in the app get
+  // a pop-up; the rest get a notification. At most once every 15 minutes per player, so starting
+  // a few games in a row doesn't spam anyone.
+  async friendWaiting(host, code) {
+    const id = String(host).toLowerCase();
+    const name = this.publicUser(id)?.username;
+    if (!name || !/^\d{6}$/.test(String(code))) return;
+    if (!this.allowed(`lobbynote:${id}`, [1, 15 * MINUTE])) return;
+    this.count(`lobbynote:${id}`);
+    const data = {
+      title: `${name} wants to play`,
+      body: "They're waiting in the lobby for an opponent. Tap to play them.",
+      url: `./?play=${code}`,
+      tag: `lobby-${id}`,
+    };
+    await Promise.all(this.friendIds(id).map((f) => {
+      if (this.online(f)) { this.push(f, { type: 'friend-game', from: name, code: String(code) }); return null; }
+      return this.notify(f, data);
+    }));
+  }
+
+  // It's `user`'s turn in a game they've closed (called by the game after the opponent's move).
+  async yourTurn(user, code, opponentName) {
+    const id = String(user).toLowerCase();
+    if (!this.publicUser(id)) return;
+    const by = String(opponentName || 'Your opponent').slice(0, 20);
+    await this.notify(id, {
+      title: `${by} played`,
+      body: "It's your turn. Tap to jump back into the game.",
+      url: './',
+      tag: `turn-${code}`,
+    });
+  }
+
   // Send a notification to every device of `id` that asked for them and is still signed in.
   async notify(id, data) {
     const subs = this.rows(`SELECT p.endpoint, p.p256dh, p.auth FROM push_subs p

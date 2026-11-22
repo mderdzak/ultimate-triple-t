@@ -116,6 +116,8 @@ function onLive(msg) {
     hooks.changed();
   } else if (msg.type === 'message' && msg.message) {
     onMessage(msg.message);
+  } else if (msg.type === 'friend-game' && /^\d{6}$/.test(String(msg.code))) {
+    friendGameToast(String(msg.from), String(msg.code));
   } else if (msg.type === 'history') {
     if (screen === 'account') loadHistory(); // a game just finished
   }
@@ -176,6 +178,32 @@ function toast(m) {
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, m.code ? TOAST_MS * 2 : TOAST_MS);
+}
+
+// A friend started a game in the lobby while you're in the app.
+function friendGameToast(from, code) {
+  const el = $('#toast');
+  el.textContent = '';
+  const text = document.createElement('span');
+  text.className = 'toast-text';
+  const who = document.createElement('strong');
+  who.textContent = from;
+  text.append(who, ' wants to play');
+  const play = document.createElement('button');
+  play.type = 'button';
+  play.className = 'btn btn-small btn-primary';
+  play.textContent = 'Play';
+  play.addEventListener('click', () => { hideToast(); hooks.openGame(code); });
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.setAttribute('aria-label', 'Dismiss');
+  close.textContent = '×';
+  close.addEventListener('click', hideToast);
+  el.append(text, play, close);
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, TOAST_MS * 2);
 }
 
 function hideToast() {
@@ -800,7 +828,7 @@ async function renderNotifications(keepError = false) {
   const text = $('#notify-text');
   const toggle = $('#notify-toggle');
   if (!keepError) $('#notify-error').textContent = '';
-  const about = 'Get a notification when a friend messages you or invites you to a game, even when the app is closed.';
+  const about = "Get a notification when a friend messages you, invites you to a game or is waiting in the lobby, and when it's your turn in a game you've closed.";
   if (!push.supported()) {
     toggle.hidden = true;
     text.textContent = push.isIos() && !push.isInstalledApp()
