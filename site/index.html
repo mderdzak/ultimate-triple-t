@@ -4,19 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ultimate Tic Tac Toe</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>#</text></svg>">
-  <script>
-    (function () {
-      var t = null;
-      try { t = localStorage.getItem("theme"); } catch (e) {}
-      if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-      document.documentElement.dataset.theme = t;
-    })();
-  </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;0,8..60,700;1,8..60,400&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=33">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script src="js/theme.js?v=1"></script>
+  <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="fonts/fonts.css?v=1">
+  <link rel="stylesheet" href="css/style.css?v=35">
 </head>
 <body>
   <main class="app">
@@ -240,8 +233,9 @@
           <input name="username" maxlength="20" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required>
         </label>
         <label>Password
-          <input name="password" type="password" maxlength="200" autocomplete="current-password" required>
+          <input name="password" type="password" maxlength="200" autocomplete="current-password" required aria-describedby="password-feedback">
         </label>
+        <p class="hint password-feedback" id="password-feedback" aria-live="polite" hidden></p>
         <label id="confirm-field" hidden>Confirm password
           <input name="confirm" type="password" maxlength="200" autocomplete="new-password">
         </label>
@@ -273,6 +267,11 @@
       </div>
       <h3 class="lobby-heading">Your friends</h3>
       <ul class="lobby-list" id="friend-list"></ul>
+      <div id="blocked-block" hidden>
+        <h3 class="lobby-heading">Blocked</h3>
+        <ul class="lobby-list" id="blocked-list"></ul>
+        <p class="hint">Blocked players can't send you requests, find you in search, or join your games.</p>
+      </div>
       <div class="footer-row">
         <span class="meta" id="friends-meta"></span>
         <button class="btn" type="button" data-social-back>Back</button>
@@ -298,7 +297,10 @@
         <p class="chat-note">Only you two see these messages. Removing each other as friends deletes them.</p>
       </section>
       <div class="footer-row">
-        <button class="btn btn-small btn-quiet" id="dm-remove" type="button">Remove friend</button>
+        <div class="footer-buttons">
+          <button class="btn btn-small btn-quiet" id="dm-remove" type="button">Remove friend</button>
+          <button class="btn btn-small btn-quiet" id="dm-block" type="button">Block</button>
+        </div>
         <button class="btn" id="dm-back" type="button">Back to friends</button>
       </div>
     </section>
@@ -324,11 +326,22 @@
         <summary>Change password</summary>
         <form class="form" id="password-form">
           <label>Current password <input name="oldPassword" type="password" autocomplete="current-password" required></label>
-          <label>New password <input name="newPassword" type="password" minlength="8" maxlength="200" autocomplete="new-password" required></label>
-          <p class="hint">You'll stay logged in here and be logged out everywhere else.</p>
+          <label>New password <input name="newPassword" type="password" minlength="10" maxlength="200" autocomplete="new-password" required></label>
+          <p class="hint">At least 10 characters, and not a common password. You'll stay logged in here and be logged out everywhere else.</p>
           <p class="error" id="password-error" role="alert"></p>
           <div class="row"><button class="btn btn-primary" type="submit">Change password</button></div>
         </form>
+      </details>
+      <details class="acct-more">
+        <summary>Your data and devices</summary>
+        <div class="acct-actions">
+          <p class="hint">Download everything stored about you (your account, friends, messages and games) as a file. It never includes your password.</p>
+          <div class="row"><button class="btn btn-small" id="export-data" type="button">Download my data</button></div>
+          <p class="hint">Lost a phone, or logged in on someone else's computer? This logs you out on every device, this one too.</p>
+          <div class="row"><button class="btn btn-small" id="logout-all" type="button">Log out everywhere</button></div>
+          <p class="error" id="data-error" role="alert"></p>
+          <p class="hint"><a href="privacy.html">What's stored, and how it's protected</a></p>
+        </div>
       </details>
       <details class="acct-more">
         <summary>Delete account</summary>
@@ -359,7 +372,7 @@
     </details>
   </main>
 
-  <p class="credit">Made by Michael Derdzakyan</p>
+  <p class="credit">Made by Michael Derdzakyan · <a href="privacy.html">Privacy &amp; security</a></p>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
@@ -369,28 +382,6 @@
     <svg width="20" height="20" class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
     <svg width="20" height="20" class="icon-moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
   </button>
-  <script>
-    (function () {
-      var root = document.documentElement, btn = document.getElementById("theme-toggle");
-      var labels = { light: "Light mode", dark: "Dark mode" };
-      var next = { light: "dark", dark: "light" };
-      function current() { return root.dataset.theme === "dark" ? "dark" : "light"; }
-      function render() {
-        var s = current();
-        btn.dataset.state = s;
-        btn.setAttribute("aria-label", labels[s] + " (click to change)");
-        btn.title = labels[s];
-      }
-      btn.addEventListener("click", function () {
-        var c = next[current()];
-        root.dataset.theme = c;
-        try { localStorage.setItem("theme", c); } catch (e) {}
-        render();
-      });
-      render();
-    })();
-  </script>
-
-  <script type="module" src="js/app.js?v=32"></script>
+  <script type="module" src="js/app.js?v=33"></script>
 </body>
 </html>

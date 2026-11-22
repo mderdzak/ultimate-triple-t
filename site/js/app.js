@@ -1,9 +1,9 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=13'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=3';
-import { avatarEl } from './avatars.js?v=1';
+import * as api from './api.js?v=14'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=4';
+import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
-import * as hero from './hero.js?v=8';
+import * as hero from './hero.js?v=9';
 
 const SESSION_KEY = 'utt-session';
 const BASE_TITLE = document.title;
@@ -511,7 +511,7 @@ function render() {
 
   for (const role of ['X', 'O']) {
     const el = $(`#player-${role}`);
-    el.querySelector('.pname').innerHTML = '';
+    el.querySelector('.pname').replaceChildren();
     if (state.players[role].account) el.querySelector('.pname').append(avatarEl({ username: state.players[role].name, avatar: state.players[role].avatar }, '22px'), ' ');
     el.querySelector('.pname').append(state.players[role].name || state.players[role].reservedFor || 'Open seat');
     if (state.players[role].rating != null) el.querySelector('.pname').append(' ', ratingPill(state.players[role].rating));
@@ -637,6 +637,12 @@ function renderSpectators() {
 function renderRatingChange() {
   const el = $('#rating-change');
   const change = state.ratingChange;
+  // Left or drawn by agreement too early to count (see the server's MIN_RATED_MOVES).
+  if (!change && state.status === 'finished' && state.unratedReason === 'short') {
+    el.hidden = false;
+    el.textContent = `Not rated: the game ended before move ${state.minRatedMoves}, so ratings didn't change.`;
+    return;
+  }
   el.hidden = !change;
   if (!change) return;
   const line = ({ before, after }) => `${before} → ${after} (${after >= before ? '+' : '−'}${Math.abs(after - before)})`;
@@ -654,11 +660,26 @@ let stakesKey = null;
 function renderStakes() {
   const el = $('#stakes');
   const s = state.stakes;
-  const show = Boolean(s && !session.watching && state.status === 'active');
+  const active = !session.watching && state.status === 'active';
+  // Two logged-in players who've used up today's rated games against each other.
+  const capped = active && state.ratedCapped && state.players.X.joined && state.players.O.joined;
+  const show = Boolean((s || capped) && active);
   el.hidden = !show;
   if (!show) return;
+  if (capped && !s) {
+    if (stakesKey === 'capped') return;
+    stakesKey = 'capped';
+    el.textContent = '';
+    const note = document.createElement('span');
+    note.className = 'stakes-label';
+    note.textContent = "Unrated: you've played 5 rated games against each other today";
+    el.append(note);
+    el.removeAttribute('aria-label');
+    return;
+  }
   const mine = s[session.role];
-  const key = JSON.stringify(mine);
+  const early = state.moves.length < (state.minRatedMoves || 0);
+  const key = JSON.stringify(mine) + early;
   if (key === stakesKey) return;
   stakesKey = key;
   el.textContent = '';
@@ -673,6 +694,13 @@ function renderStakes() {
     n.textContent = signed(mine[k]);
     chip.append(`${text} `, n);
     el.append(chip);
+  }
+  if (early) {
+    const note = document.createElement('span');
+    note.className = 'stakes-note';
+    note.textContent = `counts from move ${state.minRatedMoves}`;
+    note.title = `Leaving, or agreeing a draw, before move ${state.minRatedMoves} doesn't change ratings.`;
+    el.append(note);
   }
   const say = (n) => (n > 0 ? `goes up ${n}` : n < 0 ? `goes down ${-n}` : 'stays the same');
   el.setAttribute('aria-label', `Rated game. If you win, your rating ${say(mine.win)}. If it's a draw, it ${say(mine.draw)}. If you lose, it ${say(mine.loss)}.`);
@@ -809,7 +837,7 @@ function drawBoard(boardEl, st, { key, playable = [], pending: selected = null, 
   if (firstRender) { anim = { key, appearedAt: new Map() }; boardAnims.set(boardEl, anim); }
   const ctx = { seen: new Set(), now: performance.now(), still: firstRender || still, appearedAt: anim.appearedAt };
 
-  boardEl.innerHTML = '';
+  boardEl.replaceChildren();
   const last = st.moves[st.moves.length - 1];
   const bigLine = winningLine(st.boardWinners) || [];
 
@@ -1016,7 +1044,7 @@ function renderChat() {
   const lastId = chat.length ? chat[chat.length - 1].id : 0;
   const waiting = outbox.filter((o) => !chat.some((m) => m.id > o.afterId && m.from === o.from && m.text === o.text));
 
-  log.innerHTML = '';
+  log.replaceChildren();
   const all = [...chat, ...waiting];
   if (!all.length) {
     const empty = document.createElement('li');
@@ -1295,7 +1323,7 @@ function minutesAgo(iso) {
 
 function renderLobby({ open, live }) {
   const openList = $('#lobby-open');
-  openList.innerHTML = '';
+  openList.replaceChildren();
   for (const g of open) {
     const names = document.createElement('div');
     names.className = 'lobby-names';
@@ -1314,7 +1342,7 @@ function renderLobby({ open, live }) {
   if (!open.length) openList.append(emptyItem('Nobody is waiting right now. Start a game and pick “Anyone” to be listed here.'));
 
   const liveList = $('#lobby-live');
-  liveList.innerHTML = '';
+  liveList.replaceChildren();
   for (const g of live) {
     const names = document.createElement('div');
     names.className = 'lobby-names';

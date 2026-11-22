@@ -15,19 +15,10 @@
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Join my game of Ultimate Tic Tac Toe">
   <meta name="twitter:description" content="You've been invited to play. Tap to join the game.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>#</text></svg>">
-  <script>
-    // join.html?code=123456 -> the game's join screen (index.html?join=123456).
-    (function () {
-      var code = new URLSearchParams(location.search).get('code');
-      location.replace(code && /^\d{6}$/.test(code) ? './?join=' + code : './');
-    })();
-  </script>
-  <style>
-    body { margin: 0; padding: 48px 16px; font: 16px/1.5 system-ui, sans-serif; text-align: center; background: #f5f3ee; color: #1c1b18; }
-    a { color: inherit; }
-    @media (prefers-color-scheme: dark) { body { background: #161513; color: #ecebe6; } }
-  </style>
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/join.css?v=1">
+  <script src="js/join-redirect.js?v=1"></script>
 </head>
 <body>
   <p>Opening the game… <a href="./">Tap here if nothing happens.</a></p>

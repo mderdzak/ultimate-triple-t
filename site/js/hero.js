@@ -69,7 +69,7 @@ function chooseMove(s) {
 }
 
 function build() {
-  boardEl.innerHTML = '';
+  boardEl.replaceChildren();
   for (let b = 0; b < 9; b++) {
     const small = document.createElement('div');
     small.className = 'small-board';

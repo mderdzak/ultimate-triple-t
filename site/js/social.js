@@ -12,8 +12,9 @@
 //   currentGameCode() -> code | null
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=13';
-import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=1';
+import * as api from './api.js?v=14';
+import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
+import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername } from './rules.js?v=1';
 
 const AUTH_KEY = 'utt-auth';
 const TOAST_MS = 6000;
@@ -21,7 +22,7 @@ const TOAST_MS = 6000;
 let hooks = null;
 let token = null;
 let me = null;           // { username, rating, games, wins, losses, draws }
-let friendData = { friends: [], incoming: [], outgoing: [] };
+let friendData = { friends: [], incoming: [], outgoing: [], blocked: [] };
 let live = null;         // the /me/live connection
 let screen = null;       // which screen is showing
 let dmWith = null;       // username of the open conversation
@@ -31,6 +32,8 @@ let dmOutbox = [];
 let localId = 0;
 
 const $ = (sel) => document.querySelector(sel);
+
+const toFriendData = (d) => ({ friends: d.friends || [], incoming: d.incoming || [], outgoing: d.outgoing || [], blocked: d.blocked || [] });
 
 // ---------- state other modules read ----------
 
@@ -67,7 +70,7 @@ function signedInAs(newToken, newUser) {
 function signOutLocally() {
   token = null;
   me = null;
-  friendData = { friends: [], incoming: [], outgoing: [] };
+  friendData = { friends: [], incoming: [], outgoing: [], blocked: [] };
   api.setAuthToken(null);
   saveAuth();
   if (live) live.close();
@@ -98,7 +101,7 @@ function onLive(msg) {
     if (screen === 'account') renderAccount();
     hooks.changed();
   } else if (msg.type === 'friends') {
-    friendData = { friends: msg.friends || [], incoming: msg.incoming || [], outgoing: msg.outgoing || [] };
+    friendData = toFriendData(msg);
     renderNav();
     renderFriendOptions();
     if (screen === 'friends') renderFriends();
@@ -233,6 +236,18 @@ function loginMode() {
   return $('#login-form').mode.value;
 }
 
+// Creating an account: say what's wrong with the password as it's typed, using the same rules as
+// the server (js/rules.js).
+function updatePasswordFeedback() {
+  const form = $('#login-form');
+  const el = $('#password-feedback');
+  if (loginMode() !== 'register' || !form.password.value) { el.hidden = true; return; }
+  const problem = passwordProblem(form.password.value, form.username.value.trim());
+  el.hidden = false;
+  el.textContent = problem || 'Good password.';
+  el.classList.toggle('ok', !problem);
+}
+
 function updateLoginForm() {
   const form = $('#login-form');
   const register = loginMode() === 'register';
@@ -240,8 +255,9 @@ function updateLoginForm() {
   $('#login-submit').textContent = register ? 'Create account' : 'Log in';
   $('#confirm-field').hidden = !register;
   form.password.autocomplete = register ? 'new-password' : 'current-password';
+  updatePasswordFeedback();
   $('#login-hint').textContent = register
-    ? 'Pick a username (3 to 20 letters, numbers or _) and a password of at least 8 characters. No email needed, which also means a forgotten password can\'t be reset, so keep it somewhere safe.'
+    ? `Pick a username (3 to 20 letters, numbers or _) and a password of at least ${MIN_PASSWORD} characters that isn't a common one. No email needed, which also means a forgotten password can't be reset, so keep it somewhere safe (a password manager is best).`
     : 'Log in to keep a rating, add friends and message them. You can still play without an account.';
 }
 
@@ -265,8 +281,10 @@ async function submitLogin(e) {
   error.textContent = '';
   if (!username || !password) { error.textContent = 'Enter a username and password.'; return; }
   if (register) {
-    if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) { error.textContent = 'Usernames are 3 to 20 letters, numbers or _.'; return; }
-    if (password.length < 8) { error.textContent = 'Passwords need at least 8 characters.'; return; }
+    if (!USERNAME_RE.test(username)) { error.textContent = 'Usernames are 3 to 20 letters, numbers or _.'; return; }
+    if (isReservedUsername(username)) { error.textContent = 'That username is reserved. Pick another one.'; return; }
+    const problem = passwordProblem(password, username);
+    if (problem) { error.textContent = `${problem}.`.replace(/\.\.$/, '.'); return; }
     if (password !== form.confirm.value) { error.textContent = "The passwords don't match."; return; }
   }
   const button = $('#login-submit');
@@ -381,6 +399,17 @@ function renderFriends() {
     li.textContent = 'No friends yet. Search for someone above: matching players show up as you type. They need an account too.';
     ul.append(li);
   }
+  const blockedList = $('#blocked-list');
+  blockedList.replaceChildren();
+  for (const u of friendData.blocked) {
+    blockedList.append(friendsItem({
+      user: u,
+      name: u.username,
+      meta: 'Blocked',
+      buttons: [button('Unblock', false, () => friendAction(() => api.unblockUser(u.username)))],
+    }));
+  }
+  $('#blocked-block').hidden = !friendData.blocked.length;
   $('#friends-meta').textContent = live ? '' : 'Connecting…';
 }
 
@@ -388,7 +417,7 @@ async function friendAction(fn) {
   $('#friends-error').textContent = '';
   try {
     const data = await fn();
-    friendData = { friends: data.friends, incoming: data.incoming, outgoing: data.outgoing };
+    friendData = toFriendData(data);
     renderFriends();
     renderNav();
     renderFriendOptions();
@@ -451,7 +480,7 @@ function hideSearch() {
   $('#friend-search-input').removeAttribute('aria-activedescendant');
 }
 
-const RELATION_TEXT = { friend: 'Friends', requested: 'Requested', incoming: 'Accept' };
+const RELATION_TEXT = { friend: 'Friends', requested: 'Requested', incoming: 'Accept', blocked: 'Blocked' };
 
 function renderSearch(message = '') {
   const list = $('#friend-search-results');
@@ -499,6 +528,7 @@ async function pickSearchResult(i) {
   if (!u) return;
   if (u.relation === 'friend') { hideSearch(); $('#friend-search-input').value = ''; openDm(u.username); return; }
   if (u.relation === 'requested') { $('#friends-error').textContent = `You already asked ${u.username}. Waiting for them to accept.`; return; }
+  if (u.relation === 'blocked') { $('#friends-error').textContent = `You blocked ${u.username}. Unblock them in the Blocked list below first.`; return; }
   await friendAction(async () => {
     const data = await api.addFriend(u.username); // also accepts their request if they asked first
     $('#friend-search-input').value = '';
@@ -536,7 +566,7 @@ async function submitAddFriend(e) {
 async function refreshFriends() {
   try {
     const data = await api.getFriends();
-    friendData = { friends: data.friends, incoming: data.incoming, outgoing: data.outgoing };
+    friendData = toFriendData(data);
     renderNav();
     renderFriendOptions();
     hooks.changed();
@@ -694,12 +724,27 @@ async function submitDm(e) {
   }
 }
 
+// Block from a conversation: ends the friendship, deletes your messages, and stops them sending
+// requests, finding you or joining your games.
+async function blockDmFriend() {
+  const name = dmWith;
+  if (!name || !confirm(`Block ${name}? You stop being friends, your messages with them are deleted, and they can't send you requests, find you in search or join your games. You can unblock them later.`)) return;
+  try {
+    friendData = toFriendData(await api.blockUser(name));
+    renderNav();
+    renderFriendOptions();
+    showScreen('friends');
+  } catch (err) {
+    $('#dm-error').textContent = err.message;
+  }
+}
+
 async function removeDmFriend() {
   const name = dmWith;
   if (!name || !confirm(`Remove ${name} as a friend? Your messages with them are deleted.`)) return;
   try {
     const data = await api.removeFriend(name);
-    friendData = { friends: data.friends, incoming: data.incoming, outgoing: data.outgoing };
+    friendData = toFriendData(data);
     renderNav();
     renderFriendOptions();
     showScreen('friends');
@@ -878,7 +923,8 @@ async function submitPassword(e) {
   const form = e.currentTarget;
   const error = $('#password-error');
   error.textContent = '';
-  if (form.newPassword.value.length < 8) { error.textContent = 'Passwords need at least 8 characters.'; return; }
+  const problem = passwordProblem(form.newPassword.value, me?.username);
+  if (problem) { error.textContent = problem; return; }
   try {
     await api.changePassword(form.oldPassword.value, form.newPassword.value);
     form.reset();
@@ -904,6 +950,35 @@ async function submitDelete(e) {
   }
 }
 
+// Everything stored about you, saved as a JSON file.
+async function downloadData() {
+  $('#data-error').textContent = '';
+  try {
+    const { export: data } = await api.exportData();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `ultimate-tic-tac-toe-${me.username}.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch (err) {
+    $('#data-error').textContent = err.message;
+  }
+}
+
+async function logOutEverywhere() {
+  if (!confirm('Log out on every device, this one too?')) return;
+  $('#data-error').textContent = '';
+  try {
+    await api.logoutEverywhere();
+    signOutLocally();
+  } catch (err) {
+    $('#data-error').textContent = err.message;
+  }
+}
+
 async function logOut() {
   api.logout().catch(() => {});
   signOutLocally();
@@ -926,6 +1001,11 @@ export async function init(h) {
   $('#dm-form').addEventListener('submit', submitDm);
   $('#dm-back').addEventListener('click', () => showScreen('friends'));
   $('#dm-remove').addEventListener('click', removeDmFriend);
+  $('#dm-block').addEventListener('click', blockDmFriend);
+  $('#export-data').addEventListener('click', downloadData);
+  $('#logout-all').addEventListener('click', logOutEverywhere);
+  $('#login-form').password.addEventListener('input', updatePasswordFeedback);
+  $('#login-form').username.addEventListener('input', updatePasswordFeedback);
   $('#dm-invite').addEventListener('click', () => dmWith && hooks.playFriend(dmWith));
   $('#password-form').addEventListener('submit', submitPassword);
   $('#delete-form').addEventListener('submit', submitDelete);

@@ -1,12 +1,13 @@
 # Game server (Cloudflare) and the new site
 
-This folder and `../site/` are the new version of the game, which keeps games and chats
-private on Cloudflare instead of in this GitHub repo. The original version — the top-level
-`index.html`, `js/`, `css/` and the relay in `worker/` — is untouched and keeps running until
-the switch-over. An exact copy of it is also kept on the branch `backup/before-cloudflare`.
+This folder and `../site/` are the game, which keeps games and chats private on Cloudflare
+instead of in this GitHub repo. (The original GitHub-based version was removed; a copy is on the
+branch `backup/before-cloudflare`.)
 
 - `server/` — the game server: a Cloudflare Worker with one Durable Object per game (board,
-  chat, live connections) and one for the lobby. See the top of `src/index.js`.
+  chat, live connections), one for the lobby, one for accounts (`src/accounts.js`) and one for
+  per-address rate limits (`src/guard.js`). See the top of `src/index.js`. Security notes:
+  [`../SECURITY.md`](../SECURITY.md).
 - `site/` — the website: the same game, talking to the server over live connections
   (WebSockets) instead of checking every 2 seconds.
 
@@ -43,7 +44,7 @@ sign-in tokens (only their hashes), friends, messages between friends, and the h
 finished games (players, result, rating changes, moves). Rating maths is in `src/rating.js`. Pages that are logged in
 keep one live connection to it (`/me/live`) for messages, friend requests, who's online and rating
 changes. The routes are listed at the top of `src/index.js`. Nothing to set up: it deploys with the
-rest of the server.
+rest of the server, and its database upgrades itself (new columns and tables are added on start).
 
 ## Running it locally
 
