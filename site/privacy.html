@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy and security · Ultimate Tic Tac Toe</title>
+  <meta name="description" content="What Ultimate Tic Tac Toe stores about you, who can see it, and how it's protected.">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script src="js/theme.js?v=1"></script>
+  <link rel="stylesheet" href="fonts/fonts.css?v=1">
+  <link rel="stylesheet" href="css/style.css?v=35">
+  <link rel="stylesheet" href="css/privacy.css?v=1">
+</head>
+<body>
+  <main class="app privacy">
+    <header class="masthead">
+      <h1><a class="link-home" href="./">Ultimate Tic Tac Toe</a></h1>
+    </header>
+
+    <h2>Privacy and security</h2>
+    <p class="lede">The short version: accounts are optional, you never give an email, your password can't be read by anyone (including the site's owner), and you can download or delete your data at any time.</p>
+
+    <section>
+      <h3>What's stored</h3>
+      <ul>
+        <li><strong>Playing without an account:</strong> nothing about you is kept. A game (board, the names typed, chat) exists only while it's being played and is deleted 30 seconds after it ends, or after 24 hours if it's abandoned.</li>
+        <li><strong>With an account:</strong> your username, a scrambled form of your password (see below), your rating and record, your profile picture choice, your friends and friend requests, players you've blocked, messages with your friends, and your finished games with their moves (your game history).</li>
+        <li><strong>Sign-ins:</strong> when you log in, your device keeps a random key. The server keeps only a scrambled form of it, plus when it was created and last used. It stops working after 90 days unused (a year at most), when you log out, or when you use "Log out everywhere".</li>
+        <li><strong>Not stored:</strong> your email (never asked), your real name, your location, or your IP address. To stop floods of requests, the server counts requests per address using a one-way keyed scramble of it, and deletes those counts within a day.</li>
+        <li><strong>No tracking:</strong> no ads, analytics, cookies or third-party scripts. Fonts and everything else are served by this site itself, so loading it tells no other company you visited.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h3>Who can see what</h3>
+      <ul>
+        <li><strong>Anyone:</strong> your username, profile picture, rating and win/loss record (for example in Top players), and what's listed in the lobby: open games waiting for an opponent (the host's name), and games whose players allowed watching (the board only, never the chat).</li>
+        <li><strong>Logged-in players:</strong> can find your username when searching to add friends, unless you've blocked them.</li>
+        <li><strong>Your friends:</strong> whether you're online, and your messages with them.</li>
+        <li><strong>Only the two players:</strong> a game's chat, and each game in your history.</li>
+        <li>Messages are private to you and your friend, but they're not end-to-end encrypted: they're stored on the server so they're there when you come back.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h3>How it's protected</h3>
+      <ul>
+        <li><strong>Passwords</strong> are never stored. The server keeps a salted PBKDF2-SHA256 hash with 600,000 rounds, so even a stolen copy of the database couldn't be turned back into passwords without enormous effort per password. New passwords must be at least 10 characters and not a common one.</li>
+        <li><strong>Guessing is stopped:</strong> after 8 wrong passwords for a username in 15 minutes it's locked for the rest of that time, and each address has limits too. Sign-ups, friend requests, messages, searches and game codes are rate-limited.</li>
+        <li><strong>Everything travels over HTTPS.</strong> Sign-in keys are sent in headers, never in web addresses, so they don't end up in logs or history.</li>
+        <li><strong>The site only runs its own code.</strong> A strict Content-Security-Policy with Trusted Types means the browser refuses inline scripts, scripts from anywhere else, and any attempt to turn text (a name or a message) into code. Names and messages are always shown as plain text.</li>
+        <li><strong>The site can't be framed</strong> by other sites, and other sites can't read its data (CORS is limited to this site).</li>
+        <li><strong>Blocking:</strong> a blocked player can't send you requests, find you in search, message you, or join your games.</li>
+        <li><strong>Fair ratings:</strong> games left or drawn by agreement before move 4 aren't rated, and two players can play at most 5 rated games against each other a day, so ratings can't be farmed.</li>
+        <li>Data is stored by Cloudflare (Durable Objects with SQLite) in their data centres. The code is open in the project's GitHub repository, but no game, chat or account data is ever written there.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h3>Your controls</h3>
+      <ul>
+        <li><strong>Download my data</strong> (account page → Your data and devices): a file with everything stored about you, never including your password.</li>
+        <li><strong>Log out everywhere</strong> ends every sign-in on every device.</li>
+        <li><strong>Change password</strong> logs out all your other devices.</li>
+        <li><strong>Delete account</strong> removes your account, rating, friends, blocks, messages and sign-ins for good. Your games disappear from your history; the other player keeps their own copy.</li>
+        <li><strong>Forgotten password:</strong> since there's no email, it can't be reset. Use a password manager.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h3>Found a problem?</h3>
+      <p>If you think you've found a security issue, please report it privately through the <a href="https://forms.gle/Hr88gu3oVYAp1Anb8" target="_blank" rel="noopener noreferrer">feedback form</a> rather than posting it publicly. Thank you!</p>
+    </section>
+
+    <p><a class="btn" href="./">Back to the game</a></p>
+  </main>
+
+  <p class="credit">Made by Michael Derdzakyan</p>
+
+  <button class="theme-toggle" id="theme-toggle" type="button" data-state="light">
+    <svg width="20" height="20" class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+    <svg width="20" height="20" class="icon-moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
+  </button>
+</body>
+</html>

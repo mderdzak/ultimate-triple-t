@@ -34,3 +34,12 @@ class_name = "Accounts"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Accounts"]
+
+# Per-address rate limits for game codes, new games, sockets and public reads (src/guard.js).
+[[durable_objects.bindings]]
+name = "GUARD"
+class_name = "Guard"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Guard"]

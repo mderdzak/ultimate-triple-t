@@ -653,7 +653,7 @@ body {
   color: var(--muted);
 }
 /* Too narrow to fit between the buttons: sit just above them instead. */
-@media (max-width: 359px) {
+@media (max-width: 640px) {
   body { padding-bottom: 56px; }
   .credit { line-height: 1.5; }
 }
@@ -1357,10 +1357,27 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 .avatar-o, .avatar-bolt { background: var(--o-soft); }
 .avatar-board { background: var(--frame); }
 .avatar-crown { background: var(--play-soft); }
-.avatar-star, .avatar-moon { background: #24211b; } /* night sky in both themes, so the gold shows */
-:root[data-theme="dark"] .avatar-star, :root[data-theme="dark"] .avatar-moon { background: #0b0a08; box-shadow: inset 0 0 0 1px #3a372f; }
+.avatar-trophy, .avatar-sun, .avatar-note { background: var(--o-soft); }
+.avatar-flame, .avatar-diamond, .avatar-cat { background: var(--play-soft); }
+.avatar-leaf { background: color-mix(in srgb, var(--ok) 16%, var(--surface)); }
+.avatar-star, .avatar-moon, .avatar-rocket { background: #24211b; } /* night sky in both themes, so the gold shows */
+/* The pictures' colours (js/avatars.js): classes, not inline styles, so the page's security
+   policy can forbid inline styles. */
+.avatar .av-f-x { fill: var(--x); }
+.avatar .av-f-o { fill: var(--o); }
+.avatar .av-f-play { fill: var(--play); }
+.avatar .av-f-ink { fill: var(--ink); }
+.avatar .av-f-bg { fill: var(--bg); }
+.avatar .av-f-ok { fill: var(--ok); }
+.avatar .av-f-light { fill: #f6f4ef; }
+.avatar .av-s-x { stroke: var(--x); }
+.avatar .av-s-o { stroke: var(--o); }
+.avatar .av-s-play { stroke: var(--play); }
+.avatar .av-s-ink { stroke: var(--ink); }
+.avatar .av-s-light { stroke: #ffffff; }
+:root[data-theme="dark"] .avatar-star, :root[data-theme="dark"] .avatar-moon, :root[data-theme="dark"] .avatar-rocket { background: #0b0a08; box-shadow: inset 0 0 0 1px #3a372f; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .avatar-star, :root:not([data-theme="light"]) .avatar-moon { background: #0b0a08; box-shadow: inset 0 0 0 1px #3a372f; }
+  :root:not([data-theme="light"]) .avatar-star, :root:not([data-theme="light"]) .avatar-moon, :root:not([data-theme="light"]) .avatar-rocket { background: #0b0a08; box-shadow: inset 0 0 0 1px #3a372f; }
 }
 .avatar.is-online { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ok); }
 
@@ -1426,3 +1443,14 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 .search-action.relation-none, .search-action.relation-incoming { background: var(--primary); color: var(--primary-ink); }
 .search-action.relation-friend, .search-action.relation-requested { border-color: var(--line); color: var(--muted); }
 .search-empty { padding: 8px 10px; color: var(--muted); font-size: 14px; }
+
+/* ---------- Security and privacy controls ---------- */
+
+.password-feedback { margin-top: -8px; color: var(--error); }
+.password-feedback.ok { color: var(--ok); }
+.stakes-note { color: var(--muted); font-size: 12px; font-style: italic; }
+.acct-actions { display: grid; gap: 8px; margin-top: 12px; }
+.acct-actions .row { justify-content: flex-start; }
+.acct-actions a, .credit a { color: inherit; }
+.credit a { text-decoration: underline; text-underline-offset: 2px; }
+#blocked-block .hint { margin-top: 8px; }

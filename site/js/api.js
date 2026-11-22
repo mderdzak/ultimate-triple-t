@@ -46,6 +46,10 @@ export const register = (username, password) => request('POST', '/auth/register'
 export const login = (username, password) => request('POST', '/auth/login', { username, password });
 export const logout = () => request('POST', '/auth/logout', {});
 export const getMe = () => request('GET', '/me');
+export const logoutEverywhere = () => request('POST', '/auth/logout-all', {});
+export const exportData = () => request('GET', '/me/export');
+export const blockUser = (username) => request('POST', '/blocks', { username });
+export const unblockUser = (username) => request('DELETE', `/blocks/${encodeURIComponent(username)}`);
 export const searchUsers = (query) => request('GET', `/users?search=${encodeURIComponent(query)}`);
 export const setAvatar = (avatar) => request('POST', '/me/avatar', { avatar });
 export const getHistory = (before) => request('GET', `/me/games${before ? `?before=${before}` : ''}`);
@@ -75,8 +79,13 @@ const REPLY_TIMEOUT_MS = 10 * 1000;
 //   status('live' | 'connecting')
 //   closed(code, reason)   the server ended it for good (GONE / FORBIDDEN): no more reconnecting
 // -> { send(request) -> Promise<reply>, close(), reconnectNow() }
-export function connect(path, handlers) {
+// `target`: a path, or { path, token } for a connection that needs a token. The token goes in the
+// WebSocket sub-protocol header ("utt.token.<token>"), never in the URL, so it can't end up in a
+// log or the browser history.
+export function connect(target, handlers) {
+  const { path, token } = typeof target === 'string' ? { path: target, token: null } : target;
   const url = SERVER_URL.replace(/^http/, 'ws') + path;
+  const protocols = token ? [SOCKET_PROTOCOL, `utt.token.${token}`] : [SOCKET_PROTOCOL];
   let ws = null;
   let stopped = false;
   let retryTimer = null;
@@ -89,7 +98,7 @@ export function connect(path, handlers) {
     if (stopped) return;
     clearTimeout(retryTimer);
     handlers.status?.('connecting');
-    ws = new WebSocket(url);
+    ws = new WebSocket(url, protocols);
     ws.onopen = () => {
       attempt = 0;
       handlers.status?.('live');
@@ -169,7 +178,8 @@ export function connect(path, handlers) {
   };
 }
 
-export const playerPath = (code, token) => `/games/${code}/live?token=${encodeURIComponent(token)}`;
+const SOCKET_PROTOCOL = 'utt.v1';
+export const playerPath = (code, token) => ({ path: `/games/${code}/live`, token });
 export const spectatorPath = (code) => `/games/${code}/live?watch=1`;
 export const LOBBY_PATH = '/lobby/live';
-export const mePath = (token) => `/me/live?token=${encodeURIComponent(token)}`;
+export const mePath = (token) => ({ path: '/me/live', token });

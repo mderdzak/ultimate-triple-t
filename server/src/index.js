@@ -13,6 +13,7 @@
 //           players' secret tokens, and the open sockets (players and spectators).
 //   Lobby   just one: the games listed in the lobby, pushed live to anyone looking at it.
 //   Accounts just one (see accounts.js): usernames and passwords, ratings, friends, messages.
+//   Guard    just one (see guard.js): per-address rate limits for game codes, new games and sockets.
 //
 // Accounts are optional. A player who is signed in sends `Authorization: Bearer <token>` and plays
 // under their username; a game where both players are signed in is rated.
@@ -30,6 +31,8 @@
 //   POST   /auth/register  { username, password }  -> { token, user }
 //   POST   /auth/login     { username, password }  -> { token, user }
 //   POST   /auth/logout                            -> { ok }
+//   POST   /auth/logout-all                        -> { ok }        (every device, this one too)
+//   GET    /me/export                              -> { export }    (everything stored about me)
 //   GET    /me                                     -> { user }
 //   GET    /me/games?before=<id>                   -> { games, hasMore }   (my game history, newest first)
 //   GET    /me/games/:id                           -> { game }             (one game, with its moves)
@@ -42,18 +45,21 @@
 //   GET    /friends                                -> { friends, incoming, outgoing }
 //   POST   /friends        { username }            ask, or accept their request
 //   DELETE /friends/:name                          remove, decline or cancel
+//   POST   /blocks         { username }            block a player
+//   DELETE /blocks/:name                           unblock
 //   GET    /messages/:name?before=<id>             -> { messages, hasMore }
 //   POST   /messages/:name { text }                -> { message }
 //   POST   /messages/:name/read
-// WebSockets:
-//   /games/:code/live?token=<token>   a player. Gets { type: 'sync', state, chat, spectators } on connecting, then
+// WebSockets (tokens go in the Sec-WebSocket-Protocol header as "utt.v1, utt.token.<token>", never in
+// the URL; older pages' ?token= still works):
+//   /games/:code/live                 a player (game token). Gets { type: 'sync', state, chat, spectators } on connecting, then
 //                                     'state', 'chat' and 'spectators' messages. Sends
 //                                     { id, type: 'move', board, cell }, { id, type: 'chat', text } and
 //                                     { id, type: 'draw', action: 'offer' | 'accept' | 'decline' }, and gets
 //                                     { type: 'reply', id, ok: true, ... } or { type: 'reply', id, error, status } back.
 //   /games/:code/live?watch=1         a spectator (watchable games only): the same, without the chat.
 //   /lobby/live                       { type: 'lobby', open, live } now and whenever it changes.
-//   /me/live?token=<sign-in token>    friends, messages and my rating, pushed live (see accounts.js).
+//   /me/live                          (sign-in token) friends, messages and my rating, pushed live.
 //   The text 'ping' gets 'pong' back without waking anything up (keeps the connection alive).
 //   A game that no longer exists closes the socket with code 4404; not allowed, 4403.
 //
@@ -64,13 +70,26 @@
 //     if the host leaves
 //   - abandoned: when no player has had the page open and nothing happened for IDLE_TTL_MS
 // Deleting removes everything the object stored: board, moves, chat, tokens.
+//
+// Security
+//   - Request bodies over 16 KB are refused; every JSON field is type- and length-checked.
+//   - Responses carry no-store caching, nosniff, no-referrer and a deny-everything CSP.
+//   - Only our own site's origins may use the API or open sockets (CORS and an Origin check).
+//   - Per-address limits (guard.js) on code lookups, joins, new games, sockets and public reads;
+//     per-account and per-address limits on logins, sign-ups, requests and messages (accounts.js).
+//   - Players' game tokens and sign-in tokens are random 192-bit values, stored only as hashes.
 
 import { DurableObject } from 'cloudflare:workers';
 import { newBoardState, applyMove } from '../../site/js/game.js';
-import { Accounts } from './accounts.js';
+import { Accounts, socketToken, upgradeResponse } from './accounts.js';
+import { Guard } from './guard.js';
 import { stakes as eloStakes } from './rating.js';
 
-export { Accounts };
+export { Accounts, Guard };
+
+const MAX_BODY_BYTES = 16 * 1024;
+const MAX_SOCKET_MESSAGE = 2048;      // a move, a chat line or a draw answer is far smaller
+const MIN_RATED_MOVES = 4;            // a game left or drawn by agreement before this isn't rated
 
 const FINISHED_KEEP_MS = 30 * 1000;
 const OPEN_GAME_TTL_MS = 30 * 60 * 1000;
@@ -89,24 +108,31 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin') || '';
-    const cors = corsHeaders(origin, env);
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    const cors = corsHeaders(origin, env, url);
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...SECURITY_HEADERS } });
 
     const parts = url.pathname.split('/').filter(Boolean);
+    const ip = request.headers.get('CF-Connecting-IP') || 'local';
     const isSocket = (request.headers.get('Upgrade') || '').toLowerCase() === 'websocket';
     if (isSocket) {
       // Browsers always send Origin on a WebSocket; only our own site may connect.
-      if (!originAllowed(origin, env)) return new Response('Origin not allowed', { status: 403 });
+      if (!originAllowed(origin, env, url)) return new Response('Origin not allowed', { status: 403, headers: SECURITY_HEADERS });
+      if (!(await guard(env).hit('socket', ip))) return new Response('Too many connections', { status: 429, headers: SECURITY_HEADERS });
       if (parts.length === 2 && parts[0] === 'lobby' && parts[1] === 'live') return lobby(env).fetch(request);
       if (parts.length === 2 && parts[0] === 'me' && parts[1] === 'live') return accounts(env).fetch(request);
       if (parts.length === 3 && parts[0] === 'games' && /^\d{6}$/.test(parts[1]) && parts[2] === 'live') {
         return game(env, parts[1]).fetch(request);
       }
-      return new Response('Not found', { status: 404 });
+      return new Response('Not found', { status: 404, headers: SECURITY_HEADERS });
     }
 
+    // Requests from other websites get no CORS headers, so browsers won't let those pages read
+    // the answers; and anything bigger than a few kilobytes is refused before it's read.
+    const length = Number(request.headers.get('Content-Length') || 0);
+    if (length > MAX_BODY_BYTES) return json(fail(413, 'Request too large'), 413, cors);
+
     try {
-      const result = await route(request, url, parts, env);
+      const result = await route(request, url, parts, env, ip);
       return json(result, result.error ? result.status || 400 : 200, cors);
     } catch (err) {
       console.error(err);
@@ -115,12 +141,14 @@ export default {
   },
 };
 
-async function route(request, url, parts, env) {
+async function route(request, url, parts, env, ip) {
   const method = request.method;
-  if (parts.length === 1 && parts[0] === 'lobby' && method === 'GET') return lobby(env).list();
-  if (parts[0] === 'auth' || parts[0] === 'me' || parts[0] === 'users' || parts[0] === 'leaderboard'
-    || parts[0] === 'friends' || parts[0] === 'messages') {
-    return accountRoute(request, url, parts, env);
+  if (parts.length === 1 && parts[0] === 'lobby' && method === 'GET') {
+    if (!(await guard(env).hit('public', ip))) return tooMany();
+    return lobby(env).list();
+  }
+  if (['auth', 'me', 'users', 'leaderboard', 'friends', 'messages', 'blocks'].includes(parts[0])) {
+    return accountRoute(request, url, parts, env, ip);
   }
   if (parts[0] !== 'games') return fail(404, 'Not found');
 
@@ -133,6 +161,7 @@ async function route(request, url, parts, env) {
   }
 
   if (parts.length === 1 && method === 'POST') {
+    if (!(await guard(env).hit('game-create', ip))) return tooMany();
     const body = await readJson(request);
     // A game for one friend: only they can join, and they get an invitation.
     let friend = null;
@@ -161,6 +190,11 @@ async function route(request, url, parts, env) {
 
   const code = parts[1];
   if (!/^\d{6}$/.test(code || '')) return fail(400, 'Game codes are 6 digits');
+  // Looking games up by code is limited per address, so nobody can try codes until they find
+  // someone's private game.
+  if (method === 'GET' || (parts.length === 3 && parts[2] === 'join')) {
+    if (!(await guard(env).hit('game-lookup', ip))) return tooMany();
+  }
   const stub = game(env, code);
   if (parts.length === 2 && request.method === 'GET') return stub.info();
   if (parts.length === 2 && request.method === 'DELETE') return stub.leave((await readJson(request)).token);
@@ -168,19 +202,30 @@ async function route(request, url, parts, env) {
   return fail(404, 'Not found');
 }
 
-async function accountRoute(request, url, parts, env) {
+async function accountRoute(request, url, parts, env, ip) {
   const a = accounts(env);
   const method = request.method;
   const token = bearer(request);
-  const ip = request.headers.get('CF-Connecting-IP') || 'local';
   const [first, second, third] = parts;
-  const name = second ? decodeURIComponent(second) : '';
+  let name = '';
+  try { name = second ? decodeURIComponent(second) : ''; } catch { return fail(400, 'Bad name'); }
+  if (name.length > 40) return fail(400, 'Bad name');
+  // Public reads: limited per address.
+  if ((first === 'users' && parts.length === 2) || first === 'leaderboard') {
+    if (!(await guard(env).hit('public', ip))) return tooMany();
+  }
 
   if (first === 'auth' && method === 'POST' && parts.length === 2) {
     const body = await readJson(request);
     if (second === 'register') return a.register(body.username, body.password, ip);
     if (second === 'login') return a.login(body.username, body.password, ip);
     if (second === 'logout') return a.logout(token);
+    if (second === 'logout-all') return a.logoutEverywhere(token);
+  }
+  if (first === 'me' && second === 'export' && method === 'GET' && parts.length === 2) return a.exportData(token);
+  if (first === 'blocks') {
+    if (parts.length === 1 && method === 'POST') return a.block(token, (await readJson(request)).username);
+    if (parts.length === 2 && method === 'DELETE') return a.unblock(token, name);
   }
   if (first === 'me' && parts.length === 1) {
     if (method === 'GET') return a.me(token);
@@ -195,7 +240,7 @@ async function accountRoute(request, url, parts, env) {
     return a.changePassword(token, body.oldPassword, body.newPassword);
   }
   if (first === 'users' && parts.length === 2 && method === 'GET') return a.profile(name);
-  if (first === 'users' && parts.length === 1 && method === 'GET') return a.search(token, url.searchParams.get('search'));
+  if (first === 'users' && parts.length === 1 && method === 'GET') return a.search(token, String(url.searchParams.get('search') || '').slice(0, 40));
   if (first === 'me' && second === 'avatar' && method === 'POST' && parts.length === 2) return a.setAvatar(token, (await readJson(request)).avatar);
   if (first === 'leaderboard' && parts.length === 1 && method === 'GET') return a.leaderboard();
   if (first === 'friends') {
@@ -219,6 +264,8 @@ function bearer(request) {
 const game = (env, code) => env.GAMES.get(env.GAMES.idFromName(code));
 const lobby = (env) => env.LOBBY.get(env.LOBBY.idFromName('lobby'));
 const accounts = (env) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
+const guard = (env) => env.GUARD.get(env.GUARD.idFromName('guard'));
+const tooMany = () => fail(429, 'Too many requests. Wait a few minutes and try again.');
 
 // ---------- one game ----------
 
@@ -296,6 +343,14 @@ export class Game extends DurableObject {
     if (user && g.players[g.host].user && g.players[g.host].user.toLowerCase() === user.username.toLowerCase()) {
       return fail(409, "That's your own game. Send the code to someone else.");
     }
+    // Two accounts: players who blocked each other can't play, and a pair's rated games per day
+    // are limited (so nobody can farm rating off a friend or a second account).
+    if (user && g.players[g.host].user) {
+      const check = await accounts(this.env).pairCheck(g.players[g.host].user, user.username);
+      if (check.blocked) return fail(403, "You can't join this game");
+      if (g.players[role].tokenHash) return fail(409, 'Someone already joined this game'); // joined while we checked
+      g.ratedCapped = check.ratedCapped;
+    }
     if (user) {
       g.players[role].name = user.username;
       g.players[role].user = user.username;
@@ -347,16 +402,16 @@ export class Game extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     const [client, server] = Object.values(new WebSocketPair());
-    if (!this.game) return refuse(client, server, GONE, 'No game with that code');
+    if (!this.game) return refuse(request, client, server, GONE, 'No game with that code');
     const g = this.game;
 
     let tag;
     if (url.searchParams.get('watch')) {
-      if (!g.watchable) return refuse(client, server, FORBIDDEN, 'This game is private');
+      if (!g.watchable) return refuse(request, client, server, FORBIDDEN, 'This game is private');
       tag = 'watch';
     } else {
-      tag = await roleForToken(g, url.searchParams.get('token'));
-      if (!tag) return refuse(client, server, FORBIDDEN, 'Not a player in this game');
+      tag = await roleForToken(g, socketToken(request));
+      if (!tag) return refuse(request, client, server, FORBIDDEN, 'Not a player in this game');
     }
 
     this.ctx.acceptWebSocket(server, [tag]);
@@ -368,12 +423,14 @@ export class Game extends DurableObject {
     if (tag === 'watch') this.broadcastSpectators();
     else if (tag === g.host) g.hostSeenAt = Date.now();
     await this.afterChange();
-    return new Response(null, { status: 101, webSocket: client });
+    return upgradeResponse(request, client);
   }
 
   async webSocketMessage(ws, message) {
+    if (typeof message !== 'string' || message.length > MAX_SOCKET_MESSAGE) return;
     let msg;
     try { msg = JSON.parse(message); } catch { return; }
+    if (!msg || typeof msg !== 'object') return;
     const reply = (data) => ws.send(JSON.stringify({ type: 'reply', id: msg.id, ...data }));
     const role = (ws.deserializeAttachment() || {}).role;
     if (!this.game) { reply(fail(404, 'This game has ended')); ws.close(GONE, 'Game over'); return; }
@@ -476,6 +533,9 @@ export class Game extends DurableObject {
     g.resultRecorded = true;
     if (!g.players.X.user && !g.players.O.user) return;
     const p = (role) => ({ user: g.players[role].user, name: g.players[role].name, rating: g.players[role].rating ?? null });
+    // Left or agreed a draw before MIN_RATED_MOVES moves: not rated (so two accounts can't trade
+    // rating with instant forfeits).
+    if (isRated(g) && (g.forfeitedBy || g.drawAgreed) && g.moves.length < MIN_RATED_MOVES) g.unratedReason = 'short';
     try {
       const result = await accounts(this.env).finishGame({
         code: g.code,
@@ -483,7 +543,7 @@ export class Game extends DurableObject {
         O: p('O'),
         winner: g.winner,
         reason: g.forfeitedBy ? 'forfeit' : g.drawAgreed ? 'agreed' : g.winner === 'draw' ? 'draw' : 'win',
-        rated: isRated(g),
+        rated: isRated(g) && !g.unratedReason,
         stakes: g.stakes || null,
         moves: g.moves,
         startedAt: g.createdAt,
@@ -658,11 +718,11 @@ export class Lobby extends DurableObject {
     return { open, live };
   }
 
-  async fetch() {
+  async fetch(request) {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     server.send(JSON.stringify({ type: 'lobby', ...this.list() }));
-    return new Response(null, { status: 101, webSocket: client });
+    return upgradeResponse(request, client);
   }
 
   async webSocketMessage() {}
@@ -696,10 +756,10 @@ function lobbyEntry(g, hostHere) {
 // ---------- helpers ----------
 
 // A socket we won't keep: accept it only to close it with a reason the page can read.
-function refuse(client, server, code, reason) {
+function refuse(request, client, server, code, reason) {
   server.accept();
   server.close(code, reason);
-  return new Response(null, { status: 101, webSocket: client });
+  return upgradeResponse(request, client);
 }
 
 // What pages get: no token hashes, and none of the server's own bookkeeping.
@@ -720,19 +780,23 @@ function publicState(g) {
   copy.drawOfferedAt = g.drawOfferedAt || {};
   copy.historyId = g.historyId || null; // the saved game, for a replay from the history
   copy.ratedChoice = g.ratedChoice !== false; // older games had no setting: rated
+  copy.ratedCapped = Boolean(g.ratedCapped);  // unrated: this pair's rated games for today are used up
+  copy.unratedReason = g.unratedReason || null; // 'short': ended before minRatedMoves, so not rated
+  copy.minRatedMoves = MIN_RATED_MOVES;
   copy.ratingChange = g.ratingChange || null;
   return copy;
 }
 
 function stripServerFields(g) {
-  const { lastActivity, hostSeenAt, ratingRecorded, resultRecorded, ratingChange, stakes, drawOffer, drawOfferedAt, historyId, ...rest } = structuredClone(g);
+  const { lastActivity, hostSeenAt, ratingRecorded, resultRecorded, ratingChange, stakes, drawOffer, drawOfferedAt, historyId,
+    ratedCapped, unratedReason, ...rest } = structuredClone(g);
   return rest;
 }
 
 // Rated: the host left it rated, and both players are signed in. (A game reserved for a friend
 // counts as rated from the start.)
 function isRated(g) {
-  if (g.ratedChoice === false) return false;
+  if (g.ratedChoice === false || g.ratedCapped) return false;
   const guest = g.players[otherRole(g.host)];
   return Boolean(g.players[g.host].user && (guest.user || guest.reservedFor));
 }
@@ -748,15 +812,19 @@ async function roleForToken(g, token) {
 const otherRole = (role) => (role === 'X' ? 'O' : 'X');
 const fail = (status, error) => ({ error, status });
 
+// Control characters and the invisible right-to-left / override marks (which can make a name or
+// message look like something else) are removed from everything players type.
+const INVISIBLE = /[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+
 function cleanName(value) {
-  const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+  const name = typeof value === 'string' ? value.replace(INVISIBLE, '').trim().replace(/\s+/g, ' ') : '';
   if (!name) return fail(400, 'Both player names are required');
   if (name.length > MAX_NAME_LENGTH) return fail(400, `Names can be at most ${MAX_NAME_LENGTH} characters`);
   return { name };
 }
 
 function cleanMessage(value) {
-  const text = typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim() : '';
+  const text = typeof value === 'string' ? value.replace(INVISIBLE, '').trim() : '';
   if (!text) return fail(400, 'Type a message first');
   if (text.length > MAX_CHAT_LENGTH) return fail(400, `Messages can be at most ${MAX_CHAT_LENGTH} characters`);
   return { text };
@@ -775,21 +843,43 @@ async function sha256(text) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// A JSON object from the request body (at most MAX_BODY_BYTES), or {} for anything else.
 async function readJson(request) {
-  try { return await request.json(); } catch { return {}; }
+  try {
+    const text = await request.text();
+    if (text.length > MAX_BODY_BYTES) return {};
+    const data = JSON.parse(text);
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch {
+    return {};
+  }
 }
+
+// Sent with every response: nothing cached, no type sniffing, never framed, no referrer, and a
+// policy that lets the response run nothing at all (it's data, never a page).
+const SECURITY_HEADERS = {
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'X-Frame-Options': 'DENY',
+  'Strict-Transport-Security': 'max-age=31536000',
+  'Cross-Origin-Resource-Policy': 'cross-origin',
+};
 
 function json(data, status = 200, headers = {}) {
   const { status: _s, ...body } = data || {}; // `status` here is the HTTP status of an error
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS, ...headers },
   });
 }
 
 // ALLOWED_ORIGINS: comma separated; an entry like https://*.example.pages.dev allows its subdomains.
-function originAllowed(origin, env) {
-  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return true;
+// Pages on localhost may only use a server that is itself running locally (npm run dev).
+function originAllowed(origin, env, url) {
+  const local = /^(localhost|127\.0\.0\.1)$/.test(url.hostname);
+  if (local && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return true;
   return (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean).some((allowed) => {
     if (!allowed.includes('*.')) return allowed === origin;
     const [scheme, rest] = allowed.split('*.');
@@ -797,12 +887,13 @@ function originAllowed(origin, env) {
   });
 }
 
-function corsHeaders(origin, env) {
-  if (!originAllowed(origin, env)) return {};
+function corsHeaders(origin, env, url) {
+  if (!originAllowed(origin, env, url)) return {};
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '600',
     'Vary': 'Origin',
   };
 }
