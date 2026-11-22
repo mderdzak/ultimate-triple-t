@@ -2,14 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Privacy and security · Ultimate Tic Tac Toe</title>
   <meta name="description" content="What Ultimate Tic Tac Toe stores about you, who can see it, and how it's protected.">
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <script src="js/theme.js?v=1"></script>
+  <!-- Installed app (Add to Home Screen / Add to Dock): name, icon, its own window with no browser
+       bars, and the status bar coloured like the page (js/theme.js keeps it in step with the
+       light/dark switch). -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Ultimate TTT">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#15140f" media="(prefers-color-scheme: dark)">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <script src="js/theme.js?v=2"></script>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=35">
+  <link rel="stylesheet" href="css/style.css?v=37">
   <link rel="stylesheet" href="css/privacy.css?v=1">
 </head>
 <body>
@@ -27,6 +38,7 @@
         <li><strong>Playing without an account:</strong> nothing about you is kept. A game (board, the names typed, chat) exists only while it's being played and is deleted 30 seconds after it ends, or after 24 hours if it's abandoned.</li>
         <li><strong>With an account:</strong> your username, a scrambled form of your password (see below), your rating and record, your profile picture choice, your friends and friend requests, players you've blocked, messages with your friends, and your finished games with their moves (your game history).</li>
         <li><strong>Sign-ins:</strong> when you log in, your device keeps a random key. The server keeps only a scrambled form of it, plus when it was created and last used. It stops working after 90 days unused (a year at most), when you log out, or when you use "Log out everywhere".</li>
+        <li><strong>Notifications</strong> (only if you turn them on): the address your phone or browser gave for delivering notifications, and its keys, tied to that device's sign-in. Logging out on that device, "Log out everywhere" or turning notifications off removes it.</li>
         <li><strong>Not stored:</strong> your email (never asked), your real name, your location, or your IP address. To stop floods of requests, the server counts requests per address using a one-way keyed scramble of it, and deletes those counts within a day.</li>
         <li><strong>No tracking:</strong> no ads, analytics, cookies or third-party scripts. Fonts and everything else are served by this site itself, so loading it tells no other company you visited.</li>
       </ul>
@@ -40,6 +52,7 @@
         <li><strong>Your friends:</strong> whether you're online, and your messages with them.</li>
         <li><strong>Only the two players:</strong> a game's chat, and each game in your history.</li>
         <li>Messages are private to you and your friend, but they're not end-to-end encrypted: they're stored on the server so they're there when you come back.</li>
+        <li>Notifications are encrypted for your device alone. Apple, Google or your browser's maker delivers them but can't read them.</li>
       </ul>
     </section>
 
@@ -61,7 +74,8 @@
       <h3>Your controls</h3>
       <ul>
         <li><strong>Download my data</strong> (account page → Your data and devices): a file with everything stored about you, never including your password.</li>
-        <li><strong>Log out everywhere</strong> ends every sign-in on every device.</li>
+        <li><strong>Log out everywhere</strong> ends every sign-in on every device, and stops notifications to all of them.</li>
+        <li><strong>Notifications</strong> can be turned on or off on the account page, for each device.</li>
         <li><strong>Change password</strong> logs out all your other devices.</li>
         <li><strong>Delete account</strong> removes your account, rating, friends, blocks, messages and sign-ins for good. Your games disappear from your history; the other player keeps their own copy.</li>
         <li><strong>Forgotten password:</strong> since there's no email, it can't be reset. Use a password manager.</li>

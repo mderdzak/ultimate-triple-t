@@ -8,6 +8,24 @@
   if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   root.dataset.theme = t;
 
+  // Opened from the Home Screen / Dock as an installed app (css/style.css, "Installed app").
+  if (navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)) {
+    root.classList.add('is-app');
+  }
+
+  // The installed app's status bar (and the browser's toolbar on phones) takes its colour from
+  // <meta name="theme-color">. Those tags follow the system setting; this makes them follow the
+  // theme actually shown, which the button can change.
+  var COLORS = { light: '#f6f4ef', dark: '#15140f' };
+  function syncThemeColor(theme) {
+    var tags = document.querySelectorAll('meta[name="theme-color"]');
+    for (var i = 0; i < tags.length; i++) {
+      tags[i].setAttribute('content', COLORS[theme] || COLORS.light);
+      tags[i].removeAttribute('media');
+    }
+  }
+  syncThemeColor(t);
+
   document.addEventListener('DOMContentLoaded', function () {
     var btn = document.getElementById('theme-toggle');
     if (!btn) return;
@@ -24,6 +42,7 @@
       var c = next[current()];
       root.dataset.theme = c;
       try { localStorage.setItem('theme', c); } catch (e) {}
+      syncThemeColor(c);
       render();
     });
     render();

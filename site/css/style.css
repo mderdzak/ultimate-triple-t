@@ -1454,3 +1454,54 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 .acct-actions a, .credit a { color: inherit; }
 .credit a { text-decoration: underline; text-underline-offset: 2px; }
 #blocked-block .hint { margin-top: 8px; }
+
+/* ---------- Installed app (Home Screen / Dock): keep clear of the screen's edges ---------- */
+
+/* The page may reach the very edges of the screen (viewport-fit=cover in index.html), so these
+   keep everything inside the safe area: clear of the notch or Dynamic Island, the rounded corners
+   and the home bar at the bottom. env(safe-area-inset-*) is 0 everywhere else (computers,
+   phones without those, a phone held upright in the browser), so nothing moves there. */
+.app {
+  padding-top: max(24px, calc(env(safe-area-inset-top) + 12px));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
+body { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+.theme-toggle { left: max(12px, env(safe-area-inset-left)); bottom: calc(12px + env(safe-area-inset-bottom)); }
+.feedback-fab { right: max(12px, env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); }
+.toast { bottom: calc(60px + env(safe-area-inset-bottom)); }
+.credit { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+@media (max-width: 640px) {
+  body { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
+}
+
+/* Opened as the installed app (js/theme.js sets .is-app): the corner buttons sit a little further
+   in, away from the rounded corners, and the page behaves like an app: no grey flash when you tap,
+   no copy/look-up pop-up when you hold a button or the board, no zooming on a double tap, and no
+   rubber-band bounce. Messages and names can still be selected and copied. */
+.is-app .theme-toggle { left: max(18px, env(safe-area-inset-left)); bottom: calc(16px + env(safe-area-inset-bottom)); }
+.is-app .feedback-fab { right: max(18px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); }
+.is-app body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+.is-app .toast { bottom: calc(66px + env(safe-area-inset-bottom)); }
+@media (max-width: 640px) {
+  .is-app body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
+}
+.is-app { -webkit-tap-highlight-color: transparent; }
+.is-app body { overscroll-behavior-y: none; }
+.is-app button,
+.is-app .btn,
+.is-app .big-board,
+.is-app summary,
+.is-app .segmented,
+.is-app .account-bar,
+.is-app .theme-toggle,
+.is-app .feedback-fab {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+/* Notifications card on the account page. */
+.notify-card .hint { margin-bottom: 10px; }
+.notify-card .row { justify-content: flex-start; }

@@ -4,7 +4,9 @@
 #   Content-Security-Policy   the browser only runs this site's own script files (no inline
 #                             scripts, nothing from other servers), only loads its own styles,
 #                             fonts and images, and only talks to its own game server. Trusted
-#                             Types stops any text from ever being turned into HTML or script.
+#                             Types stops any text from ever being turned into HTML or script:
+#                             its only policy, utt-sw (js/pwa.js), lets through one thing, the
+#                             address of the app's own service worker, "sw.js".
 #                             The page can't be put inside another site's frame.
 #   Strict-Transport-Security always HTTPS on this address.
 #   Referrer-Policy           links never tell other sites which page you came from.
@@ -14,7 +16,7 @@
 # The game server's address is in js/config.js; keep connect-src in step if it ever changes.
 
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://ultimate-triple-t-server.mderdzak.workers.dev wss://ultimate-triple-t-server.mderdzak.workers.dev; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://ultimate-triple-t-server.mderdzak.workers.dev wss://ultimate-triple-t-server.mderdzak.workers.dev; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types utt-sw; upgrade-insecure-requests
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
@@ -26,3 +28,11 @@
 
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The service worker must always be checked for a new version.
+/sw.js
+  Cache-Control: no-cache
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json
+  Cache-Control: no-cache

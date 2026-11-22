@@ -45,6 +45,9 @@
 //   GET    /friends                                -> { friends, incoming, outgoing }
 //   POST   /friends        { username }            ask, or accept their request
 //   DELETE /friends/:name                          remove, decline or cancel
+//   GET    /push/key                               -> { key }       (public key for notifications)
+//   POST   /me/push        { subscription }        this device wants notifications
+//   DELETE /me/push        { endpoint }            ...and no longer does
 //   POST   /blocks         { username }            block a player
 //   DELETE /blocks/:name                           unblock
 //   GET    /messages/:name?before=<id>             -> { messages, hasMore }
@@ -147,7 +150,7 @@ async function route(request, url, parts, env, ip) {
     if (!(await guard(env).hit('public', ip))) return tooMany();
     return lobby(env).list();
   }
-  if (['auth', 'me', 'users', 'leaderboard', 'friends', 'messages', 'blocks'].includes(parts[0])) {
+  if (['auth', 'me', 'users', 'leaderboard', 'friends', 'messages', 'blocks', 'push'].includes(parts[0])) {
     return accountRoute(request, url, parts, env, ip);
   }
   if (parts[0] !== 'games') return fail(404, 'Not found');
@@ -211,7 +214,7 @@ async function accountRoute(request, url, parts, env, ip) {
   try { name = second ? decodeURIComponent(second) : ''; } catch { return fail(400, 'Bad name'); }
   if (name.length > 40) return fail(400, 'Bad name');
   // Public reads: limited per address.
-  if ((first === 'users' && parts.length === 2) || first === 'leaderboard') {
+  if ((first === 'users' && parts.length === 2) || first === 'leaderboard' || first === 'push') {
     if (!(await guard(env).hit('public', ip))) return tooMany();
   }
 
@@ -223,6 +226,11 @@ async function accountRoute(request, url, parts, env, ip) {
     if (second === 'logout-all') return a.logoutEverywhere(token);
   }
   if (first === 'me' && second === 'export' && method === 'GET' && parts.length === 2) return a.exportData(token);
+  if (first === 'push' && second === 'key' && method === 'GET' && parts.length === 2) return a.pushKey();
+  if (first === 'me' && second === 'push' && parts.length === 2) {
+    if (method === 'POST') return a.subscribePush(token, (await readJson(request)).subscription);
+    if (method === 'DELETE') return a.unsubscribePush(token, (await readJson(request)).endpoint);
+  }
   if (first === 'blocks') {
     if (parts.length === 1 && method === 'POST') return a.block(token, (await readJson(request)).username);
     if (parts.length === 2 && method === 'DELETE') return a.unblock(token, name);

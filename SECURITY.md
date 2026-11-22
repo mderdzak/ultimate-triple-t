@@ -36,6 +36,15 @@ its history contains no game data or secrets.
   games, and a block isn't revealed to them.
 - Players can download all their data (never including hashes or tokens) and delete their
   account.
+- Notifications (`server/src/webpush.js`): standard Web Push, built on WebCrypto with no
+  libraries.
+  - The signing key (VAPID, P-256) is made inside the Accounts object and never leaves it.
+  - Each notification is encrypted for one device (RFC 8291), so the push service can't read it.
+  - Pushes only go to the browsers' push services (Apple, Google, Mozilla, Microsoft; HTTPS
+    only), never to any other address.
+  - Each device's subscription is tied to the sign-in that made it, so logging out stops it.
+    Expired ones are deleted.
+  - The service worker only ever opens pages of this site from a notification.
 
 **Game server** (`server/src/index.js`, `server/src/guard.js`)
 - Only the site's own origins get CORS headers or may open WebSockets. Pages on localhost are
@@ -59,8 +68,11 @@ its history contains no game data or secrets.
   - no inline scripts or styles
   - connections only to the game server
   - `frame-ancestors 'none'`
-  - Trusted Types with no policies, so no string can ever become HTML or script
+  - Trusted Types, so no string can ever become HTML or script. The one policy (`utt-sw`) only
+    allows the address of the app's own service worker, `sw.js`
 - The code has no `innerHTML` or `eval`. Every name and message is rendered as text.
+- The service worker (`site/sw.js`) never touches requests to the game server. It only keeps the
+  site's own versioned files and the offline screen.
 - No third parties at all: fonts are self-hosted (`site/fonts/`, SIL OFL), and there are no
   analytics, ads, cookies or CDNs.
 - HSTS, `no-referrer`, `nosniff`, COOP/CORP, and a Permissions-Policy that turns off camera,
