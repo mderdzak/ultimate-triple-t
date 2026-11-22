@@ -8,6 +8,7 @@ import * as hero from './hero.js?v=9';
 const SESSION_KEY = 'utt-session';
 const BASE_TITLE = document.title;
 const WIDE_LAYOUT = '(min-width: 1000px)'; // keep in sync with css/style.css
+const RULES_SCREENS = ['home', 'game']; // where "How to play" is shown
 
 // Current game, if any.
 let session = null;   // { code, token, role }, or { code, watching: true } for a spectator
@@ -37,6 +38,9 @@ function show(name) {
   if (name === 'lobby') startLobby(); else stopLobby();
   if (name === 'home') hero.start(); else hero.stop();
   social.onShow(name);
+  // How to play: on the home screen (where new players start) and beside the game. Elsewhere
+  // (start, join, lobby, friends, account...) it's only clutter.
+  document.querySelector('.rules').hidden = !RULES_SCREENS.includes(name);
   // On wide screens the how-to sits open beside the board during a game.
   if (name === 'game' && matchMedia(WIDE_LAYOUT).matches) document.querySelector('.rules').open = true;
 }
