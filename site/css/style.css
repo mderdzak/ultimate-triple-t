@@ -584,55 +584,8 @@ h2 { margin: 0 0 16px; font-size: 22px; }
   .share-code { font-size: 24px; }
 }
 
-.theme-toggle {
-  position: fixed;
-  left: 12px;
-  bottom: 12px;
-  z-index: 2147483647;
-  box-sizing: border-box;
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  min-height: 36px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: visible;
-  appearance: none;
-  -webkit-appearance: none;
-  border: 0;
-  border-radius: 50%;
-  background: var(--ink);
-  color: var(--bg);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
-  cursor: pointer;
-}
-/* Same look as the theme button beside it, in both light and dark mode. */
-.feedback-fab {
-  position: fixed;
-  right: 12px;
-  bottom: 12px;
-  z-index: 2147483647;
-  box-sizing: border-box;
-  height: 36px;
-  padding: 0 14px;
-  display: flex;
-  align-items: center;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--bg);
-  font: 600 14px/1 var(--font);
-  text-decoration: none;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
-}
-.theme-toggle svg { width: 20px; height: 20px; flex: none; display: none; }
-.theme-toggle[data-state="light"] .icon-sun,
-.theme-toggle[data-state="dark"] .icon-moon { display: block; }
-
 /* The credit sits at the very end of the page (pushed to the bottom of the screen on
-   short pages), not over the board. Once you scroll to the end it lines up in the same
-   row as the fixed theme and feedback buttons, between them. */
+   short pages), not over the board. */
 body {
   display: flex;
   flex-direction: column;
@@ -641,21 +594,16 @@ body {
      what's on screen when the page loads, so a page that fits would still scroll. svh is the
      height you actually see with the bars showing. */
   min-height: 100svh;
-  padding-bottom: 12px; /* the buttons sit 12px from the bottom */
+  padding-bottom: 16px;
 }
 .app { width: 100%; }
 .credit {
   margin: auto 0 0;
   padding: 8px 16px 0;
   font-size: 11px;
-  line-height: 36px; /* the buttons' height, so the text is centred on their row */
+  line-height: 1.5;
   text-align: center;
   color: var(--muted);
-}
-/* Too narrow to fit between the buttons: sit just above them instead. */
-@media (max-width: 640px) {
-  body { padding-bottom: 56px; }
-  .credit { line-height: 1.5; }
 }
 @media (max-width: 400px) {
   .credit { font-size: 10px; }
@@ -804,7 +752,7 @@ body {
 
   /* Size the board by the window height so nothing needs scrolling. */
   .app.in-game { --board: min(100%, max(320px, calc(100vh - 400px))); }
-  /* The fixed credit/Feedback row already reserves the bottom of the window. */
+  /* The credit line below already gives the bottom of the window some room. */
   .app.in-game { padding-bottom: 0; }
   /* The "send this code" box takes room until the opponent joins. */
   .app.in-game:has(#share:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 480px))); }
@@ -1466,26 +1414,13 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
   padding-left: max(16px, env(safe-area-inset-left));
   padding-right: max(16px, env(safe-area-inset-right));
 }
-body { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
-.theme-toggle { left: max(12px, env(safe-area-inset-left)); bottom: calc(12px + env(safe-area-inset-bottom)); }
-.feedback-fab { right: max(12px, env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); }
-.toast { bottom: calc(60px + env(safe-area-inset-bottom)); }
+body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+.toast { bottom: calc(16px + env(safe-area-inset-bottom)); }
 .credit { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
-@media (max-width: 640px) {
-  body { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
-}
 
-/* Opened as the installed app (js/theme.js sets .is-app): the corner buttons sit a little further
-   in, away from the rounded corners, and the page behaves like an app: no grey flash when you tap,
-   no copy/look-up pop-up when you hold a button or the board, no zooming on a double tap, and no
-   rubber-band bounce. Messages and names can still be selected and copied. */
-.is-app .theme-toggle { left: max(18px, env(safe-area-inset-left)); bottom: calc(16px + env(safe-area-inset-bottom)); }
-.is-app .feedback-fab { right: max(18px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); }
-.is-app body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
-.is-app .toast { bottom: calc(66px + env(safe-area-inset-bottom)); }
-@media (max-width: 640px) {
-  .is-app body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
-}
+/* Opened as the installed app (js/theme.js sets .is-app): the page behaves like an app: no grey
+   flash when you tap, no copy/look-up pop-up when you hold a button or the board, no zooming on a
+   double tap, and no rubber-band bounce. Messages and names can still be selected and copied. */
 .is-app { -webkit-tap-highlight-color: transparent; }
 .is-app body { overscroll-behavior-y: none; }
 .is-app button,
@@ -1493,9 +1428,7 @@ body { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
 .is-app .big-board,
 .is-app summary,
 .is-app .segmented,
-.is-app .account-bar,
-.is-app .theme-toggle,
-.is-app .feedback-fab {
+.is-app .account-bar {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
@@ -1505,3 +1438,21 @@ body { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
 /* Notifications card on the account page. */
 .notify-card .hint { margin-bottom: 10px; }
 .notify-card .row { justify-content: flex-start; }
+
+/* Appearance (account page): Light Mode / Dark Mode / System, the same sliding picker as X / O /
+   Random when starting a game (js/theme.js). */
+.theme-card .segmented label { display: block; flex: 1; min-width: 0; font-weight: 600; }
+.theme-card .segmented span { padding: 8px 6px; }
+
+/* Random sides on the join screen: a "?" where the X or O will be. */
+.jd-mark.jd-random {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 2px dashed var(--line);
+  border-radius: 50%;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--muted);
+}

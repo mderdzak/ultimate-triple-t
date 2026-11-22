@@ -305,7 +305,10 @@ export class Game extends DurableObject {
     // An open game's opponent names themselves.
     const guestName = friend ? { name: friend.username } : open ? { name: null } : cleanName(body.guestName);
     if (guestName.error) return guestName;
-    const host = body.side === 'O' ? 'O' : body.side === 'random' ? (randomInt(2) ? 'O' : 'X') : 'X';
+    // Random sides: nothing is decided yet. The host waits in the X slot, and the coin is tossed
+    // when the opponent joins (join() may swap them), so the joiner knows it's random.
+    const sidePending = body.side === 'random';
+    const host = body.side === 'O' ? 'O' : 'X';
     const guest = otherRole(host);
 
     const token = randomToken();
@@ -321,6 +324,7 @@ export class Game extends DurableObject {
       open,
       watchable,
       ratedChoice,
+      sidePending,
       players: { X: players.X, O: players.O },
       ...newBoardState(),
       lastActivity: now,
@@ -372,13 +376,34 @@ export class Game extends DurableObject {
     }
     const token = randomToken();
     g.players[role].tokenHash = await sha256(token);
+    // Random sides: toss the coin now that both are in.
+    let joinedAs = role;
+    if (g.sidePending) {
+      g.sidePending = false;
+      if (randomInt(2)) this.swapSides();
+      joinedAs = otherRole(g.host);
+    }
     // Both in: fix what a rated game's result does to each rating (shown during the game).
     if (isRated(g) && g.players.X.user && g.players.O.user) g.stakes = eloStakes(g.players.X.rating, g.players.O.rating);
     this.touch();
     await this.save();
     this.broadcast({ type: 'state', state: publicState(g) });
     await this.afterChange();
-    return { token, role, state: publicState(g) };
+    return { token, role: joinedAs, state: publicState(g) };
+  }
+
+  // Random sides came out the other way: the host becomes O and the joiner X. Only possible before
+  // any move. The host's open connections are closed so they reconnect, and are told their side.
+  swapSides() {
+    const g = this.game;
+    const oldHost = g.host;
+    [g.players.X, g.players.O] = [g.players.O, g.players.X];
+    g.host = otherRole(oldHost);
+    // Anything the host said while waiting moves to their new side.
+    this.chat = this.chat.map((m) => ({ ...m, from: otherRole(m.from) }));
+    for (const ws of this.ctx.getWebSockets(oldHost)) {
+      try { ws.close(4000, 'Sides picked'); } catch {}
+    }
   }
 
   // A player leaves. In a game both have joined that's a forfeit: the opponent wins, and
@@ -425,7 +450,10 @@ export class Game extends DurableObject {
     this.ctx.acceptWebSocket(server, [tag]);
     server.serializeAttachment({ role: tag });
     const hello = { type: 'sync', state: publicState(g), spectators: this.spectatorCount() };
-    if (tag !== 'watch') hello.chat = this.chat;
+    if (tag !== 'watch') {
+      hello.chat = this.chat;
+      hello.you = tag; // the side this player is on (with random sides, decided when both joined)
+    }
     server.send(JSON.stringify(hello));
 
     if (tag === 'watch') this.broadcastSpectators();
@@ -747,7 +775,8 @@ function lobbyEntry(g, hostHere) {
   if (g.open && !guestJoined) {
     if (!hostHere) return null; // the host closed the page: hide it until they're back
     return {
-      kind: 'open', code: g.code, hostName: g.players[g.host].name, hostRole: g.host, hostRating: g.players[g.host].rating ?? null,
+      kind: 'open', code: g.code, hostName: g.players[g.host].name, hostRole: g.sidePending ? null : g.host,
+      sidePending: Boolean(g.sidePending), hostRating: g.players[g.host].rating ?? null,
       rated: g.ratedChoice !== false && Boolean(g.players[g.host].user), createdAt: g.createdAt, watchable: g.watchable,
     };
   }

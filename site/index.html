@@ -17,10 +17,10 @@
   <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#15140f" media="(prefers-color-scheme: dark)">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <script src="js/theme.js?v=3"></script>
+  <script src="js/theme.js?v=4"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=38">
+  <link rel="stylesheet" href="css/style.css?v=39">
 </head>
 <body>
   <main class="app">
@@ -328,6 +328,14 @@
         <div class="avatar-picker" id="avatar-picker" role="radiogroup" aria-labelledby="avatar-heading"></div>
         <p class="error" id="avatar-error" role="alert"></p>
       </section>
+      <section class="avatar-card theme-card" aria-labelledby="theme-heading">
+        <h3 class="lobby-heading" id="theme-heading">Appearance</h3>
+        <div class="segmented" role="radiogroup" aria-labelledby="theme-heading">
+          <label><input type="radio" name="theme-mode" value="light"><span>Light Mode</span></label>
+          <label><input type="radio" name="theme-mode" value="dark"><span>Dark Mode</span></label>
+          <label><input type="radio" name="theme-mode" value="system"><span>System</span></label>
+        </div>
+      </section>
       <section class="avatar-card notify-card" aria-labelledby="notify-heading">
         <h3 class="lobby-heading" id="notify-heading">Notifications</h3>
         <p class="hint" id="notify-text"></p>
@@ -389,16 +397,11 @@
     </details>
   </main>
 
-  <p class="credit">Made by Michael Derdzakyan · <a href="privacy.html">Privacy &amp; security</a></p>
+  <p class="credit">Made by Michael Derdzakyan · <a href="privacy.html">Privacy &amp; security</a> · <a href="https://forms.gle/Hr88gu3oVYAp1Anb8" target="_blank" rel="noopener noreferrer">Feedback</a></p>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <a id="feedback-fab" class="feedback-fab" href="https://forms.gle/Hr88gu3oVYAp1Anb8" target="_blank" rel="noopener noreferrer">Feedback</a>
 
-  <button class="theme-toggle" id="theme-toggle" type="button" data-state="light">
-    <svg width="20" height="20" class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
-    <svg width="20" height="20" class="icon-moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
-  </button>
-  <script type="module" src="js/app.js?v=35"></script>
+  <script type="module" src="js/app.js?v=36"></script>
 </body>
 </html>
