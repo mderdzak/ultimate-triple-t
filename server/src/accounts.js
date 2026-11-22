@@ -7,6 +7,8 @@
 //   sessions  a hash of each sign-in token (the token itself is only ever on the player's device)
 //   friends   one row per pair (a < b): 'pending' (requested by `requester`) or 'accepted'
 //   messages  messages between friends: text, or an invitation to a game (code)
+//   games     every finished game with at least one signed-in player: who played, the result,
+//             the rating changes and all the moves, for the game history and replays
 //
 // Passwords are hashed with PBKDF2-SHA256 (100,000 rounds, the most Workers allow) and a random
 // salt per user. This runs here, in the Durable Object, which has a far bigger CPU allowance per
@@ -17,13 +19,17 @@
 //   { type: 'friends', friends, incoming, outgoing }   my friends list changed (requests, online, unread)
 //   { type: 'message', message }               a new message to or from me
 //
-// Ratings are Elo: everyone starts at 1200; a rated game (both players signed in) moves both
-// ratings by up to 32 points, more when the lower-rated player wins.
+// Ratings are Elo (see rating.js): everyone starts at 1200, and an upset moves more points than an
+// expected result.
 
 import { DurableObject } from 'cloudflare:workers';
+import { START_RATING, MIN_RATING, stakes as eloStakes, change as eloChange } from './rating.js';
+import { AVATAR_IDS, DEFAULT_AVATAR } from '../../site/js/avatars.js';
 
-const START_RATING = 1200;
-const K_FACTOR = 32;
+const HISTORY_PAGE = 20;
+const SEARCH_RESULTS = 8;
+const SEARCH_BURST = 30;            // at most this many searches...
+const SEARCH_BURST_MS = 10 * 1000;  // ...per this long, per user
 const PBKDF2_ROUNDS = 100000;
 const SESSION_TTL_MS = 365 * 24 * 60 * 60 * 1000;  // a sign-in lasts a year after it was last used
 const SESSION_TOUCH_MS = 24 * 60 * 60 * 1000;      // ...noted at most once a day
@@ -68,7 +74,20 @@ export class Accounts extends DurableObject {
       );
       CREATE INDEX IF NOT EXISTS messages_pair ON messages (sender, recipient, id);
       CREATE INDEX IF NOT EXISTS messages_unread ON messages (recipient, read);
+      CREATE TABLE IF NOT EXISTS games (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL,
+        x_id TEXT, o_id TEXT, x_name TEXT NOT NULL, o_name TEXT NOT NULL,
+        winner TEXT NOT NULL, reason TEXT NOT NULL, rated INTEGER NOT NULL,
+        x_before INTEGER, x_after INTEGER, o_before INTEGER, o_after INTEGER,
+        moves TEXT NOT NULL, started INTEGER NOT NULL, ended INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS games_x ON games (x_id, id);
+      CREATE INDEX IF NOT EXISTS games_o ON games (o_id, id);
     `);
+    // Added later: each player's profile picture (see site/js/avatars.js).
+    if (!this.rows('PRAGMA table_info(users)').some((c) => c.name === 'avatar')) {
+      this.sql.exec(`ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT '${DEFAULT_AVATAR}'`);
+    }
     this.recent = new Map(); // rate limits: key -> times
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -144,6 +163,10 @@ export class Accounts extends DurableObject {
     this.sql.exec('DELETE FROM sessions WHERE user = ?', me);
     this.sql.exec('DELETE FROM friends WHERE a = ? OR b = ?', me, me);
     this.sql.exec('DELETE FROM messages WHERE sender = ? OR recipient = ?', me, me);
+    // Your games leave your history. The other player keeps theirs (with your name on it).
+    this.sql.exec('UPDATE games SET x_id = NULL WHERE x_id = ?', me);
+    this.sql.exec('UPDATE games SET o_id = NULL WHERE o_id = ?', me);
+    this.sql.exec('DELETE FROM games WHERE x_id IS NULL AND o_id IS NULL');
     for (const ws of this.ctx.getWebSockets(me)) {
       try { ws.close(4401, 'Account deleted'); } catch {}
     }
@@ -200,30 +223,126 @@ export class Accounts extends DurableObject {
   }
 
   publicUser(id) {
-    const u = this.row('SELECT username, rating, games, wins, losses, draws FROM users WHERE id = ?', id);
+    const u = this.row('SELECT username, rating, games, wins, losses, draws, avatar FROM users WHERE id = ?', id);
     return u || null;
   }
 
-  // ---------- ratings ----------
-
-  // A rated game ended. x, o: usernames; winner: 'X' | 'O' | 'draw'.
-  // -> { X: { before, after }, O: { before, after } }, or null if either account is gone.
-  recordGame(x, o, winner) {
-    const xu = this.row('SELECT id, rating FROM users WHERE id = ?', String(x).toLowerCase());
-    const ou = this.row('SELECT id, rating FROM users WHERE id = ?', String(o).toLowerCase());
-    if (!xu || !ou || xu.id === ou.id) return null;
-    const scoreX = winner === 'X' ? 1 : winner === 'O' ? 0 : 0.5;
-    const expectedX = 1 / (1 + 10 ** ((ou.rating - xu.rating) / 400));
-    const delta = Math.round(K_FACTOR * (scoreX - expectedX));
-    const after = { X: Math.max(100, xu.rating + delta), O: Math.max(100, ou.rating - delta) };
-    const col = (score) => (score === 1 ? 'wins' : score === 0 ? 'losses' : 'draws');
-    this.sql.exec(`UPDATE users SET rating = ?, games = games + 1, ${col(scoreX)} = ${col(scoreX)} + 1 WHERE id = ?`, after.X, xu.id);
-    this.sql.exec(`UPDATE users SET rating = ?, games = games + 1, ${col(1 - scoreX)} = ${col(1 - scoreX)} + 1 WHERE id = ?`, after.O, ou.id);
-    for (const id of [xu.id, ou.id]) {
-      this.push(id, { type: 'me', user: this.publicUser(id) });
-      for (const f of this.friendIds(id)) this.pushFriends(f);
+  // Pick a profile picture (one of AVATAR_IDS).
+  async setAvatar(token, avatar) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    if (!AVATAR_IDS.includes(avatar)) return fail(400, 'Pick one of the pictures');
+    this.sql.exec('UPDATE users SET avatar = ? WHERE id = ?', avatar, me);
+    const user = this.publicUser(me);
+    this.push(me, { type: 'me', user });
+    for (const f of this.friendIds(me)) this.pushFriends(f);
+    for (const r of this.rows("SELECT a, b FROM friends WHERE (a = ? OR b = ?) AND status = 'pending'", me, me)) {
+      this.pushFriends(r.a === me ? r.b : r.a);
     }
-    return { X: { before: xu.rating, after: after.X }, O: { before: ou.rating, after: after.O } };
+    return { user };
+  }
+
+  // Players whose username starts with `query` (as you type in "Add a friend"), with how each is
+  // related to me: 'friend', 'requested' (I asked), 'incoming' (they asked) or null.
+  async search(token, query) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return { users: [] };
+    if (!/^[a-z0-9_]{1,20}$/.test(q)) return { users: [] }; // can't match any username
+    if (!this.allow(`search:${me}`, SEARCH_BURST, SEARCH_BURST_MS)) return fail(429, 'Slow down a little');
+    this.remember(`search:${me}`);
+    // Usernames are a-z, 0-9 and _ in lower case, all below '~' (0x7e): a range scan on the key.
+    const rows = this.rows('SELECT id FROM users WHERE id >= ? AND id < ? AND id != ? ORDER BY id LIMIT ?',
+      q, `${q}~`, me, SEARCH_RESULTS);
+    const users = rows.map(({ id }) => {
+      const [a, b] = pair(me, id);
+      const link = this.row('SELECT status, requester FROM friends WHERE a = ? AND b = ?', a, b);
+      const relation = !link ? null : link.status === 'accepted' ? 'friend' : link.requester === me ? 'requested' : 'incoming';
+      return { ...this.publicUser(id), relation };
+    });
+    return { users };
+  }
+
+  // ---------- finished games: ratings and history ----------
+
+  // A game with at least one signed-in player ended (called by the game, once).
+  // game: { code, X: { user, name, rating }, O: {...}, winner: 'X' | 'O' | 'draw',
+  //         reason: 'win' | 'draw' | 'agreed' | 'forfeit', rated, stakes, moves, startedAt }
+  // If it's rated, both ratings move by the stakes shown during the game. The game is saved to
+  // both players' histories.
+  // -> { id, ratingChange: { X: { before, after }, O: {...} } | null }
+  finishGame(game) {
+    const account = (p) => (p?.user ? this.row('SELECT id, rating FROM users WHERE id = ?', String(p.user).toLowerCase()) : null);
+    const xu = account(game.X);
+    const ou = account(game.O);
+    let ratingChange = null;
+    if (game.rated && xu && ou && xu.id !== ou.id) {
+      const stakes = game.stakes || eloStakes(game.X.rating ?? xu.rating, game.O.rating ?? ou.rating);
+      const after = {
+        X: Math.max(MIN_RATING, xu.rating + eloChange(stakes, 'X', game.winner)),
+        O: Math.max(MIN_RATING, ou.rating + eloChange(stakes, 'O', game.winner)),
+      };
+      const col = (role) => (game.winner === 'draw' ? 'draws' : game.winner === role ? 'wins' : 'losses');
+      this.sql.exec(`UPDATE users SET rating = ?, games = games + 1, ${col('X')} = ${col('X')} + 1 WHERE id = ?`, after.X, xu.id);
+      this.sql.exec(`UPDATE users SET rating = ?, games = games + 1, ${col('O')} = ${col('O')} + 1 WHERE id = ?`, after.O, ou.id);
+      ratingChange = { X: { before: xu.rating, after: after.X }, O: { before: ou.rating, after: after.O } };
+      for (const id of [xu.id, ou.id]) {
+        this.push(id, { type: 'me', user: this.publicUser(id) });
+        for (const f of this.friendIds(id)) this.pushFriends(f);
+      }
+    }
+    if (!xu && !ou) return { id: null, ratingChange };
+    this.sql.exec(`INSERT INTO games (code, x_id, o_id, x_name, o_name, winner, reason, rated,
+        x_before, x_after, o_before, o_after, moves, started, ended)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      String(game.code), xu?.id ?? null, ou?.id ?? null, String(game.X.name || 'X'), String(game.O.name || 'O'),
+      game.winner, game.reason, ratingChange ? 1 : 0,
+      ratingChange ? ratingChange.X.before : (xu ? xu.rating : null), ratingChange ? ratingChange.X.after : null,
+      ratingChange ? ratingChange.O.before : (ou ? ou.rating : null), ratingChange ? ratingChange.O.after : null,
+      JSON.stringify((game.moves || []).map((m) => [m.board, m.cell])),
+      Date.parse(game.startedAt) || Date.now(), Date.now());
+    const id = this.row('SELECT last_insert_rowid() AS id').id;
+    for (const u of [xu, ou]) if (u) this.push(u.id, { type: 'history' });
+    return { id, ratingChange };
+  }
+
+  // My finished games, newest first, a page at a time (`before`: a game id).
+  async history(token, before) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    const beforeId = Number.isInteger(Number(before)) && Number(before) > 0 ? Number(before) : Number.MAX_SAFE_INTEGER;
+    const rows = this.rows(`SELECT * FROM games WHERE (x_id = ? OR o_id = ?) AND id < ? ORDER BY id DESC LIMIT ?`,
+      me, me, beforeId, HISTORY_PAGE + 1);
+    return { games: rows.slice(0, HISTORY_PAGE).map((r) => this.publicGame(r, me, false)), hasMore: rows.length > HISTORY_PAGE };
+  }
+
+  // One of my games, with its moves.
+  async historyGame(token, id) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    const r = this.row('SELECT * FROM games WHERE id = ? AND (x_id = ? OR o_id = ?)', Number(id) || 0, me, me);
+    return r ? { game: this.publicGame(r, me, true) } : fail(404, 'No such game in your history');
+  }
+
+  publicGame(r, me, withMoves) {
+    const moves = JSON.parse(r.moves);
+    const player = (id, name, before, after) => ({ name, account: Boolean(id), rating: before, ratingAfter: after });
+    const game = {
+      id: r.id,
+      code: r.code,
+      you: r.x_id === me ? 'X' : 'O',
+      X: player(r.x_id, r.x_name, r.x_before, r.x_after),
+      O: player(r.o_id, r.o_name, r.o_before, r.o_after),
+      winner: r.winner,
+      reason: r.reason,
+      rated: Boolean(r.rated),
+      moveCount: moves.length,
+      startedAt: new Date(r.started).toISOString(),
+      endedAt: new Date(r.ended).toISOString(),
+    };
+    if (withMoves) game.moves = moves.map(([board, cell]) => ({ board, cell }));
+    return game;
   }
 
   // ---------- friends ----------

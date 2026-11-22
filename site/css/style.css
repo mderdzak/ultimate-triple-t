@@ -345,14 +345,14 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 }
 .player { transition: background .2s, border-color .2s, box-shadow .2s; }
 /* Whose turn it is: their pill fills with their colour. */
-#player-X.turn { border-color: var(--x); background: var(--x-soft); box-shadow: 0 2px 10px -4px var(--x); }
-#player-O.turn { border-color: var(--o); background: var(--o-soft); box-shadow: 0 2px 10px -4px var(--o); }
+#player-X.turn, #replay-X.turn { border-color: var(--x); background: var(--x-soft); box-shadow: 0 2px 10px -4px var(--x); }
+#player-O.turn, #replay-O.turn { border-color: var(--o); background: var(--o-soft); box-shadow: 0 2px 10px -4px var(--o); }
 .player .pname {
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 150px;
+  max-width: 230px;
 }
 .player .you { font-size: 12px; color: var(--muted); font-weight: 400; }
 .vs { color: var(--muted); font-size: 14px; }
@@ -808,6 +808,10 @@ body {
   .app.in-game { padding-bottom: 0; }
   /* The "send this code" box takes room until the opponent joins. */
   .app.in-game:has(#share:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 480px))); }
+  /* The rated-game stakes and a draw offer each take a row above the board. */
+  .app.in-game:has(#stakes:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 440px))); }
+  .app.in-game:has(#draw-offer:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 460px))); }
+  .app.in-game:has(#stakes:not([hidden])):has(#draw-offer:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 500px))); }
   .app.in-game .masthead { margin-bottom: 12px; }
   .app.in-game .share { padding: 8px 14px; margin-bottom: 10px; }
   .app.in-game .share-code { font-size: 24px; }
@@ -1222,3 +1226,203 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 @media (max-width: 420px) {
   .player .rating-pill { display: none; }
 }
+
+/* ---------- Rated stakes, draw offers ---------- */
+
+/* "Rated  Win +13  Draw −3  Loss −19" above the board during a rated game. */
+.stakes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.stakes-label { color: var(--muted); font-weight: 600; margin-right: 2px; }
+.stake {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.stake strong { color: var(--ink); font-weight: 700; }
+.stake-win { border-color: color-mix(in srgb, var(--ok) 45%, transparent); background: color-mix(in srgb, var(--ok) 10%, var(--surface)); }
+.stake-win strong { color: var(--ok); }
+.stake-loss { border-color: color-mix(in srgb, var(--x) 40%, transparent); background: color-mix(in srgb, var(--x) 8%, var(--surface)); }
+.stake-loss strong { color: var(--x); }
+
+.draw-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 14px;
+  margin: -6px 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--play-soft);
+  border: 1.5px dashed var(--play);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  animation: screen-in 0.25s ease-out;
+}
+.draw-offer-buttons { display: flex; gap: 8px; }
+.footer-buttons { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.footer-buttons .btn { white-space: nowrap; }
+
+/* ---------- Replays ---------- */
+
+.replay-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.replay-controls input[type=range] { flex: 1; min-width: 0; accent-color: var(--primary); }
+.btn-icon-only { display: inline-grid; place-items: center; padding: 6px 10px; }
+.btn-icon-only svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.replay-hint { margin-top: 8px; text-align: center; }
+#screen-replay .big-board .cell { cursor: default; }
+
+/* ---------- Game history ---------- */
+
+.history-heading { margin-top: 24px !important; }
+.history-item { padding: 0; }
+.history-open {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  cursor: pointer;
+  border-radius: inherit;
+}
+.history-open:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.history-open:focus-visible { outline: 2px solid var(--play); outline-offset: 2px; }
+.history-result {
+  flex: none;
+  width: 44px;
+  padding: 2px 0;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+.history-result.result-won { background: color-mix(in srgb, var(--ok) 15%, var(--surface)); color: var(--ok); }
+.history-result.result-lost { background: color-mix(in srgb, var(--x) 12%, var(--surface)); color: var(--x); }
+.history-result.result-draw { background: var(--play-soft); color: var(--ink); }
+.history-info { display: grid; flex: 1; min-width: 0; }
+.history-info .meta { font-size: 13px; }
+.history-change { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+.history-change.up { color: var(--ok); }
+.history-change.down { color: var(--x); }
+.history-change.same, .history-change.unrated { color: var(--muted); font-weight: 600; font-size: 13px; }
+.history-more { margin-top: 10px; }
+
+/* ---------- Profile pictures (js/avatars.js) ---------- */
+
+.avatar {
+  --size: 28px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  overflow: hidden;
+  vertical-align: middle;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.avatar svg { width: 100%; height: 100%; display: block; }
+/* A letter in the site's serif, sized to the circle. */
+.avatar-letter {
+  font-family: var(--font);
+  font-weight: 600;
+  font-size: calc(var(--size) * 0.52);
+  line-height: 1;
+  letter-spacing: 0;
+}
+.avatar-letter { background: var(--play-soft); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--play); }
+.avatar-letter-red { background: var(--x-soft); color: var(--x); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--x) 55%, transparent); }
+.avatar-letter-blue { background: var(--o-soft); color: var(--o); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--o) 55%, transparent); }
+.avatar-letter-ink { background: var(--primary); color: var(--primary-ink); box-shadow: none; }
+.avatar-x, .avatar-heart { background: var(--x-soft); }
+.avatar-o, .avatar-bolt { background: var(--o-soft); }
+.avatar-board { background: var(--frame); }
+.avatar-crown { background: var(--play-soft); }
+.avatar-star, .avatar-moon { background: #24211b; } /* night sky in both themes, so the gold shows */
+:root[data-theme="dark"] .avatar-star, :root[data-theme="dark"] .avatar-moon { background: #0b0a08; box-shadow: inset 0 0 0 1px #3a372f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .avatar-star, :root:not([data-theme="light"]) .avatar-moon { background: #0b0a08; box-shadow: inset 0 0 0 1px #3a372f; }
+}
+.avatar.is-online { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ok); }
+
+.nav-avatar { display: inline-flex; margin-left: -6px; }
+.account-bar .btn.current .avatar { box-shadow: 0 0 0 1.5px var(--primary-ink); }
+.player .pname .avatar { margin: -3px 0 -2px; vertical-align: -0.3em; }
+.dm-who h2 { display: flex; align-items: center; gap: 10px; }
+.friend-item { justify-content: flex-start; }
+.friend-item .friend-info { flex: 1; min-width: 0; }
+.leader .avatar { margin: 0 2px; }
+
+.account-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.account-head h2 { margin: 0; overflow-wrap: anywhere; }
+.avatar-card {
+  margin-bottom: 14px;
+  padding: 12px 14px 14px;
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+.avatar-card .lobby-heading { margin: 0 0 10px; }
+.avatar-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 8px; justify-items: center; }
+.avatar-choice {
+  all: unset;
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+.avatar-choice:hover { transform: translateY(-1px); }
+.avatar-choice[aria-checked="true"] { box-shadow: 0 0 0 2.5px var(--ink); }
+.avatar-choice:focus-visible { outline: 2px solid var(--play); outline-offset: 3px; }
+
+/* ---------- Finding players (Friends) ---------- */
+
+.friend-search { position: relative; margin-bottom: 8px; }
+.friend-search .add-friend { margin-bottom: 0; }
+.search-results {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+  animation: screen-in 0.18s ease-out;
+}
+.search-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.search-result.active, .search-result:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.search-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.search-name strong { color: var(--ink); font-weight: 700; }
+.search-action { flex: none; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1.5px solid var(--line-strong); }
+.search-action.relation-none, .search-action.relation-incoming { background: var(--primary); color: var(--primary-ink); }
+.search-action.relation-friend, .search-action.relation-requested { border-color: var(--line); color: var(--muted); }
+.search-empty { padding: 8px 10px; color: var(--muted); font-size: 14px; }

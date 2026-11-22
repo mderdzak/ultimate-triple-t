@@ -1,6 +1,7 @@
-import { playableBoards, isLegalMove, winningLine } from './game.js';
-import * as api from './api.js?v=11'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=1';
+import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
+import * as api from './api.js?v=13'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=3';
+import { avatarEl } from './avatars.js?v=1';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=8';
 
@@ -394,7 +395,9 @@ async function submitMove() {
     $('#game-error').textContent = '';
     applyState(s);
   } catch (err) {
-    $('#game-error').textContent = err.message;
+    // A move that ends the game: the final state arrives first and closes the connection, so the
+    // reply never comes. Nothing went wrong.
+    if (state?.status === 'active') $('#game-error').textContent = err.message;
   } finally {
     busy = false;
     render();
@@ -509,6 +512,7 @@ function render() {
   for (const role of ['X', 'O']) {
     const el = $(`#player-${role}`);
     el.querySelector('.pname').innerHTML = '';
+    if (state.players[role].account) el.querySelector('.pname').append(avatarEl({ username: state.players[role].name, avatar: state.players[role].avatar }, '22px'), ' ');
     el.querySelector('.pname').append(state.players[role].name || state.players[role].reservedFor || 'Open seat');
     if (state.players[role].rating != null) el.querySelector('.pname').append(' ', ratingPill(state.players[role].rating));
     if (role === me) {
@@ -523,6 +527,8 @@ function render() {
   $('#status').textContent = statusText(me, them, myTurn);
   renderResult(me);
   renderRatingChange();
+  renderStakes();
+  renderDrawOffer();
 
   renderBoard(myTurn);
 
@@ -531,6 +537,14 @@ function render() {
   $('#clear-move').disabled = !pending || busy;
   document.querySelector('.actions').hidden = watching || state.status !== 'active';
   $('#leave').textContent = watching ? 'Back to lobby' : state.status === 'active' ? 'Leave game' : 'Back to home';
+  // Offer a draw: both players in, no offer already open. Once per position.
+  const bothIn = state.players.X.joined && state.players.O.joined;
+  $('#offer-draw').hidden = watching || state.status !== 'active' || !bothIn || Boolean(state.drawOffer);
+  const offeredHere = (state.drawOfferedAt || {})[me] === state.moves.length;
+  $('#offer-draw').disabled = offeredHere || drawBusy;
+  $('#offer-draw').title = offeredHere ? 'You can offer again after the next move' : '';
+  // Over, and saved to your history: watch it again.
+  $('#replay-this').hidden = watching || state.status !== 'finished' || !state.historyId || !social.signedIn();
   updateChatEnabled();
 
   renderMeta();
@@ -587,6 +601,7 @@ function statusText(me, them, myTurn) {
       const left = state.players[state.forfeitedBy].name;
       return state.forfeitedBy === me ? 'You left the game, so you lost.' : `${left} left the game, so you won! 🎉`;
     }
+    if (state.drawAgreed) return 'Draw agreed.';
     if (state.winner === 'draw') return "It's a draw. No moves left.";
     return state.winner === me ? 'You won! 🎉' : `${state.players[state.winner].name} won.`;
   }
@@ -604,6 +619,7 @@ function watchStatusText() {
   if (state.status === 'gone') return 'This game has ended.';
   if (state.status === 'finished') {
     if (state.forfeitedBy) return `${name(state.forfeitedBy)} left the game, so ${name(state.winner)} won.`;
+    if (state.drawAgreed) return 'Draw agreed.';
     if (state.winner === 'draw') return "It's a draw. No moves left.";
     return `${name(state.winner)} won! 🎉`;
   }
@@ -629,6 +645,104 @@ function renderRatingChange() {
     : `Your rating: ${line(change[session.role])}`;
 }
 
+// +13, −19, ±0
+const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
+
+// A rated game in progress: what each result would do to your rating. The server worked these out
+// when you both joined, and applies exactly these when the game ends.
+let stakesKey = null;
+function renderStakes() {
+  const el = $('#stakes');
+  const s = state.stakes;
+  const show = Boolean(s && !session.watching && state.status === 'active');
+  el.hidden = !show;
+  if (!show) return;
+  const mine = s[session.role];
+  const key = JSON.stringify(mine);
+  if (key === stakesKey) return;
+  stakesKey = key;
+  el.textContent = '';
+  const label = document.createElement('span');
+  label.className = 'stakes-label';
+  label.textContent = 'Rated';
+  el.append(label);
+  for (const [k, text] of [['win', 'Win'], ['draw', 'Draw'], ['loss', 'Loss']]) {
+    const chip = document.createElement('span');
+    chip.className = `stake stake-${k}`;
+    const n = document.createElement('strong');
+    n.textContent = signed(mine[k]);
+    chip.append(`${text} `, n);
+    el.append(chip);
+  }
+  const say = (n) => (n > 0 ? `goes up ${n}` : n < 0 ? `goes down ${-n}` : 'stays the same');
+  el.setAttribute('aria-label', `Rated game. If you win, your rating ${say(mine.win)}. If it's a draw, it ${say(mine.draw)}. If you lose, it ${say(mine.loss)}.`);
+}
+
+// ---------- draw offers ----------
+
+let drawBusy = false;
+let drawKey = null;
+
+function renderDrawOffer() {
+  const el = $('#draw-offer');
+  const offer = state.status === 'active' && !session.watching ? state.drawOffer : null;
+  el.hidden = !offer;
+  const key = offer ? `${session.code}:${offer}:${state.moves.length}:${drawBusy}` : null;
+  if (!offer || key === drawKey) { drawKey = key; return; }
+  drawKey = key;
+  el.textContent = '';
+  const text = document.createElement('span');
+  text.className = 'draw-offer-text';
+  const them = state.players[opponentRole()].name;
+  if (offer === session.role) {
+    text.textContent = `You offered a draw. Waiting for ${them} to answer.`;
+    el.append(text);
+    return;
+  }
+  text.textContent = `${them} offers a draw.`;
+  const buttons = document.createElement('div');
+  buttons.className = 'draw-offer-buttons';
+  const decline = document.createElement('button');
+  decline.type = 'button';
+  decline.className = 'btn btn-small';
+  decline.textContent = 'Decline';
+  decline.disabled = drawBusy;
+  decline.addEventListener('click', () => drawAction('decline'));
+  const accept = document.createElement('button');
+  accept.type = 'button';
+  accept.className = 'btn btn-small btn-primary';
+  accept.textContent = 'Accept draw';
+  accept.disabled = drawBusy;
+  accept.addEventListener('click', () => drawAction('accept'));
+  buttons.append(decline, accept);
+  el.append(text, buttons);
+}
+
+async function drawAction(action) {
+  if (!live || drawBusy) return;
+  drawBusy = true;
+  render();
+  try {
+    const { state: s } = await live.send({ type: 'draw', action });
+    $('#game-error').textContent = '';
+    applyState(s);
+  } catch (err) {
+    // Accepting ends the game, which closes the connection before the reply arrives.
+    if (state?.status === 'active') $('#game-error').textContent = err.message;
+  } finally {
+    drawBusy = false;
+    render();
+  }
+}
+
+$('#offer-draw').addEventListener('click', () => {
+  if (!confirm(`Offer ${state.players[opponentRole()].name} a draw? If they accept, the game ends in a draw.`)) return;
+  drawAction('offer');
+});
+$('#replay-this').addEventListener('click', () => {
+  openReplay(state.historyId, 'game').catch((err) => { $('#game-error').textContent = err.message; });
+});
+
 function renderMeta() {
   if (!session) return;
   const parts = [session.watching ? `Watching game ${session.code}` : `Game ${session.code}`];
@@ -640,17 +754,16 @@ function renderMeta() {
 
 // ---------- marks (drawn as SVG, not letters) ----------
 
-// Marks and wins animate in once, when they first appear. render() rebuilds the board often
-// (every update from the server, every click), so remember when each thing appeared and
-// carry on its animation from there instead of restarting it.
+// Marks and wins animate in once, when they first appear. The board is rebuilt often (every
+// update from the server, every click, every step of a replay), so each board remembers when
+// each thing appeared and carries on its animation from there instead of restarting it.
 const ANIM_MS = 1300;
-const appearedAt = new Map(); // key -> time it first showed up
-let animGame = null;          // which game `appearedAt` belongs to
+const boardAnims = new WeakMap(); // board element -> { key, appearedAt: Map(thing -> time) }
 
-function animate(el, key, seen, now, firstRender) {
-  seen.add(key);
-  if (!appearedAt.has(key)) appearedAt.set(key, firstRender ? 0 : now);
-  const elapsed = now - appearedAt.get(key);
+function animate(el, key, ctx) {
+  ctx.seen.add(key);
+  if (!ctx.appearedAt.has(key)) ctx.appearedAt.set(key, ctx.still ? 0 : ctx.now);
+  const elapsed = ctx.now - ctx.appearedAt.get(key);
   if (elapsed < ANIM_MS) {
     el.classList.add('animate');
     el.style.setProperty('--since', `${-elapsed}ms`);
@@ -674,87 +787,205 @@ function antsSvg() {
 }
 
 function renderBoard(myTurn) {
-  const boardEl = $('#board');
-  boardEl.innerHTML = '';
-  const playable = myTurn ? playableBoards(state) : [];
-  const last = state.moves[state.moves.length - 1];
-  const bigLine = winningLine(state.boardWinners) || [];
+  drawBoard($('#board'), state, {
+    key: `${session.code}:${session.role || 'watch'}`,
+    playable: myTurn && !busy ? playableBoards(state) : [],
+    pending: myTurn ? pending : null,
+    role: session.role,
+    interactive: true,
+  });
+}
 
-  // Whatever is on the board when a game is first shown doesn't animate.
-  const gameKey = `${session.code}:${session.role || 'watch'}`;
-  const firstRender = animGame !== gameKey;
-  if (firstRender) { appearedAt.clear(); animGame = gameKey; }
-  const now = performance.now();
-  const seen = new Set();
+// Draws a game state into a .big-board element.
+//   key          which game this is: when it changes, nothing already on the board animates
+//   playable     boards to highlight as playable (yours, on your turn)
+//   pending      { board, cell } you've selected but not submitted
+//   role         your mark, for the selected square and the hover preview
+//   interactive  squares are buttons (the live game) rather than plain boxes (a replay)
+//   still        new marks appear without animating (a replay jumping several moves)
+function drawBoard(boardEl, st, { key, playable = [], pending: selected = null, role = null, interactive = false, still = false }) {
+  let anim = boardAnims.get(boardEl);
+  const firstRender = !anim || anim.key !== key;
+  if (firstRender) { anim = { key, appearedAt: new Map() }; boardAnims.set(boardEl, anim); }
+  const ctx = { seen: new Set(), now: performance.now(), still: firstRender || still, appearedAt: anim.appearedAt };
+
+  boardEl.innerHTML = '';
+  const last = st.moves[st.moves.length - 1];
+  const bigLine = winningLine(st.boardWinners) || [];
 
   for (let b = 0; b < 9; b++) {
     const small = document.createElement('div');
     small.className = 'small-board';
     small.setAttribute('role', 'group');
     small.setAttribute('aria-label', `Board ${b + 1}`);
-    if (playable.includes(b) && !busy) small.classList.add('playable');
+    if (playable.includes(b)) small.classList.add('playable');
     if (bigLine.includes(b)) small.classList.add('won-line');
-    const owner = state.boardWinners[b];
+    const owner = st.boardWinners[b];
     if (owner) small.classList.add('won', `won-${owner}`);
 
     for (let c = 0; c < 9; c++) {
-      const cell = document.createElement('button');
-      cell.type = 'button';
+      const cell = document.createElement(interactive ? 'button' : 'div');
+      if (interactive) cell.type = 'button';
       cell.className = 'cell';
       cell.dataset.board = b;
       cell.dataset.cell = c;
-      const value = state.boards[b][c];
-      const legal = playable.includes(b) && !value && !busy;
+      const value = st.boards[b][c];
+      const legal = playable.includes(b) && !value;
       if (value) {
         const mark = markSvg(value, false);
-        animate(mark, `m${b}.${c}${value}`, seen, now, firstRender);
+        animate(mark, `m${b}.${c}${value}`, ctx);
         cell.append(mark);
         cell.classList.add(value, 'filled');
         if (last && last.board === b && last.cell === c) cell.classList.add('last');
-      } else if (myTurn && pending && pending.board === b && pending.cell === c) {
-        const mark = markSvg(session.role, false);
-        animate(mark, `m${b}.${c}${session.role}`, seen, now, firstRender);
+      } else if (selected && selected.board === b && selected.cell === c) {
+        const mark = markSvg(role, false);
+        animate(mark, `m${b}.${c}${role}`, ctx);
         cell.append(mark, antsSvg());
-        cell.classList.add(session.role, 'pending');
+        cell.classList.add(role, 'pending');
       } else if (legal) {
         // A faint preview of your mark, shown on hover.
-        const ghost = markSvg(session.role, false);
+        const ghost = markSvg(role, false);
         ghost.classList.add('ghost');
-        cell.classList.add(session.role);
+        cell.classList.add(role);
         cell.append(ghost);
       }
-      cell.tabIndex = legal ? 0 : -1;
-      cell.setAttribute('aria-label', `Board ${b + 1}, square ${c + 1}: ${value || 'empty'}`);
+      if (interactive) {
+        cell.tabIndex = legal ? 0 : -1;
+        cell.setAttribute('aria-label', `Board ${b + 1}, square ${c + 1}: ${value || 'empty'}`);
+      }
       small.append(cell);
     }
 
     if (owner) {
-      const smallLine = owner === 'D' ? null : winningLine(state.boards[b]);
+      const smallLine = owner === 'D' ? null : winningLine(st.boards[b]);
       if (smallLine) {
         const strike = strikeSvg(smallLine, owner, 'strike-small');
-        animate(strike, `s${b}`, seen, now, firstRender);
+        animate(strike, `s${b}`, ctx);
         small.append(strike);
       }
       const overlay = document.createElement('div');
       overlay.className = `board-owner ${owner}`;
       if (owner === 'D') overlay.textContent = 'Draw';
       else overlay.append(markSvg(owner));
-      animate(overlay, `w${b}`, seen, now, firstRender);
+      animate(overlay, `w${b}`, ctx);
       small.append(overlay);
     }
     boardEl.append(small);
   }
 
   if (bigLine.length) {
-    const strike = strikeSvg(bigLine, state.boardWinners[bigLine[0]], 'strike-big');
-    animate(strike, 'big', seen, now, firstRender);
+    const strike = strikeSvg(bigLine, st.boardWinners[bigLine[0]], 'strike-big');
+    animate(strike, 'big', ctx);
     boardEl.append(strike);
   }
 
-  // Forget things that are no longer on the board (a selected square that was cleared), so
-  // they animate again if they come back.
-  for (const key of appearedAt.keys()) if (!seen.has(key)) appearedAt.delete(key);
+  // Forget things that are no longer on the board (a selected square that was cleared, or a
+  // replay stepping back), so they animate again if they come back.
+  for (const k of anim.appearedAt.keys()) if (!ctx.seen.has(k)) anim.appearedAt.delete(k);
 }
+
+// ---------- replays (games from your history) ----------
+
+let replay = null; // { game, states, index, from }
+
+// Open a finished game: every position from the start, stepped through with ← and →.
+async function openReplay(id, from = 'account') {
+  const { game } = await api.getHistoryGame(id);
+  const states = [newBoardState()];
+  for (const m of game.moves) states.push(applyMove(states[states.length - 1], m.board, m.cell));
+  replay = { game, states, index: 0, from };
+  $('#replay-slider').max = states.length - 1;
+  show('replay');
+  renderReplay(true);
+}
+
+function stepReplay(to) {
+  if (!replay) return;
+  const index = Math.max(0, Math.min(replay.states.length - 1, to));
+  if (index === replay.index) return;
+  const still = index !== replay.index + 1; // only a single step forward animates
+  replay.index = index;
+  renderReplay(still);
+}
+
+function renderReplay(still = false) {
+  const { game, states, index } = replay;
+  const st = states[index];
+  const last = states.length - 1;
+  const atEnd = index === last;
+  const me = game.you;
+  const them = me === 'X' ? 'O' : 'X';
+
+  for (const role of ['X', 'O']) {
+    const el = $(`#replay-${role}`);
+    const name = el.querySelector('.pname');
+    name.textContent = game[role].name;
+    if (game[role].rating != null) name.append(' ', ratingPill(game[role].rating));
+    if (role === me) {
+      const you = document.createElement('span');
+      you.className = 'you';
+      you.textContent = ' (you)';
+      name.append(you);
+    }
+    el.classList.toggle('turn', !atEnd && st.status === 'active' && st.turn === role);
+  }
+
+  drawBoard($('#replay-board'), st, { key: `replay:${game.id}`, still });
+
+  const status = $('#replay-status');
+  status.className = 'status';
+  if (atEnd) {
+    const opp = game[them].name;
+    if (game.reason === 'forfeit') status.textContent = game.winner === me ? `${opp} left the game, so you won.` : 'You left the game, so you lost.';
+    else if (game.reason === 'agreed') status.textContent = `Draw agreed after ${last} move${last === 1 ? '' : 's'}.`;
+    else if (game.winner === 'draw') status.textContent = "It's a draw. No moves left.";
+    else status.textContent = game.winner === me ? 'You won! 🎉' : `${opp} won.`;
+    const result = game.winner === 'draw' ? 'draw' : game.winner === me ? `win-${me}` : `lose-${game.winner}`;
+    status.classList.add('result', `result-${result}`);
+  } else if (index === 0) {
+    status.textContent = last ? `Start of the game. ${game.X.name} plays X and goes first.` : 'No moves were played.';
+  } else {
+    const player = st.moves[index - 1].player;
+    status.textContent = `Move ${index} of ${last}: ${game[player].name} (${player})`;
+  }
+
+  const rating = $('#replay-rating');
+  const mine = game[me];
+  rating.hidden = !(atEnd && game.rated && mine.ratingAfter != null);
+  if (!rating.hidden) {
+    rating.textContent = `Your rating: ${mine.rating} → ${mine.ratingAfter} (${signed(mine.ratingAfter - mine.rating)})`;
+  }
+
+  $('#replay-slider').value = index;
+  $('#replay-first').disabled = $('#replay-prev').disabled = index === 0;
+  $('#replay-last').disabled = $('#replay-next').disabled = atEnd;
+  const when = new Date(game.endedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  $('#replay-meta').textContent = `${when} · ${game.rated ? 'rated' : 'unrated'}`;
+}
+
+$('#replay-first').addEventListener('click', () => stepReplay(0));
+$('#replay-prev').addEventListener('click', () => stepReplay(replay.index - 1));
+$('#replay-next').addEventListener('click', () => stepReplay(replay.index + 1));
+$('#replay-last').addEventListener('click', () => stepReplay(Infinity));
+$('#replay-slider').addEventListener('input', (e) => stepReplay(Number(e.target.value)));
+$('#replay-back').addEventListener('click', () => {
+  const from = replay?.from || 'account';
+  replay = null;
+  show(from === 'game' && session ? 'game' : from === 'game' ? 'home' : from);
+});
+
+// ← and → step through a replay; Home and End jump to the start and the end.
+document.addEventListener('keydown', (e) => {
+  if ($('#screen-replay').hidden || !replay) return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const target = e.target instanceof Element ? e.target : null;
+  if (target?.closest('input:not([type=range]), textarea, select, [contenteditable]')) return;
+  if (target?.matches('input[type=range]')) return; // the slider moves itself
+  const to = { ArrowLeft: replay.index - 1, ArrowRight: replay.index + 1, Home: 0, End: Infinity }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  stepReplay(to);
+});
 
 // ---------- chat ----------
 
@@ -1047,7 +1278,7 @@ async function loadLeaderboard() {
       const rating = document.createElement('span');
       rating.className = 'leader-rating';
       rating.textContent = u.rating;
-      li.append(rank, info, rating);
+      li.append(rank, avatarEl(u, '34px'), info, rating);
       list.append(li);
     });
     if (!users.length) list.append(emptyItem('Nobody has played a rated game yet. Log in and play someone who is logged in too.'));
@@ -1165,6 +1396,7 @@ social.init({
   playFriend,
   joinInvite,
   currentGameCode: () => (session && !session.watching ? session.code : null),
+  openReplay,
   changed() {
     updateTitle();
     updateStartForm();

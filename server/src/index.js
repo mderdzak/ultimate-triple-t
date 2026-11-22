@@ -31,9 +31,13 @@
 //   POST   /auth/login     { username, password }  -> { token, user }
 //   POST   /auth/logout                            -> { ok }
 //   GET    /me                                     -> { user }
+//   GET    /me/games?before=<id>                   -> { games, hasMore }   (my game history, newest first)
+//   GET    /me/games/:id                           -> { game }             (one game, with its moves)
 //   POST   /me/password    { oldPassword, newPassword }
 //   DELETE /me             { password }            -> { deleted }
-//   GET    /users/:name                            -> { user }      (rating and record)
+//   GET    /users/:name                            -> { user }      (rating, record, avatar)
+//   GET    /users?search=<start of a username>     -> { users }     (signed in: for adding friends)
+//   POST   /me/avatar      { avatar }              -> { user }      (one of site/js/avatars.js)
 //   GET    /leaderboard                            -> { users }
 //   GET    /friends                                -> { friends, incoming, outgoing }
 //   POST   /friends        { username }            ask, or accept their request
@@ -44,7 +48,8 @@
 // WebSockets:
 //   /games/:code/live?token=<token>   a player. Gets { type: 'sync', state, chat, spectators } on connecting, then
 //                                     'state', 'chat' and 'spectators' messages. Sends
-//                                     { id, type: 'move', board, cell } and { id, type: 'chat', text }, and gets
+//                                     { id, type: 'move', board, cell }, { id, type: 'chat', text } and
+//                                     { id, type: 'draw', action: 'offer' | 'accept' | 'decline' }, and gets
 //                                     { type: 'reply', id, ok: true, ... } or { type: 'reply', id, error, status } back.
 //   /games/:code/live?watch=1         a spectator (watchable games only): the same, without the chat.
 //   /lobby/live                       { type: 'lobby', open, live } now and whenever it changes.
@@ -63,6 +68,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { newBoardState, applyMove } from '../../site/js/game.js';
 import { Accounts } from './accounts.js';
+import { stakes as eloStakes } from './rating.js';
 
 export { Accounts };
 
@@ -180,11 +186,17 @@ async function accountRoute(request, url, parts, env) {
     if (method === 'GET') return a.me(token);
     if (method === 'DELETE') return a.deleteAccount(token, (await readJson(request)).password);
   }
+  if (first === 'me' && second === 'games' && method === 'GET') {
+    if (parts.length === 2) return a.history(token, url.searchParams.get('before'));
+    if (parts.length === 3) return a.historyGame(token, third);
+  }
   if (first === 'me' && second === 'password' && method === 'POST' && parts.length === 2) {
     const body = await readJson(request);
     return a.changePassword(token, body.oldPassword, body.newPassword);
   }
   if (first === 'users' && parts.length === 2 && method === 'GET') return a.profile(name);
+  if (first === 'users' && parts.length === 1 && method === 'GET') return a.search(token, url.searchParams.get('search'));
+  if (first === 'me' && second === 'avatar' && method === 'POST' && parts.length === 2) return a.setAvatar(token, (await readJson(request)).avatar);
   if (first === 'leaderboard' && parts.length === 1 && method === 'GET') return a.leaderboard();
   if (first === 'friends') {
     if (parts.length === 1 && method === 'GET') return a.friends(token);
@@ -244,7 +256,7 @@ export class Game extends DurableObject {
     const token = randomToken();
     const now = Date.now();
     const players = {};
-    players[host] = { name: hostName.name, tokenHash: await sha256(token), user: user ? user.username : null, rating: user ? user.rating : null };
+    players[host] = { name: hostName.name, tokenHash: await sha256(token), user: user ? user.username : null, rating: user ? user.rating : null, avatar: user ? user.avatar : null };
     players[guest] = { name: guestName.name, tokenHash: null, user: null, rating: null, reservedFor: friend ? friend.username : null };
     this.game = {
       code,
@@ -288,6 +300,7 @@ export class Game extends DurableObject {
       g.players[role].name = user.username;
       g.players[role].user = user.username;
       g.players[role].rating = user.rating;
+      g.players[role].avatar = user.avatar;
     } else if (g.open) {
       if (typeof name !== 'string' || !name.trim()) return fail(400, 'Enter your name to join');
       const clean = cleanName(name);
@@ -296,6 +309,8 @@ export class Game extends DurableObject {
     }
     const token = randomToken();
     g.players[role].tokenHash = await sha256(token);
+    // Both in: fix what a rated game's result does to each rating (shown during the game).
+    if (isRated(g) && g.players.X.user && g.players.O.user) g.stakes = eloStakes(g.players.X.rating, g.players.O.rating);
     this.touch();
     await this.save();
     this.broadcast({ type: 'state', state: publicState(g) });
@@ -315,6 +330,7 @@ export class Game extends DurableObject {
       g.winner = otherRole(role);
       g.forfeitedBy = role;
       g.nextBoard = null;
+      g.drawOffer = null;
       this.touch();
       await this.recordResult();
       await this.save();
@@ -365,6 +381,7 @@ export class Game extends DurableObject {
 
     if (msg.type === 'move') reply(await this.move(role, msg.board, msg.cell));
     else if (msg.type === 'chat') reply(await this.say(role, msg.text));
+    else if (msg.type === 'draw') reply(await this.draw(role, msg.action));
     else reply(fail(400, 'Unknown request'));
   }
 
@@ -381,6 +398,9 @@ export class Game extends DurableObject {
       return fail(400, 'That move is not allowed');
     }
     this.game = { ...g, ...next, players: g.players };
+    // Moving instead of answering a draw offer turns it down.
+    if (this.game.drawOffer && this.game.drawOffer !== role) this.game.drawOffer = null;
+    if (this.game.status === 'finished') this.game.drawOffer = null;
     this.touch();
     if (this.game.status === 'finished') await this.recordResult();
     await this.save();
@@ -410,16 +430,68 @@ export class Game extends DurableObject {
     return { ok: true, chat: this.chat };
   }
 
-  // A game between two signed-in players ended: update both ratings, once. The changes are kept
-  // in the game (ratingChange) so both players see them.
+  // Draw offers. A player offers; the other accepts (the game ends in a draw) or declines. Making
+  // a move instead of answering also declines. Each player can offer once per position, so a
+  // declined offer can't be repeated until someone has moved.
+  async draw(role, action) {
+    const g = this.game;
+    if (g.status !== 'active') return fail(409, 'The game is over');
+    if (!g.players.X.tokenHash || !g.players.O.tokenHash) return fail(409, 'Wait for your opponent to join');
+    const other = otherRole(role);
+    g.drawOfferedAt = g.drawOfferedAt || {};
+    if (action === 'offer') {
+      if (g.drawOffer === role) return fail(409, 'You already offered a draw');
+      if (g.drawOffer === other) return fail(409, 'Your opponent already offered a draw: accept it instead');
+      if (g.drawOfferedAt[role] === g.moves.length) return fail(409, 'You can offer again after the next move');
+      g.drawOffer = role;
+      g.drawOfferedAt[role] = g.moves.length;
+    } else if (action === 'accept') {
+      if (g.drawOffer !== other) return fail(409, 'There is no draw offer to accept');
+      g.drawOffer = null;
+      g.status = 'finished';
+      g.winner = 'draw';
+      g.drawAgreed = true;
+      g.nextBoard = null;
+    } else if (action === 'decline') {
+      if (g.drawOffer !== other) return fail(409, 'There is no draw offer to decline');
+      g.drawOffer = null;
+    } else {
+      return fail(400, 'Unknown request');
+    }
+    this.touch();
+    if (g.status === 'finished') await this.recordResult();
+    await this.save();
+    const state = publicState(g);
+    this.broadcast({ type: 'state', state });
+    await this.afterChange();
+    return { ok: true, state };
+  }
+
+  // The game ended: if a signed-in player was in it, update ratings (rated games) and save it to
+  // their game history, once. The rating changes are kept in the game (ratingChange) so both
+  // players see them.
   async recordResult() {
     const g = this.game;
-    if (g.ratingRecorded || !isRated(g) || !g.players.X.user || !g.players.O.user) return;
-    g.ratingRecorded = true;
+    if (g.resultRecorded || g.ratingRecorded) return;
+    g.resultRecorded = true;
+    if (!g.players.X.user && !g.players.O.user) return;
+    const p = (role) => ({ user: g.players[role].user, name: g.players[role].name, rating: g.players[role].rating ?? null });
     try {
-      g.ratingChange = await accounts(this.env).recordGame(g.players.X.user, g.players.O.user, g.winner);
+      const result = await accounts(this.env).finishGame({
+        code: g.code,
+        X: p('X'),
+        O: p('O'),
+        winner: g.winner,
+        reason: g.forfeitedBy ? 'forfeit' : g.drawAgreed ? 'agreed' : g.winner === 'draw' ? 'draw' : 'win',
+        rated: isRated(g),
+        stakes: g.stakes || null,
+        moves: g.moves,
+        startedAt: g.createdAt,
+      });
+      g.ratingChange = result.ratingChange;
+      g.historyId = result.id;
     } catch (err) {
-      console.error('recording the rating failed', err);
+      console.error('saving the result failed', err);
     }
   }
 
@@ -638,17 +710,22 @@ function publicState(g) {
     joined: Boolean(p.tokenHash),
     account: Boolean(p.user),     // signed in: the name is their username
     rating: p.rating ?? null,     // their rating when the game started
+    avatar: p.avatar || null,     // their profile picture (accounts only)
     reservedFor: p.reservedFor || null, // an invitation only this account can accept
   });
   copy.players = { X: player(g.players.X), O: player(g.players.O) };
   copy.rated = isRated(g);
+  copy.stakes = g.stakes || null;       // rated: what a win, draw or loss does to each rating
+  copy.drawOffer = g.drawOffer || null; // the player offering a draw
+  copy.drawOfferedAt = g.drawOfferedAt || {};
+  copy.historyId = g.historyId || null; // the saved game, for a replay from the history
   copy.ratedChoice = g.ratedChoice !== false; // older games had no setting: rated
   copy.ratingChange = g.ratingChange || null;
   return copy;
 }
 
 function stripServerFields(g) {
-  const { lastActivity, hostSeenAt, ratingRecorded, ratingChange, ...rest } = structuredClone(g);
+  const { lastActivity, hostSeenAt, ratingRecorded, resultRecorded, ratingChange, stakes, drawOffer, drawOfferedAt, historyId, ...rest } = structuredClone(g);
   return rest;
 }
 

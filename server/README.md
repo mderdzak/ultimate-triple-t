@@ -39,7 +39,8 @@ the switch-over. An exact copy of it is also kept on the branch `backup/before-c
 
 `src/accounts.js` is one more Durable Object (`Accounts`, added by the `v2` migration in
 `wrangler.toml`) with its own SQLite database: users (username, password hash, rating, record),
-sign-in tokens (only their hashes), friends, and messages between friends. Pages that are logged in
+sign-in tokens (only their hashes), friends, messages between friends, and the history of
+finished games (players, result, rating changes, moves). Rating maths is in `src/rating.js`. Pages that are logged in
 keep one live connection to it (`/me/live`) for messages, friend requests, who's online and rating
 changes. The routes are listed at the top of `src/index.js`. Nothing to set up: it deploys with the
 rest of the server.

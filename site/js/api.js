@@ -46,6 +46,10 @@ export const register = (username, password) => request('POST', '/auth/register'
 export const login = (username, password) => request('POST', '/auth/login', { username, password });
 export const logout = () => request('POST', '/auth/logout', {});
 export const getMe = () => request('GET', '/me');
+export const searchUsers = (query) => request('GET', `/users?search=${encodeURIComponent(query)}`);
+export const setAvatar = (avatar) => request('POST', '/me/avatar', { avatar });
+export const getHistory = (before) => request('GET', `/me/games${before ? `?before=${before}` : ''}`);
+export const getHistoryGame = (id) => request('GET', `/me/games/${id}`);
 export const changePassword = (oldPassword, newPassword) => request('POST', '/me/password', { oldPassword, newPassword });
 export const deleteAccount = (password) => request('DELETE', '/me', { password });
 export const leaderboard = () => request('GET', '/leaderboard');

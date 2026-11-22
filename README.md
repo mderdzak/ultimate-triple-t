@@ -24,7 +24,11 @@ Anyone can still play by typing a name. Logging in adds:
 
 - **Log in / create account** with a username and password (no email). Usernames are 3 to 20 letters, numbers or `_`. Passwords are hashed (PBKDF2, 100,000 rounds, a salt each). With no email, a forgotten password can't be reset.
 - **Rating:** Elo, everyone starts at 1200. A game is rated when both players are logged in and the host left **Rated game** ticked (untick it for a friendly game; the join screen shows which it is); leaving a game in progress counts as a loss. Your rating and record are on your account page, and the top 25 players are under **Top players** in the lobby.
-- **Friends:** add someone by username; they accept or decline. You see who's online.
+- **How ratings move (Elo):** your expected score comes from the rating gap, and an upset moves more points than an expected result. If 1400 loses to 1200, 1400 drops 24 and 1200 gains 24; if 1200 loses to 1400, only 8 change hands. During a rated game a box above the board shows exactly what a win, draw or loss does to your rating (fixed when both players join, and applied exactly).
+- **Draws:** either player can offer a draw (once per position). The other accepts, declines, or declines by just making a move.
+- **Game history:** every game you finish while logged in is saved to your account page (result, opponent, rating change). Open one to replay it: ← and → step through the moves, Home and End jump to the start and end.
+- **Friends:** search for players in the Friends screen: matching usernames show under the box as you type (type `j` and see john and josh, `joh` and only john), with whether you're already friends. Pick one (click, or ↑/↓ and Enter) to send a request; they accept or decline. You see who's online.
+- **Profile pictures:** no uploads. On your account page, pick one of the pictures drawn in the site's style (X, O, a little board, crown, star, lightning, heart, moon) or your first letter in the site's serif on gold, red, blue or ink (the default is your letter on gold). It shows in the top bar, friends, search, messages, games and Top players.
 - **Messages:** message friends any time, not just during a game. New messages show up live, with a notification and an unread count. **Invite to a game** (or **Play** in the friends list) makes a private game only that friend can join, and sends them the invitation in your messages. Removing a friend deletes your messages with them.
 - You can change your password or delete your account (rating, friends and messages go with it) from the account page.
 

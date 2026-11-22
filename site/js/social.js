@@ -10,8 +10,10 @@
 //   playFriend(username)     open the start form to invite a friend
 //   joinInvite(code) -> Promise   join a game a friend invited you to
 //   currentGameCode() -> code | null
+//   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=11';
+import * as api from './api.js?v=13';
+import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=1';
 
 const AUTH_KEY = 'utt-auth';
 const TOAST_MS = 6000;
@@ -107,6 +109,8 @@ function onLive(msg) {
     hooks.changed();
   } else if (msg.type === 'message' && msg.message) {
     onMessage(msg.message);
+  } else if (msg.type === 'history') {
+    if (screen === 'account') loadHistory(); // a game just finished
   }
 }
 
@@ -182,10 +186,12 @@ function inviteError(err) {
 export function onShow(name) {
   screen = name;
   if (name !== 'dm') { dmWith = null; dmMessages = []; dmOutbox = []; }
+  if (name !== 'friends') { hideSearch(); $('#friend-search-input').value = ''; }
   document.querySelectorAll('.account-bar .btn').forEach((b) => b.classList.remove('current'));
   if (name === 'friends' || name === 'dm') $('#go-friends').classList.add('current');
-  if (name === 'account') $('#go-account').classList.add('current');
+  if (name === 'account' || name === 'replay') $('#go-account').classList.add('current');
   if (name === 'login') $('#go-login').classList.add('current');
+  if (name === 'account' && signedIn()) { renderAccount(); loadHistory(); }
 }
 
 function showScreen(name) {
@@ -202,6 +208,7 @@ function renderNav() {
   if (!inn) return;
   $('#nav-name').textContent = me.username;
   $('#nav-rating').textContent = me.rating;
+  $('#nav-avatar').replaceChildren(avatarEl(me, '22px'));
   const n = unreadTotal();
   $('#friends-badge').hidden = !n;
   $('#friends-badge').textContent = n > 99 ? '99+' : n;
@@ -278,10 +285,14 @@ async function submitLogin(e) {
 
 // ---------- friends ----------
 
-function friendsItem({ name, online, meta, buttons, onOpen }) {
+function friendsItem({ user: u, name, online, meta, buttons, onOpen }) {
   const li = document.createElement('li');
   li.className = 'lobby-item friend-item';
+  const pic = avatarEl(u, '36px');
+  if (online) pic.classList.add('is-online');
+  li.append(pic);
   const info = document.createElement('div');
+  info.className = 'friend-info';
   const names = document.createElement(onOpen ? 'button' : 'div');
   names.className = 'lobby-names';
   if (onOpen) { names.type = 'button'; names.classList.add('friend-open'); names.addEventListener('click', onOpen); }
@@ -330,6 +341,7 @@ function renderFriends() {
   reqs.textContent = '';
   for (const u of incoming) {
     reqs.append(friendsItem({
+      user: u,
       name: u.username,
       meta: `${u.rating} · wants to be friends`,
       buttons: [
@@ -340,6 +352,7 @@ function renderFriends() {
   }
   for (const u of outgoing) {
     reqs.append(friendsItem({
+      user: u,
       name: u.username,
       meta: 'Waiting for them to accept',
       buttons: [button('Cancel', false, () => friendAction(() => api.removeFriend(u.username)))],
@@ -351,6 +364,7 @@ function renderFriends() {
   ul.textContent = '';
   for (const f of list) {
     ul.append(friendsItem({
+      user: f,
       name: f.username,
       online: f.online,
       meta: `${f.rating} · ${f.online ? 'online' : 'offline'}`,
@@ -364,7 +378,7 @@ function renderFriends() {
   if (!list.length) {
     const li = document.createElement('li');
     li.className = 'lobby-empty';
-    li.textContent = 'No friends yet. Add someone by their username above. They need an account too.';
+    li.textContent = 'No friends yet. Search for someone above: matching players show up as you type. They need an account too.';
     ul.append(li);
   }
   $('#friends-meta').textContent = live ? '' : 'Connecting…';
@@ -384,14 +398,137 @@ async function friendAction(fn) {
   }
 }
 
+// ---------- finding players to add ----------
+
+// As you type, players whose username starts with what you've typed show under the box: type
+// "j" and see john and josh, "jo" and both stay, "joh" and only john is left. Each shows whether
+// you're already friends; pick one to add them (or accept their request).
+const SEARCH_DELAY_MS = 120;
+let searchTimer = null;
+let searchSeq = 0;
+let searchResults = [];
+let searchActive = -1;  // the highlighted result (arrow keys), or -1
+let searchQuery = '';
+
+function onSearchInput() {
+  const q = $('#friend-search-input').value.trim();
+  $('#friends-error').textContent = '';
+  clearTimeout(searchTimer);
+  if (!q) { hideSearch(); return; }
+  if (!/^[A-Za-z0-9_]{1,20}$/.test(q)) {
+    searchQuery = q;
+    searchResults = [];
+    renderSearch('Usernames only have letters, numbers and _.');
+    return;
+  }
+  searchTimer = setTimeout(() => runSearch(q), SEARCH_DELAY_MS);
+}
+
+async function runSearch(q) {
+  const seq = ++searchSeq;
+  try {
+    const { users } = await api.searchUsers(q);
+    if (seq !== searchSeq) return; // a newer search is on its way
+    searchQuery = q;
+    searchResults = users;
+    searchActive = users.length ? 0 : -1;
+    renderSearch();
+  } catch (err) {
+    if (seq !== searchSeq) return;
+    if (err.status === 401) { signOutLocally(); return; }
+    searchResults = [];
+    renderSearch(err.message);
+  }
+}
+
+function hideSearch() {
+  searchSeq++;
+  searchResults = [];
+  searchActive = -1;
+  $('#friend-search-results').hidden = true;
+  $('#friend-search-results').textContent = '';
+  $('#friend-search-input').setAttribute('aria-expanded', 'false');
+  $('#friend-search-input').removeAttribute('aria-activedescendant');
+}
+
+const RELATION_TEXT = { friend: 'Friends', requested: 'Requested', incoming: 'Accept' };
+
+function renderSearch(message = '') {
+  const list = $('#friend-search-results');
+  const input = $('#friend-search-input');
+  list.textContent = '';
+  list.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  if (!searchResults.length) {
+    const li = document.createElement('li');
+    li.className = 'search-empty';
+    li.textContent = message || `No players start with “${searchQuery}”.`;
+    list.append(li);
+    input.removeAttribute('aria-activedescendant');
+    return;
+  }
+  searchResults.forEach((u, i) => {
+    const li = document.createElement('li');
+    li.className = 'search-result';
+    li.id = `search-result-${i}`;
+    li.setAttribute('role', 'option');
+    li.setAttribute('aria-selected', String(i === searchActive));
+    if (i === searchActive) li.classList.add('active');
+    const name = document.createElement('span');
+    name.className = 'search-name';
+    // What you typed in bold, then the rest of the name.
+    const typed = document.createElement('strong');
+    typed.textContent = u.username.slice(0, searchQuery.length);
+    name.append(typed, u.username.slice(searchQuery.length));
+    const rating = document.createElement('span');
+    rating.className = 'rating-pill';
+    rating.textContent = u.rating;
+    const action = document.createElement('span');
+    action.className = `search-action relation-${u.relation || 'none'}`;
+    action.textContent = RELATION_TEXT[u.relation] || 'Add';
+    li.append(avatarEl(u, '30px'), name, rating, action);
+    li.addEventListener('mousedown', (e) => e.preventDefault()); // keep the focus in the box
+    li.addEventListener('click', () => pickSearchResult(i));
+    list.append(li);
+  });
+  if (searchActive >= 0) input.setAttribute('aria-activedescendant', `search-result-${searchActive}`);
+}
+
+async function pickSearchResult(i) {
+  const u = searchResults[i];
+  if (!u) return;
+  if (u.relation === 'friend') { hideSearch(); $('#friend-search-input').value = ''; openDm(u.username); return; }
+  if (u.relation === 'requested') { $('#friends-error').textContent = `You already asked ${u.username}. Waiting for them to accept.`; return; }
+  await friendAction(async () => {
+    const data = await api.addFriend(u.username); // also accepts their request if they asked first
+    $('#friend-search-input').value = '';
+    hideSearch();
+    return data;
+  });
+}
+
+function onSearchKey(e) {
+  if (e.key === 'Escape') { hideSearch(); return; }
+  if (!searchResults.length || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+  e.preventDefault();
+  const n = searchResults.length;
+  searchActive = e.key === 'ArrowDown' ? (searchActive + 1) % n : (searchActive - 1 + n) % n;
+  renderSearch();
+}
+
+// Enter or the Add button: the highlighted match, or else exactly the name typed.
 async function submitAddFriend(e) {
   e.preventDefault();
-  const input = e.currentTarget.username;
+  const input = $('#friend-search-input');
   const name = input.value.trim();
   if (!name) return;
+  const exact = searchResults.findIndex((u) => u.username.toLowerCase() === name.toLowerCase());
+  const pick = searchActive >= 0 && searchQuery.toLowerCase() === name.toLowerCase() ? searchActive : exact;
+  if (pick >= 0) { await pickSearchResult(pick); return; }
   await friendAction(async () => {
     const data = await api.addFriend(name);
     input.value = '';
+    hideSearch();
     return data;
   });
 }
@@ -456,7 +593,7 @@ async function loadOlder() {
 function renderDmHead() {
   const f = friendNamed(dmWith);
   if (!f) return;
-  $('#dm-name').textContent = f.username;
+  $('#dm-name').replaceChildren(avatarEl(f, '34px'), f.username);
   const meta = $('#dm-meta');
   meta.textContent = '';
   const dot = document.createElement('span');
@@ -576,6 +713,8 @@ async function removeDmFriend() {
 function renderAccount() {
   if (!me) return;
   $('#account-name').textContent = me.username;
+  $('#account-avatar').replaceChildren(avatarEl(me, '64px'));
+  renderAvatarPicker();
   const box = $('#account-stats');
   box.textContent = '';
   const stat = (value, label, big) => {
@@ -595,6 +734,143 @@ function renderAccount() {
   stat(me.wins, me.wins === 1 ? 'Win' : 'Wins');
   stat(me.losses, me.losses === 1 ? 'Loss' : 'Losses');
   stat(me.draws, me.draws === 1 ? 'Draw' : 'Draws');
+}
+
+// ---------- profile picture ----------
+
+// A grid of the pictures (and letter colours) to choose from. Picking one saves it at once.
+function renderAvatarPicker() {
+  const box = $('#avatar-picker');
+  box.textContent = '';
+  const current = AVATAR_IDS.includes(me.avatar) ? me.avatar : DEFAULT_AVATAR;
+  for (const id of AVATAR_IDS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'avatar-choice';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(id === current));
+    b.setAttribute('aria-label', AVATAR_LABELS[id]);
+    b.title = AVATAR_LABELS[id];
+    b.tabIndex = id === current ? 0 : -1;
+    b.append(avatarEl({ username: me.username, avatar: id }, '44px'));
+    b.addEventListener('click', () => chooseAvatar(id));
+    box.append(b);
+  }
+}
+
+async function chooseAvatar(id) {
+  if (!me || me.avatar === id) return;
+  const before = me.avatar;
+  $('#avatar-error').textContent = '';
+  me = { ...me, avatar: id }; // show it straight away
+  renderNav();
+  renderAccount();
+  $(`#avatar-picker [aria-checked="true"]`)?.focus();
+  try {
+    const { user: u } = await api.setAvatar(id);
+    me = u;
+    saveAuth();
+    renderNav();
+    if (screen === 'account') renderAccount();
+    hooks.changed();
+  } catch (err) {
+    me = { ...me, avatar: before };
+    renderNav();
+    renderAccount();
+    $('#avatar-error').textContent = err.message;
+  }
+}
+
+// Arrow keys move between the pictures (a radio group).
+function onPickerKey(e) {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step || !me) return;
+  e.preventDefault();
+  const i = AVATAR_IDS.indexOf(me.avatar);
+  chooseAvatar(AVATAR_IDS[(i + step + AVATAR_IDS.length) % AVATAR_IDS.length]);
+}
+
+// ---------- game history ----------
+
+let history = [];
+let historyMore = false;
+
+// The first page (or, with `more`, the next one) of my finished games.
+async function loadHistory(more = false) {
+  $('#history-error').textContent = '';
+  try {
+    const before = more && history.length ? history[history.length - 1].id : undefined;
+    const { games, hasMore } = await api.getHistory(before);
+    history = more ? [...history, ...games] : games;
+    historyMore = hasMore;
+    renderHistory();
+  } catch (err) {
+    if (err.status === 401) signOutLocally();
+    else $('#history-error').textContent = err.message;
+  }
+}
+
+function renderHistory() {
+  const list = $('#history-list');
+  list.textContent = '';
+  for (const g of history) {
+    const me = g.you;
+    const them = me === 'X' ? 'O' : 'X';
+    const opp = g[them];
+    const won = g.winner === me;
+    const result = g.winner === 'draw' ? 'Draw' : won ? 'Won' : 'Lost';
+    const how = g.reason === 'forfeit' ? (won ? 'they left' : 'you left') : g.reason === 'agreed' ? 'agreed' : '';
+
+    const li = document.createElement('li');
+    li.className = 'lobby-item history-item';
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'history-open';
+    open.setAttribute('aria-label', `Replay: ${result} against ${opp.name}`);
+    const badge = document.createElement('span');
+    badge.className = `history-result result-${g.winner === 'draw' ? 'draw' : won ? 'won' : 'lost'}`;
+    badge.textContent = result;
+    const info = document.createElement('span');
+    info.className = 'history-info';
+    const names = document.createElement('span');
+    names.className = 'lobby-names';
+    names.append(`vs ${opp.name}`);
+    if (opp.rating != null) {
+      const pill = document.createElement('span');
+      pill.className = 'rating-pill';
+      pill.textContent = opp.rating;
+      names.append(' ', pill);
+    }
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    const date = new Date(g.endedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    meta.textContent = [how, `${g.moveCount} move${g.moveCount === 1 ? '' : 's'}`, `you played ${me}`, date].filter(Boolean).join(' · ');
+    info.append(names, meta);
+    const change = document.createElement('span');
+    change.className = 'history-change';
+    const mine = g[me];
+    if (g.rated && mine.ratingAfter != null) {
+      const d = mine.ratingAfter - mine.rating;
+      change.textContent = d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0';
+      change.classList.add(d > 0 ? 'up' : d < 0 ? 'down' : 'same');
+    } else {
+      change.textContent = 'Unrated';
+      change.classList.add('unrated');
+    }
+    open.append(badge, info, change);
+    open.addEventListener('click', () => {
+      hooks.openReplay(g.id).catch((err) => { $('#history-error').textContent = err.message; });
+    });
+    li.append(open);
+    list.append(li);
+  }
+  if (!history.length) {
+    const li = document.createElement('li');
+    li.className = 'lobby-empty';
+    li.textContent = "No games yet. Games you play while logged in are saved here, and you can replay them move by move.";
+    list.append(li);
+  }
+  $('#history-more').hidden = !historyMore;
 }
 
 async function submitPassword(e) {
@@ -644,6 +920,9 @@ export async function init(h) {
   $('#login-form').addEventListener('submit', submitLogin);
   $('#login-form').addEventListener('change', (e) => { if (e.target.name === 'mode') { $('#login-error').textContent = ''; updateLoginForm(); } });
   $('#add-friend-form').addEventListener('submit', submitAddFriend);
+  $('#friend-search-input').addEventListener('input', onSearchInput);
+  $('#friend-search-input').addEventListener('keydown', onSearchKey);
+  $('#avatar-picker').addEventListener('keydown', onPickerKey);
   $('#dm-form').addEventListener('submit', submitDm);
   $('#dm-back').addEventListener('click', () => showScreen('friends'));
   $('#dm-remove').addEventListener('click', removeDmFriend);
@@ -651,6 +930,7 @@ export async function init(h) {
   $('#password-form').addEventListener('submit', submitPassword);
   $('#delete-form').addEventListener('submit', submitDelete);
   $('#logout').addEventListener('click', logOut);
+  $('#history-more').addEventListener('click', () => loadHistory(true));
   updateLoginForm();
 
   // Signed in on this device before? Check the token is still good.

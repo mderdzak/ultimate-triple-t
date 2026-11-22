@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;0,8..60,700;1,8..60,400&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=31">
+  <link rel="stylesheet" href="css/style.css?v=33">
 </head>
 <body>
   <main class="app">
@@ -30,7 +30,7 @@
           <span>Friends</span><span class="badge" id="friends-badge" hidden></span>
         </button>
         <button class="btn btn-small btn-nav" id="go-account" type="button" hidden>
-          <span class="nav-name" id="nav-name"></span><span class="rating-pill" id="nav-rating"></span>
+          <span class="nav-avatar" id="nav-avatar"></span><span class="nav-name" id="nav-name"></span><span class="rating-pill" id="nav-rating"></span>
         </button>
       </nav>
     </header>
@@ -163,8 +163,12 @@
         <div class="player" id="player-O"><span class="mark mark-O"><svg class="mark-svg" viewBox="0 0 100 100" role="img" aria-label="O"><circle class="stroke" cx="50" cy="50" r="25"/></svg></span><span class="pname"></span></div>
       </div>
 
+      <!-- A rated game: what a win, draw or loss does to your rating. -->
+      <div class="stakes" id="stakes" hidden></div>
+
       <p class="status" id="status" aria-live="polite"></p>
       <p class="rating-change" id="rating-change" hidden></p>
+      <div class="draw-offer" id="draw-offer" role="status" hidden></div>
 
       <div class="big-board" id="board" role="grid" aria-label="Game board"></div>
 
@@ -176,7 +180,11 @@
 
       <div class="footer-row">
         <span class="meta" id="meta"></span>
-        <button class="btn btn-small btn-quiet" id="leave" type="button">Leave game</button>
+        <div class="footer-buttons">
+          <button class="btn btn-small btn-quiet" id="offer-draw" type="button" hidden>Offer draw</button>
+          <button class="btn btn-small" id="replay-this" type="button" hidden>Replay</button>
+          <button class="btn btn-small btn-quiet" id="leave" type="button">Leave game</button>
+        </div>
       </div>
       </div>
 
@@ -194,6 +202,30 @@
       <p class="spectators" id="spectators" aria-live="polite" hidden>Number of Spectators: <strong id="spectator-count">0</strong></p>
       </div>
      </div>
+    </section>
+
+    <!-- Replay a game from your history -->
+    <section class="screen" id="screen-replay" hidden>
+      <div class="players">
+        <div class="player" id="replay-X"><span class="mark mark-X"><svg class="mark-svg" viewBox="0 0 100 100" role="img" aria-label="X"><line class="stroke" x1="26" y1="26" x2="74" y2="74"/><line class="stroke" x1="74" y1="26" x2="26" y2="74"/></svg></span><span class="pname"></span></div>
+        <div class="vs">vs</div>
+        <div class="player" id="replay-O"><span class="mark mark-O"><svg class="mark-svg" viewBox="0 0 100 100" role="img" aria-label="O"><circle class="stroke" cx="50" cy="50" r="25"/></svg></span><span class="pname"></span></div>
+      </div>
+      <p class="status" id="replay-status" aria-live="polite"></p>
+      <p class="rating-change" id="replay-rating" hidden></p>
+      <div class="big-board" id="replay-board" role="img" aria-label="Replay board"></div>
+      <div class="replay-controls">
+        <button class="btn btn-small btn-icon-only" id="replay-first" type="button" aria-label="Start" title="Start (Home)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-6 6 6 6M7 6v12"/></svg></button>
+        <button class="btn btn-small btn-icon-only" id="replay-prev" type="button" aria-label="Back one move" title="Back (←)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <input type="range" id="replay-slider" min="0" max="0" value="0" aria-label="Move">
+        <button class="btn btn-small btn-icon-only" id="replay-next" type="button" aria-label="Forward one move" title="Forward (→)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="btn btn-small btn-icon-only" id="replay-last" type="button" aria-label="End" title="End (End)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l6 6-6 6M17 6v12"/></svg></button>
+      </div>
+      <p class="hint replay-hint">Use the ← and → arrow keys to step through the moves.</p>
+      <div class="footer-row">
+        <span class="meta" id="replay-meta"></span>
+        <button class="btn" id="replay-back" type="button">Back</button>
+      </div>
     </section>
 
     <!-- Log in / create account -->
@@ -225,10 +257,15 @@
     <!-- Friends -->
     <section class="screen" id="screen-friends" hidden>
       <h2>Friends</h2>
-      <form class="add-friend" id="add-friend-form" autocomplete="off">
-        <input name="username" maxlength="20" placeholder="Add a friend by username" aria-label="Friend's username" autocapitalize="off" spellcheck="false">
-        <button class="btn btn-primary btn-small" type="submit">Add</button>
-      </form>
+      <!-- Matching players show under the box as you type (js/social.js). -->
+      <div class="friend-search">
+        <form class="add-friend" id="add-friend-form" autocomplete="off">
+          <input name="username" id="friend-search-input" maxlength="20" placeholder="Search players to add" aria-label="Search players by username"
+            autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="friend-search-results">
+          <button class="btn btn-primary btn-small" type="submit">Add</button>
+        </form>
+        <ul class="search-results" id="friend-search-results" role="listbox" aria-label="Players" hidden></ul>
+      </div>
       <p class="error" id="friends-error" role="alert"></p>
       <div id="requests-block" hidden>
         <h3 class="lobby-heading">Requests</h3>
@@ -268,9 +305,21 @@
 
     <!-- Your account -->
     <section class="screen" id="screen-account" hidden>
-      <h2 id="account-name"></h2>
+      <div class="account-head">
+        <span id="account-avatar"></span>
+        <h2 id="account-name"></h2>
+      </div>
       <div class="stats" id="account-stats"></div>
-      <p class="hint">Games are rated when both players are logged in. Everyone starts at 1200; beating a higher-rated player gains more.</p>
+      <section class="avatar-card" aria-labelledby="avatar-heading">
+        <h3 class="lobby-heading" id="avatar-heading">Profile picture</h3>
+        <div class="avatar-picker" id="avatar-picker" role="radiogroup" aria-labelledby="avatar-heading"></div>
+        <p class="error" id="avatar-error" role="alert"></p>
+      </section>
+      <p class="hint">Games are rated when both players are logged in. Everyone starts at 1200. Beating a higher-rated player gains more, and losing to a lower-rated one costs more.</p>
+      <h3 class="lobby-heading history-heading">Game history</h3>
+      <ul class="lobby-list" id="history-list"></ul>
+      <p class="error" id="history-error" role="alert"></p>
+      <button class="btn btn-small history-more" id="history-more" type="button" hidden>Show more</button>
       <details class="acct-more">
         <summary>Change password</summary>
         <form class="form" id="password-form">
@@ -305,6 +354,7 @@
         <li>Win a small board with three in a row and it counts as your square on the big board.</li>
         <li>Win three small boards in a row to win the game. If no moves are left, it's a draw.</li>
         <li>On a keyboard, the arrow keys pick a square and Enter plays it. Esc clears your pick.</li>
+        <li>Either player can offer a draw. If the other accepts, the game ends in a draw.</li>
       </ul>
     </details>
   </main>
@@ -341,6 +391,6 @@
     })();
   </script>
 
-  <script type="module" src="js/app.js?v=30"></script>
+  <script type="module" src="js/app.js?v=32"></script>
 </body>
 </html>
