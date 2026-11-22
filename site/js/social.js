@@ -10,8 +10,9 @@
 //   playFriend(username)     open the start form to invite a friend
 //   joinInvite(code) -> Promise   join a game a friend invited you to
 //   currentGameCode() -> code | null
+//   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=11';
+import * as api from './api.js?v=12';
 
 const AUTH_KEY = 'utt-auth';
 const TOAST_MS = 6000;
@@ -107,6 +108,8 @@ function onLive(msg) {
     hooks.changed();
   } else if (msg.type === 'message' && msg.message) {
     onMessage(msg.message);
+  } else if (msg.type === 'history') {
+    if (screen === 'account') loadHistory(); // a game just finished
   }
 }
 
@@ -184,8 +187,9 @@ export function onShow(name) {
   if (name !== 'dm') { dmWith = null; dmMessages = []; dmOutbox = []; }
   document.querySelectorAll('.account-bar .btn').forEach((b) => b.classList.remove('current'));
   if (name === 'friends' || name === 'dm') $('#go-friends').classList.add('current');
-  if (name === 'account') $('#go-account').classList.add('current');
+  if (name === 'account' || name === 'replay') $('#go-account').classList.add('current');
   if (name === 'login') $('#go-login').classList.add('current');
+  if (name === 'account' && signedIn()) { renderAccount(); loadHistory(); }
 }
 
 function showScreen(name) {
@@ -597,6 +601,89 @@ function renderAccount() {
   stat(me.draws, me.draws === 1 ? 'Draw' : 'Draws');
 }
 
+// ---------- game history ----------
+
+let history = [];
+let historyMore = false;
+
+// The first page (or, with `more`, the next one) of my finished games.
+async function loadHistory(more = false) {
+  $('#history-error').textContent = '';
+  try {
+    const before = more && history.length ? history[history.length - 1].id : undefined;
+    const { games, hasMore } = await api.getHistory(before);
+    history = more ? [...history, ...games] : games;
+    historyMore = hasMore;
+    renderHistory();
+  } catch (err) {
+    if (err.status === 401) signOutLocally();
+    else $('#history-error').textContent = err.message;
+  }
+}
+
+function renderHistory() {
+  const list = $('#history-list');
+  list.textContent = '';
+  for (const g of history) {
+    const me = g.you;
+    const them = me === 'X' ? 'O' : 'X';
+    const opp = g[them];
+    const won = g.winner === me;
+    const result = g.winner === 'draw' ? 'Draw' : won ? 'Won' : 'Lost';
+    const how = g.reason === 'forfeit' ? (won ? 'they left' : 'you left') : g.reason === 'agreed' ? 'agreed' : '';
+
+    const li = document.createElement('li');
+    li.className = 'lobby-item history-item';
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'history-open';
+    open.setAttribute('aria-label', `Replay: ${result} against ${opp.name}`);
+    const badge = document.createElement('span');
+    badge.className = `history-result result-${g.winner === 'draw' ? 'draw' : won ? 'won' : 'lost'}`;
+    badge.textContent = result;
+    const info = document.createElement('span');
+    info.className = 'history-info';
+    const names = document.createElement('span');
+    names.className = 'lobby-names';
+    names.append(`vs ${opp.name}`);
+    if (opp.rating != null) {
+      const pill = document.createElement('span');
+      pill.className = 'rating-pill';
+      pill.textContent = opp.rating;
+      names.append(' ', pill);
+    }
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    const date = new Date(g.endedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    meta.textContent = [how, `${g.moveCount} move${g.moveCount === 1 ? '' : 's'}`, `you played ${me}`, date].filter(Boolean).join(' · ');
+    info.append(names, meta);
+    const change = document.createElement('span');
+    change.className = 'history-change';
+    const mine = g[me];
+    if (g.rated && mine.ratingAfter != null) {
+      const d = mine.ratingAfter - mine.rating;
+      change.textContent = d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0';
+      change.classList.add(d > 0 ? 'up' : d < 0 ? 'down' : 'same');
+    } else {
+      change.textContent = 'Unrated';
+      change.classList.add('unrated');
+    }
+    open.append(badge, info, change);
+    open.addEventListener('click', () => {
+      hooks.openReplay(g.id).catch((err) => { $('#history-error').textContent = err.message; });
+    });
+    li.append(open);
+    list.append(li);
+  }
+  if (!history.length) {
+    const li = document.createElement('li');
+    li.className = 'lobby-empty';
+    li.textContent = "No games yet. Games you play while logged in are saved here, and you can replay them move by move.";
+    list.append(li);
+  }
+  $('#history-more').hidden = !historyMore;
+}
+
 async function submitPassword(e) {
   e.preventDefault();
   const form = e.currentTarget;
@@ -651,6 +738,7 @@ export async function init(h) {
   $('#password-form').addEventListener('submit', submitPassword);
   $('#delete-form').addEventListener('submit', submitDelete);
   $('#logout').addEventListener('click', logOut);
+  $('#history-more').addEventListener('click', () => loadHistory(true));
   updateLoginForm();
 
   // Signed in on this device before? Check the token is still good.
