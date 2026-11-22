@@ -11,6 +11,11 @@
   // Opened from the Home Screen / Dock as an installed app (css/style.css, "Installed app").
   if (navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)) {
     root.classList.add('is-app');
+    // Only the installed app reaches the screen's very edges (and pads itself clear of the notch,
+    // rounded corners and home bar: css/style.css). In a browser the page stays inside the
+    // browser's bars, as it always has.
+    var viewport = document.querySelector('meta[name="viewport"]');
+    if (viewport) viewport.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
   }
 
   // The installed app's status bar (and the browser's toolbar on phones) takes its colour from

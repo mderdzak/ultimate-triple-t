@@ -1383,7 +1383,7 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 
 .nav-avatar { display: inline-flex; margin-left: -6px; }
 .account-bar .btn.current .avatar { box-shadow: 0 0 0 1.5px var(--primary-ink); }
-.player .pname .avatar { margin: -3px 0 -2px; vertical-align: -0.3em; }
+.player .pname .avatar { margin: -4px 0 -3px; vertical-align: middle; }
 .dm-who h2 { display: flex; align-items: center; gap: 10px; }
 .friend-item { justify-content: flex-start; }
 .friend-item .friend-info { flex: 1; min-width: 0; }
