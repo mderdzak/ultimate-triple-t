@@ -950,8 +950,10 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
   from { opacity: 0; transform: translateY(6px); }
 }
 
-/* Copy buttons: "Copied ✓" in green for a moment. */
-.btn.copied { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); }
+/* Copy buttons: "Copied", filled in the colour of the outline for a few seconds,
+   then fading back. */
+#copy-link { transition: background-color 0.6s ease, color 0.6s ease; }
+#copy-link.copied { background: var(--line-strong); color: var(--surface); transition: none; }
 
 /* The result: the status line turns into a banner in the winner's colour. */
 .status.result {

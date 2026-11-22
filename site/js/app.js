@@ -178,25 +178,16 @@ $('#leave').addEventListener('click', () => {
   goHome();
 });
 
-// "Copied ✓" for a moment, in green.
+// "Copied" for a few seconds, filled in the colour of the button's outline.
 function flashCopied(button, label) {
   clearTimeout(button.copiedTimer);
-  button.textContent = 'Copied ✓';
+  button.textContent = 'Copied';
   button.classList.add('copied');
   button.copiedTimer = setTimeout(() => {
     button.textContent = label;
     button.classList.remove('copied');
-  }, 1600);
+  }, 3000);
 }
-
-$('#copy-code').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(session.code);
-    flashCopied($('#copy-code'), 'Copy');
-  } catch {
-    $('#copy-code').textContent = 'Copy failed';
-  }
-});
 
 // A link to join.html, which previews in messaging apps as an invitation and then opens
 // the join form with this game's code filled in.
