@@ -42,7 +42,7 @@ export const deleteGame = (code, token) => request('DELETE', `/games/${code}`, {
 
 // ---------- accounts (optional: username and password, no email) ----------
 
-export const register = (username, password) => request('POST', '/auth/register', { username, password });
+export const register = (username, password, avatar) => request('POST', '/auth/register', { username, password, avatar });
 export const login = (username, password) => request('POST', '/auth/login', { username, password });
 export const logout = () => request('POST', '/auth/logout', {});
 export const getMe = () => request('GET', '/me');
@@ -81,7 +81,7 @@ const REPLY_TIMEOUT_MS = 10 * 1000;
 //   message(data)          every message from the server (replies to send() are handled here)
 //   status('live' | 'connecting')
 //   closed(code, reason)   the server ended it for good (GONE / FORBIDDEN): no more reconnecting
-// -> { send(request) -> Promise<reply>, close(), reconnectNow() }
+// -> { send(request) -> Promise<reply>, notify(message), close(), reconnectNow() }
 // `target`: a path, or { path, token } for a connection that needs a token. The token goes in the
 // WebSocket sub-protocol header ("utt.token.<token>"), never in the URL, so it can't end up in a
 // log or the browser history.
@@ -164,6 +164,10 @@ export function connect(target, handlers) {
         waiting.set(id, { resolve, reject, timer });
         ws.send(JSON.stringify({ ...req, id }));
       });
+    },
+    // A message that needs no answer ("typing…"): sent if connected right now, else dropped.
+    notify(message) {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
     },
     close() {
       stopped = true;

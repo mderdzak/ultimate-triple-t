@@ -20,7 +20,8 @@
 //
 // HTTP routes (each answers JSON):
 //   POST   /games              { hostName, guestName, open, side, watchable, rated }  -> { code, token, role, state }
-//                               rated: false makes it unrated even if both players are signed in
+//                               rated: true makes it rated (both players must be signed in: players
+//                               who aren't can't join it); anything else is a friendly, unrated game
 //   GET    /games/:code                                -> { state }   (who's playing, options; never the chat)
 //   POST   /games/:code/join   { name }                -> { token, role, state }
 //   DELETE /games/:code        { token }               -> { deleted: true }   (a player leaving: a forfeit if both are in)
@@ -28,7 +29,7 @@
 //   POST   /games  with { friend: username } (signed in)   a private game only that friend can join;
 //                                                     they get an invitation message
 // Accounts (see accounts.js):
-//   POST   /auth/register  { username, password }  -> { token, user }
+//   POST   /auth/register  { username, password, avatar }  -> { token, user }
 //   POST   /auth/login     { username, password }  -> { token, user }
 //   POST   /auth/logout                            -> { ok }
 //   POST   /auth/logout-all                        -> { ok }        (every device, this one too)
@@ -60,6 +61,8 @@
 //                                     { id, type: 'move', board, cell }, { id, type: 'chat', text } and
 //                                     { id, type: 'draw', action: 'offer' | 'accept' | 'decline' }, and gets
 //                                     { type: 'reply', id, ok: true, ... } or { type: 'reply', id, error, status } back.
+//                                     Also { type: 'typing', typing } (no reply) while typing in the chat: the other
+//                                     player gets { type: 'typing', from, typing }.
 //   /games/:code/live?watch=1         a spectator (watchable games only): the same, without the chat.
 //   /lobby/live                       { type: 'lobby', open, live } now and whenever it changes.
 //   /me/live                          (sign-in token) friends, messages and my rating, pushed live.
@@ -102,6 +105,8 @@ const MAX_CHAT_LENGTH = 500;
 const MAX_CHAT_MESSAGES = 100;
 const CHAT_BURST = 5;                 // at most this many messages...
 const CHAT_BURST_MS = 5 * 1000;       // ...per this long, per player
+const TYPING_BURST = 20;              // "typing…" signals per player...
+const TYPING_BURST_MS = 10 * 1000;    // ...per this long
 const GONE = 4404;                    // socket close codes
 const FORBIDDEN = 4403;
 
@@ -220,7 +225,7 @@ async function accountRoute(request, url, parts, env, ip) {
 
   if (first === 'auth' && method === 'POST' && parts.length === 2) {
     const body = await readJson(request);
-    if (second === 'register') return a.register(body.username, body.password, ip);
+    if (second === 'register') return a.register(body.username, body.password, ip, body.avatar);
     if (second === 'login') return a.login(body.username, body.password, ip);
     if (second === 'logout') return a.logout(token);
     if (second === 'logout-all') return a.logoutEverywhere(token);
@@ -299,9 +304,14 @@ export class Game extends DurableObject {
     if (this.game) return null;
     const open = !friend && body.open === true;
     const watchable = body.watchable === true;
-    const ratedChoice = body.rated !== false; // the host's setting; rated only if both are signed in
+    const ratedChoice = body.rated === true; // the host's setting (unrated unless they ask); rated only if both are signed in
     const hostName = user ? { name: user.username } : cleanName(body.hostName);
     if (hostName.error) return hostName;
+    // Not logged in: you can't play under a name that looks like someone's username.
+    if (!user) {
+      const owner = await accounts(this.env).lookalike(hostName.name);
+      if (owner) return fail(409, `${hostName.name} looks like the username of a player with an account (${owner}). Log in, or pick another name.`);
+    }
     // An open game's opponent names themselves.
     const guestName = friend ? { name: friend.username } : open ? { name: null } : cleanName(body.guestName);
     if (guestName.error) return guestName;
@@ -356,6 +366,8 @@ export class Game extends DurableObject {
     if (reserved && (!user || user.username.toLowerCase() !== reserved.toLowerCase())) {
       return fail(403, `This game is for ${reserved}. Sign in as ${reserved} to join.`);
     }
+    // A rated game is only for players who are logged in.
+    if (!user && hostWantsRated(g)) return fail(403, 'This is a rated game, so only players who are logged in can join. Log in to play it.');
     if (user && g.players[g.host].user && g.players[g.host].user.toLowerCase() === user.username.toLowerCase()) {
       return fail(409, "That's your own game. Send the code to someone else.");
     }
@@ -376,7 +388,15 @@ export class Game extends DurableObject {
       if (typeof name !== 'string' || !name.trim()) return fail(400, 'Enter your name to join');
       const clean = cleanName(name);
       if (clean.error) return clean;
+      const owner = await accounts(this.env).lookalike(clean.name);
+      if (owner) return fail(409, `${clean.name} looks like the username of a player with an account (${owner}). Log in, or pick another name.`);
+      if (g.players[role].tokenHash) return fail(409, 'Someone already joined this game'); // joined while we checked
       g.players[role].name = clean.name;
+    } else if (g.players[role].name && await accounts(this.env).lookalike(g.players[role].name)) {
+      // The host typed a name that looks like someone's username, and whoever joins isn't logged in
+      // as them: they show as a guest, so nobody takes them for that player.
+      if (g.players[role].tokenHash) return fail(409, 'Someone already joined this game');
+      g.players[role].name = `${g.players[role].name.slice(0, MAX_NAME_LENGTH)} (guest)`;
     }
     const token = randomToken();
     g.players[role].tokenHash = await sha256(token);
@@ -476,6 +496,7 @@ export class Game extends DurableObject {
     if (!this.game) { reply(fail(404, 'This game has ended')); ws.close(GONE, 'Game over'); return; }
     if (role !== 'X' && role !== 'O') { reply(fail(403, 'Spectators can only watch')); return; }
 
+    if (msg.type === 'typing') { this.typing(role, msg.typing !== false); return; } // no reply needed
     if (msg.type === 'move') reply(await this.move(role, msg.board, msg.cell));
     else if (msg.type === 'chat') reply(await this.say(role, msg.text));
     else if (msg.type === 'draw') reply(await this.draw(role, msg.action));
@@ -531,6 +552,18 @@ export class Game extends DurableObject {
     // Players only: spectators never get the chat.
     this.broadcast({ type: 'chat', chat: this.chat }, ['X', 'O']);
     return { ok: true, chat: this.chat };
+  }
+
+  // A player started or stopped typing in the chat: tell the other one (never stored).
+  typing(role, typing) {
+    if (this.game.status !== 'active') return;
+    const now = Date.now();
+    const key = `typing:${role}`;
+    const recent = (this.recentChats.get(key) || []).filter((t) => now - t < TYPING_BURST_MS);
+    if (recent.length >= TYPING_BURST) return;
+    recent.push(now);
+    this.recentChats.set(key, recent);
+    this.broadcast({ type: 'typing', from: role, typing }, [otherRole(role)]);
   }
 
   // Draw offers. A player offers; the other accepts (the game ends in a draw) or declines. Making
@@ -838,6 +871,12 @@ function stripServerFields(g) {
   const { lastActivity, hostSeenAt, ratingRecorded, resultRecorded, ratingChange, stakes, drawOffer, drawOfferedAt, historyId,
     ratedCapped, unratedReason, ...rest } = structuredClone(g);
   return rest;
+}
+
+// The host is logged in and chose a rated game, so only logged-in players may join. (Games made
+// before the choice existed have no setting, and count as rated.)
+function hostWantsRated(g) {
+  return g.ratedChoice !== false && Boolean(g.players[g.host].user);
 }
 
 // Rated: the host left it rated, and both players are signed in. (A game reserved for a friend

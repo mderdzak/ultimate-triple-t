@@ -3,7 +3,8 @@
 //
 // Tables
 //   users     id (the username in lower case), username (as typed), password hash + salt + algo,
-//             rating and record (games, wins, losses, draws), profile picture
+//             rating and record (games, wins, losses, draws), profile picture, and `skeleton`:
+//             what the name looks like (rules.js), so nobody can take a look-alike of it
 //   sessions  a SHA-256 hash of each sign-in token (the token itself is only ever on the device)
 //   friends   one row per pair (a < b): 'pending' (requested by `requester`) or 'accepted'
 //   blocks    who has blocked whom: blocked players can't send requests, find you, or join your games
@@ -32,6 +33,8 @@
 //   { type: 'friends', friends, incoming, outgoing, blocked }  my friends list changed
 //   { type: 'message', message }                               a new message to or from me
 //   { type: 'history' }                                        one of my games was saved
+//   { type: 'typing', from, typing }                           a friend started or stopped typing to me
+// and sends { type: 'typing', to, typing } while I type a message to a friend.
 //
 // Ratings are Elo (see rating.js): everyone starts at 1200, and an upset moves more points than an
 // expected result.
@@ -39,7 +42,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { START_RATING, MIN_RATING, stakes as eloStakes, change as eloChange } from './rating.js';
 import { AVATAR_IDS, DEFAULT_AVATAR } from '../../site/js/avatars.js';
-import { checkPassword, USERNAME_RE, isReservedUsername, MAX_PASSWORD } from './passwords.js';
+import { checkPassword, USERNAME_RE, isReservedUsername, MAX_PASSWORD, nameSkeleton } from './passwords.js';
 import { cleanSubscription, makeVapidKeys, sendPush } from './webpush.js';
 
 const MINUTE = 60 * 1000;
@@ -81,6 +84,7 @@ const BURSTS = {
   message: [8, 10 * 1000],               // messages per player
   search: [30, 10 * 1000],               // searches per player
   export: [5, HOUR],                     // data downloads per player
+  typing: [30, 10 * 1000],               // "typing…" signals per player
 };
 
 export class Accounts extends DurableObject {
@@ -135,6 +139,11 @@ export class Accounts extends DurableObject {
     const columns = this.rows('PRAGMA table_info(users)').map((c) => c.name);
     if (!columns.includes('avatar')) this.sql.exec(`ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT '${DEFAULT_AVATAR}'`);
     if (!columns.includes('algo')) this.sql.exec('ALTER TABLE users ADD COLUMN algo INTEGER NOT NULL DEFAULT 1');
+    if (!columns.includes('skeleton')) {
+      this.sql.exec('ALTER TABLE users ADD COLUMN skeleton TEXT');
+      for (const r of this.rows('SELECT id FROM users')) this.sql.exec('UPDATE users SET skeleton = ? WHERE id = ?', nameSkeleton(r.id), r.id);
+    }
+    this.sql.exec('CREATE INDEX IF NOT EXISTS users_skeleton ON users (skeleton)');
     // A secret key for hashing IP addresses in rate limits, made once.
     if (!this.row("SELECT value FROM meta WHERE key = 'ipKey'")) {
       this.sql.exec("INSERT INTO meta (key, value) VALUES ('ipKey', ?)", randomHex(32));
@@ -163,10 +172,12 @@ export class Accounts extends DurableObject {
 
   // ---------- signing up, in and out ----------
 
-  async register(username, password, ip) {
+  // avatar: the profile picture picked while signing up (optional, one of AVATAR_IDS).
+  async register(username, password, ip, avatar) {
     const name = typeof username === 'string' ? username.trim() : '';
     if (!USERNAME_RE.test(name)) return fail(400, 'Usernames are 3 to 20 letters, numbers or _');
     if (isReservedUsername(name)) return fail(400, 'That username is reserved. Pick another one.');
+    const picture = AVATAR_IDS.includes(avatar) ? avatar : DEFAULT_AVATAR;
     const bad = checkPassword(password, name);
     if (bad) return bad;
     const ipKey = await this.ipHash(ip);
@@ -175,17 +186,33 @@ export class Accounts extends DurableObject {
       return fail(429, 'Too many new accounts right now. Try again later.');
     }
     const id = name.toLowerCase();
-    if (this.row('SELECT id FROM users WHERE id = ?', id)) return fail(409, 'That username is taken');
+    const taken = () => this.takenProblem(id);
+    if (taken()) return taken();
     const salt = randomHex(16);
     const pass = await hashPassword(password, salt, CURRENT_ALGO);
     // Checked again after the await: someone else may have taken it meanwhile.
-    if (this.row('SELECT id FROM users WHERE id = ?', id)) return fail(409, 'That username is taken');
-    this.sql.exec('INSERT INTO users (id, username, pass, salt, algo, rating, created) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      id, name, pass, salt, CURRENT_ALGO, START_RATING, Date.now());
+    if (taken()) return taken();
+    this.sql.exec('INSERT INTO users (id, username, pass, salt, algo, rating, created, avatar, skeleton) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, name, pass, salt, CURRENT_ALGO, START_RATING, Date.now(), picture, nameSkeleton(id));
     this.count(`signup:${ipKey}`);
     this.count(`signupday:${ipKey}`);
     this.count('signup:all');
     return { token: await this.newSession(id), user: this.publicUser(id) };
+  }
+
+  // A new username that's taken, or looks like one that is (m1ke and mike): why it can't be used.
+  takenProblem(id) {
+    if (this.row('SELECT id FROM users WHERE id = ?', id)) return fail(409, 'That username is taken');
+    const like = this.lookalike(id);
+    if (like) return fail(409, `That username looks too much like ${like}, another player's. Pick another one.`);
+    return null;
+  }
+
+  // The username of an account whose name looks like `name` (see nameSkeleton), or null.
+  lookalike(name) {
+    const skeleton = nameSkeleton(name);
+    if (!skeleton) return null;
+    return this.row('SELECT username FROM users WHERE skeleton = ? LIMIT 1', skeleton)?.username || null;
   }
 
   async login(username, password, ip) {
@@ -807,7 +834,20 @@ export class Accounts extends DurableObject {
     return upgradeResponse(request, client);
   }
 
-  async webSocketMessage() {} // the page never needs to send anything here
+  // The page sends one thing here: that I'm typing a message to a friend (or stopped). It's
+  // passed on to that friend if they're in the app, and never stored.
+  async webSocketMessage(ws, message) {
+    if (typeof message !== 'string' || message.length > 200) return;
+    let msg;
+    try { msg = JSON.parse(message); } catch { return; }
+    if (!msg || msg.type !== 'typing' || typeof msg.to !== 'string') return;
+    const me = (ws.deserializeAttachment() || {}).user;
+    const to = msg.to.toLowerCase();
+    if (!me || to === me || !this.online(to) || !this.burst(`typing:${me}`, BURSTS.typing)) return;
+    if (!this.areFriends(me, to) || this.blockedBetween(me, to)) return;
+    const from = this.publicUser(me)?.username;
+    if (from) this.push(to, { type: 'typing', from, typing: msg.typing !== false });
+  }
 
   async webSocketClose(ws, code) {
     try { ws.close(code === 1005 || code === 1006 ? 1000 : code, 'Bye'); } catch {}

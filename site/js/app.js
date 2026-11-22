@@ -1,9 +1,9 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=15'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=9';
+import * as api from './api.js?v=16'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=10';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=1';
-import { initWhatsNew } from './whatsnew.js?v=1';
+import { initWhatsNew } from './whatsnew.js?v=2';
 import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
@@ -15,6 +15,8 @@ const BASE_TITLE = document.title;
 const WIDE_LAYOUT = '(min-width: 1000px)'; // keep in sync with css/style.css
 const RULES_SCREENS = ['home', 'game']; // where "How to play" is shown
 const NOTICE_MS = 8000;
+const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
+const TYPING_SEND_MS = 3000;  // while you type, "I'm typing" is sent again this often
 
 // You can play several games at once. Each one keeps its own live connection while the app is
 // open, so moves in a game you're not looking at still arrive (and pop up at the top of the
@@ -30,6 +32,8 @@ const NOTICE_MS = 8000;
 //   busy         a move is being submitted
 //   drawBusy     a draw offer or answer is being sent
 //   view         looking back through the moves: the move number shown, or null for now
+//   theyType     the opponent is typing in the chat (a timer that clears it), or null
+//   typingSentAt when I last told the opponent I'm typing (0: I'm not)
 const games = new Map(); // code -> record, for the games you're playing (not watching)
 let cur = null;          // the game on screen, if any (one of `games`, or one you're watching)
 
@@ -42,6 +46,7 @@ function gameRecord(session, state = null) {
   const g = {
     session, state, live: null, connection: 'connecting', spectators: null,
     chat: [], outbox: [], unseen: 0, pending: null, busy: false, drawBusy: false, view: null, positions: null,
+    theyType: null, typingSentAt: 0,
   };
   // Resolves once the server has said what the game looks like (or that it's gone).
   g.ready = new Promise((resolve) => { g.markReady = resolve; });
@@ -230,11 +235,12 @@ function updateStartForm() {
   const sideText = side === 'X' ? 'You play X and go first.'
     : side === 'O' ? `You play O, and ${who} plays X and goes first.`
     : 'X or O is picked at random when your opponent joins. X goes first.';
+  const ratedText = rated ? ' It\'s rated, so only a player who is logged in can join.' : '';
   const shareText = anyone
-    ? `Your game is listed in the lobby until someone joins. You also get a code you can send.${rated ? ' Rated if they are logged in.' : ''}`
+    ? `Your game is listed in the lobby until someone joins. You also get a code you can send.${ratedText}`
     : friend
       ? `${friend.username} gets an invitation in their messages. Only they can join${rated ? ', and the game is rated' : ''}.`
-      : `You'll get a 6-digit code to send to ${who}.${rated ? ' Rated if they are logged in.' : ''}`;
+      : `You'll get a 6-digit code to send to ${who}.${ratedText}`;
   $('#start-hint').textContent = `${sideText} ${shareText}`;
 }
 
@@ -444,6 +450,7 @@ function onServerMessage(g, msg) {
     g.session.role = msg.you;
     saveGames();
   }
+  if (msg.type === 'typing' && !g.session.watching && msg.from !== g.session.role) setTheyType(g, msg.typing !== false);
   if (msg.chat && !g.session.watching) mergeChat(g, msg.chat);
   if (msg.state) applyState(g, msg.state);
 }
@@ -1399,6 +1406,7 @@ function mergeChat(g, list) {
   const known = g.chat.length ? g.chat[g.chat.length - 1].id : 0;
   const fresh = list.filter((m) => m.id > known && m.from !== g.session.role);
   const first = !g.chatLoaded; // the messages already there when the connection opened
+  if (fresh.length) setTheyType(g, false); // their message arrived: they've stopped typing
   g.chat = list;
   g.chatLoaded = true;
   if (fresh.length && !first && document.hidden) {
@@ -1456,8 +1464,42 @@ function renderChat(all = false) {
   else log.scrollTop = previousTop;
   if (all) { $('#chat-error').textContent = ''; $('#game-error').textContent = ''; }
 
+  renderTyping();
   updateChatEnabled();
 }
+
+// "Bob is typing" under the chat of the game on screen.
+function renderTyping() {
+  const el = $('#chat-typing');
+  el.replaceChildren();
+  if (!cur || cur.session.watching || !cur.theyType || !cur.state) return;
+  const dots = document.createElement('span');
+  dots.className = 'typing-dots';
+  dots.setAttribute('aria-hidden', 'true');
+  dots.append(document.createElement('i'), document.createElement('i'), document.createElement('i'));
+  el.append(dots, `${cur.state.players[opponentRole(cur)].name || 'Your opponent'} is typing`);
+}
+
+function setTheyType(g, typing) {
+  clearTimeout(g.theyType);
+  g.theyType = typing ? setTimeout(() => setTheyType(g, false), TYPING_SHOW_MS) : null;
+  if (g === cur) renderTyping();
+}
+
+// Tell the opponent I'm typing (again every few seconds while I am), or that I stopped.
+function sendTyping(g, on) {
+  if (!g || !g.live || g.session.watching) return;
+  if (on) {
+    if (Date.now() - g.typingSentAt < TYPING_SEND_MS) return;
+    g.typingSentAt = Date.now();
+    g.live.notify({ type: 'typing', typing: true });
+  } else if (g.typingSentAt) {
+    g.typingSentAt = 0;
+    g.live.notify({ type: 'typing', typing: false });
+  }
+}
+$('#chat-input').addEventListener('input', (e) => sendTyping(cur, Boolean(e.target.value.trim())));
+$('#chat-input').addEventListener('blur', () => sendTyping(cur, false));
 
 // Chat closes when the game ends.
 function updateChatEnabled() {
@@ -1475,6 +1517,7 @@ $('#chat-form').addEventListener('submit', async (e) => {
   if (!text || !g || g.session.watching || g.state?.status !== 'active' || !g.live) return;
   input.value = '';
   $('#chat-error').textContent = '';
+  g.typingSentAt = 0; // the message itself tells them I stopped typing
 
   const local = {
     id: `local-${++localId}`,
@@ -1536,10 +1579,18 @@ async function showJoinInvite(code) {
   else if (s.players[guestRole].joined) $('#join-error').textContent = 'Someone already joined this game.';
   else if (reserved && (!social.signedIn() || me.username.toLowerCase() !== reserved.toLowerCase())) {
     $('#join-error').textContent = `This game is for ${reserved}. Log in as ${reserved} to join.`;
+  } else if (wantsRated(s) && !social.signedIn()) {
+    $('#join-error').textContent = 'This is a rated game, so only players who are logged in can join. Log in to play it.';
   } else if (s.open && !social.signedIn()) {
     $('#join-name-field').hidden = false;
     $('#join-form').name.focus();
   }
+}
+
+// The host is logged in and made it a rated game: players who aren't logged in can't join.
+function wantsRated(s) {
+  const host = s.players[s.host === 'O' ? 'O' : 'X'];
+  return Boolean(host.account) && s.ratedChoice !== false;
 }
 
 // The box on the join screen: who invited you, both sides, and whether others can watch.
@@ -1615,7 +1666,7 @@ function renderJoinDetails(s, hostRole, guestRole) {
   if (!s.players[hostRole].account) setting('Unrated', `${host} isn't logged in, so ratings don't change`);
   else if (!ratedChoice) setting('Unrated', `${host} made this a friendly game: ratings don't change`);
   else if (social.signedIn()) setting('Rated', 'Both your ratings change when it ends');
-  else setting('Rated', "You're not logged in, so it won't count. Log in to play it rated");
+  else setting('Rated', 'Only players who are logged in can join. Log in to play it');
   box.hidden = false;
 }
 
@@ -1728,6 +1779,10 @@ function renderLobby({ open, live }) {
     const meta = `${sides} · ${g.rated ? 'rated' : 'unrated'} · waiting ${minutesAgo(g.createdAt)}`;
     if (games.has(g.code)) { // your own game, waiting for someone
       openList.append(lobbyItem(names, `Your game · ${meta.split(' · ').slice(1).join(' · ')}`, 'Open', false, () => openGame(games.get(g.code))));
+      continue;
+    }
+    if (g.rated && !social.signedIn()) { // rated: logged-in players only
+      openList.append(lobbyItem(names, `${meta} · log in to play`, 'Log in', false, () => social.openLogin()));
       continue;
     }
     openList.append(lobbyItem(names, meta, 'Play', true, () => {
