@@ -2,14 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ultimate Tic Tac Toe</title>
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <script src="js/theme.js?v=1"></script>
+  <!-- Installed app (Add to Home Screen / Add to Dock): name, icon, its own window with no browser
+       bars, and the status bar coloured like the page (js/theme.js keeps it in step with the
+       light/dark switch). -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Ultimate TTT">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#15140f" media="(prefers-color-scheme: dark)">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <script src="js/theme.js?v=2"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=35">
+  <link rel="stylesheet" href="css/style.css?v=37">
 </head>
 <body>
   <main class="app">
@@ -317,6 +328,12 @@
         <div class="avatar-picker" id="avatar-picker" role="radiogroup" aria-labelledby="avatar-heading"></div>
         <p class="error" id="avatar-error" role="alert"></p>
       </section>
+      <section class="avatar-card notify-card" aria-labelledby="notify-heading">
+        <h3 class="lobby-heading" id="notify-heading">Notifications</h3>
+        <p class="hint" id="notify-text"></p>
+        <div class="row"><button class="btn btn-small" id="notify-toggle" type="button" hidden></button></div>
+        <p class="error" id="notify-error" role="alert"></p>
+      </section>
       <p class="hint">Games are rated when both players are logged in. Everyone starts at 1200. Beating a higher-rated player gains more, and losing to a lower-rated one costs more.</p>
       <h3 class="lobby-heading history-heading">Game history</h3>
       <ul class="lobby-list" id="history-list"></ul>
@@ -382,6 +399,6 @@
     <svg width="20" height="20" class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
     <svg width="20" height="20" class="icon-moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
   </button>
-  <script type="module" src="js/app.js?v=34"></script>
+  <script type="module" src="js/app.js?v=35"></script>
 </body>
 </html>

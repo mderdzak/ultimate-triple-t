@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Offline · Ultimate Tic Tac Toe</title>
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#15140f" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="fonts/fonts.css?v=1">
+  <link rel="stylesheet" href="css/offline.css?v=1">
+</head>
+<body>
+  <!-- Shown by the app (sw.js) when it's opened with no internet connection. -->
+  <main>
+    <img src="icons/icon-192.png" width="96" height="96" alt="">
+    <h1>You're offline</h1>
+    <p>Ultimate Tic Tac Toe needs an internet connection to play, chat and see your friends.</p>
+    <p>Check your Wi-Fi or mobile data, then try again.</p>
+    <a class="btn" id="retry" href="./">Try again</a>
+  </main>
+  <script src="js/offline.js?v=1"></script>
+</body>
+</html>

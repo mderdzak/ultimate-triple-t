@@ -22,6 +22,10 @@ The site only runs its own code (strict Content-Security-Policy with Trusted Typ
 
 Setup, running locally and cost: see [`server/README.md`](server/README.md). Both deploy automatically from `main`.
 
+## Install it as an app
+
+On iPhone or iPad, open the site in Safari, tap **Share** and **Add to Home Screen**. On a Mac, use Safari's **File → Add to Dock**. On Android or Chrome, use **Install app**. You get its own icon and a full-screen window with no browser bars, kept clear of the notch, rounded corners and home bar. It opens fast, shows a proper screen with no connection (and comes back by itself), and can notify you when a friend messages you or invites you to a game, even when it's closed. Turn notifications on from the account page; on iPhone that works once it's on the Home Screen (iOS 16.4 or later). The pieces are `site/manifest.webmanifest`, `site/icons/`, `site/sw.js`, `site/js/pwa.js`, `site/js/push.js` and `server/src/webpush.js`.
+
 ## Accounts (optional)
 
 Anyone can still play by typing a name. Logging in adds:

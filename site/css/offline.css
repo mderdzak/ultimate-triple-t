@@ -1,0 +1,31 @@
+/* The "You're offline" screen (offline.html), shown by the app with no connection. */
+:root { --bg: #f6f4ef; --ink: #1d1b18; --muted: #6b665d; --primary: #1d1b18; --primary-ink: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15140f; --ink: #f1ede4; --muted: #a39d90; --primary: #f1ede4; --primary-ink: #15140f; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  background: var(--bg);
+  color: var(--ink);
+  font: 17px/1.5 "Source Serif 4", "Iowan Old Style", Georgia, serif;
+  text-align: center;
+  -webkit-tap-highlight-color: transparent;
+}
+main { max-width: 340px; display: grid; justify-items: center; gap: 4px; }
+img { border-radius: 22px; margin-bottom: 12px; box-shadow: 0 6px 20px -8px rgba(0, 0, 0, .4); }
+h1 { margin: 0 0 6px; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
+p { margin: 0 0 8px; color: var(--muted); }
+.btn {
+  margin-top: 14px;
+  padding: 12px 28px;
+  border-radius: 10px;
+  background: var(--primary);
+  color: var(--primary-ink);
+  font-weight: 600;
+  text-decoration: none;
+}

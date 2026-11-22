@@ -10,9 +10,11 @@
 //   messages  messages between friends: text, or an invitation to a game (code)
 //   games     every finished game with at least one signed-in player: who played, the result,
 //             the rating changes and all the moves, for the game history and replays
+//   push_subs devices that asked for notifications (a push-service address and that device's
+//             public keys), each tied to the sign-in that asked: logging out stops them
 //   limits    rate-limit counters that survive restarts (keys use a keyed hash of an IP address,
 //             never the address itself)
-//   meta      this object's own secrets (the key for those IP hashes)
+//   meta      this object's own secrets (the key for those IP hashes, the push signing key)
 //
 // Passwords: PBKDF2-HMAC-SHA256 with a random 16-byte salt per user. Workers allow at most 100,000
 // rounds per call, so algo 2 chains six calls (600,000 rounds, OWASP's current recommendation for
@@ -38,6 +40,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { START_RATING, MIN_RATING, stakes as eloStakes, change as eloChange } from './rating.js';
 import { AVATAR_IDS, DEFAULT_AVATAR } from '../../site/js/avatars.js';
 import { checkPassword, USERNAME_RE, isReservedUsername, MAX_PASSWORD } from './passwords.js';
+import { cleanSubscription, makeVapidKeys, sendPush } from './webpush.js';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -60,6 +63,8 @@ const MAX_BLOCKS = 500;
 const LEADERBOARD_SIZE = 25;
 const RATED_PER_PAIR_PER_DAY = 5;        // more rated games than this between two players: unrated
 const CLEANUP_EVERY_MS = 6 * HOUR;
+const MAX_PUSH_DEVICES = 10;             // per player; the oldest are dropped
+const PUSH_SUBJECT = 'https://ultimate-ttt.mkoinvent.com'; // who push services can contact about our pushes
 
 // Rate limits: [how many, per how long]. "Persistent" ones are kept in SQLite and survive
 // restarts and deploys; short bursts are kept in memory.
@@ -120,6 +125,11 @@ export class Accounts extends DurableObject {
       CREATE TABLE IF NOT EXISTS limits (key TEXT NOT NULL, at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS limits_key ON limits (key, at);
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS push_subs (
+        endpoint TEXT PRIMARY KEY, user TEXT NOT NULL, session TEXT NOT NULL,
+        p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs (user);
     `);
     // Columns added after the first version.
     const columns = this.rows('PRAGMA table_info(users)').map((c) => c.name);
@@ -134,6 +144,11 @@ export class Accounts extends DurableObject {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
       if (!(await ctx.storage.getAlarm())) await ctx.storage.setAlarm(Date.now() + CLEANUP_EVERY_MS);
+      // The key that signs our notifications, made once. Its private half never leaves here.
+      if (!this.row("SELECT value FROM meta WHERE key = 'vapid'")) {
+        this.sql.exec("INSERT INTO meta (key, value) VALUES ('vapid', ?)", JSON.stringify(await makeVapidKeys()));
+      }
+      this.vapid = JSON.parse(this.row("SELECT value FROM meta WHERE key = 'vapid'").value);
     });
   }
 
@@ -142,6 +157,7 @@ export class Accounts extends DurableObject {
     const now = Date.now();
     this.sql.exec('DELETE FROM sessions WHERE used < ? OR created < ?', now - SESSION_IDLE_MS, now - SESSION_MAX_MS);
     this.sql.exec('DELETE FROM limits WHERE at < ?', now - DAY);
+    this.sql.exec('DELETE FROM push_subs WHERE session NOT IN (SELECT hash FROM sessions)');
     await this.ctx.storage.setAlarm(now + CLEANUP_EVERY_MS);
   }
 
@@ -203,7 +219,11 @@ export class Accounts extends DurableObject {
   }
 
   async logout(token) {
-    if (typeof token === 'string' && token) this.sql.exec('DELETE FROM sessions WHERE hash = ?', await sha256(token));
+    if (typeof token === 'string' && token) {
+      const hash = await sha256(token);
+      this.sql.exec('DELETE FROM sessions WHERE hash = ?', hash);
+      this.sql.exec('DELETE FROM push_subs WHERE session = ?', hash);
+    }
     return { ok: true };
   }
 
@@ -212,6 +232,7 @@ export class Accounts extends DurableObject {
     const me = await this.auth(token);
     if (!me) return unauthorized();
     this.sql.exec('DELETE FROM sessions WHERE user = ?', me);
+    this.sql.exec('DELETE FROM push_subs WHERE user = ?', me);
     for (const ws of this.ctx.getWebSockets(me)) {
       try { ws.close(4401, 'Logged out'); } catch {}
     }
@@ -253,6 +274,7 @@ export class Accounts extends DurableObject {
     const blockedMe = this.rows('SELECT blocker FROM blocks WHERE blocked = ?', me).map((r) => r.blocker);
     this.sql.exec('DELETE FROM users WHERE id = ?', me);
     this.sql.exec('DELETE FROM sessions WHERE user = ?', me);
+    this.sql.exec('DELETE FROM push_subs WHERE user = ?', me);
     this.sql.exec('DELETE FROM friends WHERE a = ? OR b = ?', me, me);
     this.sql.exec('DELETE FROM blocks WHERE blocker = ? OR blocked = ?', me, me);
     this.sql.exec('DELETE FROM messages WHERE sender = ? OR recipient = ?', me, me);
@@ -616,6 +638,16 @@ export class Accounts extends DurableObject {
     this.push(me, { type: 'message', message });
     this.push(other, { type: 'message', message });
     this.pushFriends(other); // their unread count
+    // Not in the app right now: a notification on their phone or computer, if they turned them on.
+    if (!this.online(other)) {
+      const from = message.from;
+      this.ctx.waitUntil(this.notify(other, {
+        title: from,
+        body: code ? 'Invited you to a game' : body.length > 140 ? `${body.slice(0, 139)}…` : body,
+        url: `./?dm=${encodeURIComponent(from)}`,
+        tag: `dm-${from}`,
+      }));
+    }
     return { message };
   }
 
@@ -631,6 +663,44 @@ export class Accounts extends DurableObject {
   publicMessage(m) {
     const name = (id) => this.row('SELECT username FROM users WHERE id = ?', id)?.username || id;
     return { id: m.id, from: name(m.sender), to: name(m.recipient), text: m.body, code: m.code || null, at: new Date(m.at).toISOString(), read: Boolean(m.read) };
+  }
+
+  // ---------- notifications ----------
+
+  // The public half of our push signing key, which pages need to subscribe.
+  pushKey() {
+    return { key: this.vapid.publicKey };
+  }
+
+  // This device wants notifications: remember its push address, tied to this sign-in.
+  async subscribePush(token, subscription) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    const sub = cleanSubscription(subscription);
+    if (!sub) return fail(400, "That browser's notification address isn't one we can use");
+    const session = await sha256(token);
+    this.sql.exec(`INSERT OR REPLACE INTO push_subs (endpoint, user, session, p256dh, auth, created) VALUES (?, ?, ?, ?, ?, ?)`,
+      sub.endpoint, me, session, sub.p256dh, sub.auth, Date.now());
+    this.sql.exec(`DELETE FROM push_subs WHERE user = ? AND endpoint NOT IN
+      (SELECT endpoint FROM push_subs WHERE user = ? ORDER BY created DESC LIMIT ?)`, me, me, MAX_PUSH_DEVICES);
+    return { ok: true };
+  }
+
+  async unsubscribePush(token, endpoint) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    this.sql.exec('DELETE FROM push_subs WHERE user = ? AND endpoint = ?', me, String(endpoint || ''));
+    return { ok: true };
+  }
+
+  // Send a notification to every device of `id` that asked for them and is still signed in.
+  async notify(id, data) {
+    const subs = this.rows(`SELECT p.endpoint, p.p256dh, p.auth FROM push_subs p
+      JOIN sessions s ON s.hash = p.session WHERE p.user = ?`, id);
+    await Promise.all(subs.map(async (sub) => {
+      const result = await sendPush(sub, data, this.vapid, PUSH_SUBJECT).catch(() => 'failed');
+      if (result === 'gone') this.sql.exec('DELETE FROM push_subs WHERE endpoint = ?', sub.endpoint);
+    }));
   }
 
   // ---------- your data ----------
@@ -658,6 +728,8 @@ export class Accounts extends DurableObject {
         games: gameRows.map((r) => this.publicGame(r, me, true)),
         signIns: this.rows('SELECT created, used FROM sessions WHERE user = ? ORDER BY used DESC', me)
           .map((s) => ({ started: iso(s.created), lastUsed: iso(s.used) })),
+        notificationDevices: this.rows('SELECT created FROM push_subs WHERE user = ? ORDER BY created DESC', me)
+          .map((p) => ({ turnedOn: iso(p.created) })),
       },
     };
   }

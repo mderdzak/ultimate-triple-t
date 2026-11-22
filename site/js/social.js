@@ -12,7 +12,8 @@
 //   currentGameCode() -> code | null
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=14';
+import * as api from './api.js?v=15';
+import * as push from './push.js?v=1';
 import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername } from './rules.js?v=1';
 
@@ -63,11 +64,13 @@ function signedInAs(newToken, newUser) {
   api.setAuthToken(token);
   saveAuth();
   connectLive();
+  push.relink();
   renderNav();
   hooks.changed();
 }
 
 function signOutLocally() {
+  push.turnOff(false); // a shared phone shouldn't keep getting this account's notifications
   token = null;
   me = null;
   friendData = { friends: [], incoming: [], outgoing: [], blocked: [] };
@@ -102,6 +105,7 @@ function onLive(msg) {
     hooks.changed();
   } else if (msg.type === 'friends') {
     friendData = toFriendData(msg);
+    if (pendingDm && friendNamed(pendingDm)) { const name = pendingDm; pendingDm = null; openDm(name); }
     renderNav();
     renderFriendOptions();
     if (screen === 'friends') renderFriends();
@@ -194,7 +198,7 @@ export function onShow(name) {
   if (name === 'friends' || name === 'dm') $('#go-friends').classList.add('current');
   if (name === 'account' || name === 'replay') $('#go-account').classList.add('current');
   if (name === 'login') $('#go-login').classList.add('current');
-  if (name === 'account' && signedIn()) { renderAccount(); loadHistory(); }
+  if (name === 'account' && signedIn()) { renderAccount(); loadHistory(); renderNotifications(); }
 }
 
 function showScreen(name) {
@@ -781,6 +785,59 @@ function renderAccount() {
   stat(me.draws, me.draws === 1 ? 'Draw' : 'Draws');
 }
 
+// ---------- notifications ----------
+
+// Opened from a notification (js/pwa.js): show that conversation, waiting for the friends list
+// if it hasn't arrived yet.
+let pendingDm = null;
+export function openDmSoon(username) {
+  if (!signedIn() && !token) return;
+  if (friendNamed(username)) openDm(username);
+  else pendingDm = username;
+}
+
+async function renderNotifications(keepError = false) {
+  const text = $('#notify-text');
+  const toggle = $('#notify-toggle');
+  if (!keepError) $('#notify-error').textContent = '';
+  const about = 'Get a notification when a friend messages you or invites you to a game, even when the app is closed.';
+  if (!push.supported()) {
+    toggle.hidden = true;
+    text.textContent = push.isIos() && !push.isInstalledApp()
+      ? 'To get notifications on iPhone or iPad, add this game to your Home Screen: tap the Share button, then "Add to Home Screen". Open it from there and turn notifications on here.'
+      : "This browser can't show notifications.";
+    return;
+  }
+  if (push.permission() === 'denied') {
+    toggle.hidden = true;
+    text.textContent = 'Notifications are blocked for this site. Allow them in your settings to turn them on.';
+    return;
+  }
+  const on = await push.isOn();
+  text.textContent = on ? `On for this device. ${about.replace('Get a notification', "You'll get a notification")}` : about;
+  toggle.hidden = false;
+  toggle.textContent = on ? 'Turn off notifications' : 'Turn on notifications';
+  toggle.dataset.on = on ? '1' : '';
+}
+
+async function toggleNotifications() {
+  const toggle = $('#notify-toggle');
+  toggle.disabled = true;
+  $('#notify-error').textContent = '';
+  try {
+    if (toggle.dataset.on) await push.turnOff();
+    else await push.turnOn();
+  } catch (err) {
+    // Our own explanations are plain Errors; the browser's (DOMException) are technical.
+    $('#notify-error').textContent = err instanceof DOMException || !err?.message
+      ? "Couldn't turn on notifications on this device. Try again in a moment."
+      : err.message;
+  } finally {
+    toggle.disabled = false;
+    if (screen === 'account') renderNotifications(true);
+  }
+}
+
 // ---------- profile picture ----------
 
 // A grid of the pictures (and letter colours) to choose from. Picking one saves it at once.
@@ -1003,6 +1060,7 @@ export async function init(h) {
   $('#dm-remove').addEventListener('click', removeDmFriend);
   $('#dm-block').addEventListener('click', blockDmFriend);
   $('#export-data').addEventListener('click', downloadData);
+  $('#notify-toggle').addEventListener('click', toggleNotifications);
   $('#logout-all').addEventListener('click', logOutEverywhere);
   $('#login-form').password.addEventListener('input', updatePasswordFeedback);
   $('#login-form').username.addEventListener('input', updatePasswordFeedback);

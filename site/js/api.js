@@ -46,6 +46,9 @@ export const register = (username, password) => request('POST', '/auth/register'
 export const login = (username, password) => request('POST', '/auth/login', { username, password });
 export const logout = () => request('POST', '/auth/logout', {});
 export const getMe = () => request('GET', '/me');
+export const getPushKey = () => request('GET', '/push/key');
+export const subscribePush = (subscription) => request('POST', '/me/push', { subscription });
+export const unsubscribePush = (endpoint) => request('DELETE', '/me/push', { endpoint });
 export const logoutEverywhere = () => request('POST', '/auth/logout-all', {});
 export const exportData = () => request('GET', '/me/export');
 export const blockUser = (username) => request('POST', '/blocks', { username });
