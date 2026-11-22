@@ -9,6 +9,17 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-22.3',
+    date: '2026-11-22',
+    items: [
+      ['See when someone is typing', 'In your messages with a friend and in a game\'s chat, "… is typing" shows while the other person writes. Your friends list shows "typing…" beside a friend who\'s writing to you.'],
+      ['Pick your picture when you sign up', 'Creating an account now lets you choose your profile picture straight away. You can still change it on your account page.'],
+      ['Games are friendly unless you choose rated', 'New games start unrated. Tick "Rated game" when you start one if you want ratings to change.'],
+      ['Rated games are for logged-in players', 'Players who aren\'t logged in can no longer join a rated game. The join screen and the lobby tell them to log in first.'],
+      ['No copying usernames', 'New usernames can\'t look like someone else\'s (like "m1ke" when there\'s a "mike"), and players who aren\'t logged in can\'t play under a name that looks like a player\'s username.'],
+    ],
+  },
+  {
     id: '2026-11-22.2',
     date: '2026-11-22',
     items: [

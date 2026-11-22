@@ -1624,3 +1624,38 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 .whatsnew-items li::marker { color: var(--play); }
 .whatsnew-items strong { display: block; }
 .whatsnew-items span { color: var(--muted); font-size: 15px; }
+
+/* ---------- "… is typing" (game chat and messages) ---------- */
+
+.typing-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  margin: 4px 2px 0;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--muted);
+}
+.typing-dots { display: inline-flex; gap: 3px; }
+.typing-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: typing-dot 1.2s infinite ease-in-out;
+}
+.typing-dots i:nth-child(2) { animation-delay: .15s; }
+.typing-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes typing-dot {
+  0%, 60%, 100% { opacity: .3; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing-dots i { animation: none; opacity: .6; }
+}
+/* In the friends list: "typing…" instead of online. */
+.meta.is-typing { color: var(--ok); font-style: italic; }
+
+/* Creating an account: pick a profile picture. */
+.signup-avatar .avatar-picker { margin-top: 6px; }

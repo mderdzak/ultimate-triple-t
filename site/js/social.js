@@ -13,13 +13,15 @@
 //   openGame(code)           open one of your games, or else the join screen for that game
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=15';
-import * as push from './push.js?v=1';
+import * as api from './api.js?v=16';
+import * as push from './push.js?v=2';
 import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
-import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername } from './rules.js?v=1';
+import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername } from './rules.js?v=2';
 
 const AUTH_KEY = 'utt-auth';
 const TOAST_MS = 6000;
+const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
+const TYPING_SEND_MS = 3000;  // while you type, "I'm typing" is sent again this often
 
 let hooks = null;
 let token = null;
@@ -121,6 +123,8 @@ function onLive(msg) {
     friendEventToast(msg.kind, String(msg.from));
   } else if (msg.type === 'friend-game' && /^\d{6}$/.test(String(msg.code))) {
     friendGameToast(String(msg.from), String(msg.code));
+  } else if (msg.type === 'typing' && typeof msg.from === 'string') {
+    setTyping(msg.from, msg.typing !== false);
   } else if (msg.type === 'history') {
     if (screen === 'account') loadHistory(); // a game just finished
   }
@@ -129,6 +133,7 @@ function onLive(msg) {
 function onMessage(m) {
   const mine = m.from.toLowerCase() === me?.username.toLowerCase();
   const other = mine ? m.to : m.from;
+  if (!mine) setTyping(m.from, false); // their message arrived: they've stopped typing
   if (screen === 'dm' && dmWith && other.toLowerCase() === dmWith.toLowerCase()) {
     if (!dmMessages.some((x) => x.id === m.id)) dmMessages.push(m);
     renderDm();
@@ -145,6 +150,52 @@ document.addEventListener('visibilitychange', () => {
   if (live) live.reconnectNow();
   if (screen === 'dm' && dmWith) api.markRead(dmWith).catch(() => {});
 });
+
+// ---------- "typing…" ----------
+
+// Friends typing a message to me right now (lower-case name -> timer that clears it), shown in
+// the conversation and in the friends list.
+const typingFrom = new Map();
+const isTyping = (name) => typingFrom.has(String(name).toLowerCase());
+
+function setTyping(from, typing) {
+  const key = from.toLowerCase();
+  clearTimeout(typingFrom.get(key));
+  if (typing) typingFrom.set(key, setTimeout(() => setTyping(from, false), TYPING_SHOW_MS));
+  else if (!typingFrom.delete(key)) return; // wasn't shown anyway
+  if (screen === 'friends') renderFriends();
+  if (screen === 'dm') renderDmTyping();
+}
+
+function renderDmTyping() {
+  const el = $('#dm-typing');
+  el.replaceChildren();
+  if (!dmWith || !isTyping(dmWith)) return;
+  const dots = document.createElement('span');
+  dots.className = 'typing-dots';
+  dots.setAttribute('aria-hidden', 'true');
+  dots.append(document.createElement('i'), document.createElement('i'), document.createElement('i'));
+  el.append(dots, `${dmWith} is typing`);
+}
+
+// Tell the friend I'm writing to that I'm typing (again every few seconds while I am), or that I
+// stopped (cleared the box, or left the conversation).
+let typingTo = null;
+let typingSentAt = 0;
+function sendTyping(on) {
+  if (!live) return;
+  if (on && dmWith) {
+    if (typingTo === dmWith && Date.now() - typingSentAt < TYPING_SEND_MS) return;
+    if (typingTo && typingTo !== dmWith) live.notify({ type: 'typing', to: typingTo, typing: false });
+    typingTo = dmWith;
+    typingSentAt = Date.now();
+    live.notify({ type: 'typing', to: dmWith, typing: true });
+  } else if (!on && typingTo) {
+    live.notify({ type: 'typing', to: typingTo, typing: false });
+    typingTo = null;
+    typingSentAt = 0;
+  }
+}
 
 // ---------- toasts: a new message while you're elsewhere ----------
 
@@ -259,6 +310,7 @@ function inviteError(err) {
 
 // Called by app.js whenever the screen changes.
 export function onShow(name) {
+  if (name !== 'dm') sendTyping(false);
   screen = name;
   if (name !== 'dm') { dmWith = null; dmMessages = []; dmOutbox = []; }
   if (name !== 'friends') { hideSearch(); $('#friend-search-input').value = ''; }
@@ -323,6 +375,8 @@ function updatePasswordFeedback() {
 function updateLoginForm() {
   const form = $('#login-form');
   const register = loginMode() === 'register';
+  $('#signup-avatar-field').hidden = !register;
+  if (register) renderSignupPicker();
   $('#login-title').textContent = register ? 'Create an account' : 'Log in';
   $('#login-submit').textContent = register ? 'Create account' : 'Log in';
   $('#confirm-field').hidden = !register;
@@ -336,6 +390,7 @@ function updateLoginForm() {
 export function openLogin(mode = 'login') {
   const form = $('#login-form');
   form.reset();
+  signupAvatar = DEFAULT_AVATAR;
   form.mode.value = mode;
   $('#login-error').textContent = '';
   updateLoginForm();
@@ -362,7 +417,7 @@ async function submitLogin(e) {
   const button = $('#login-submit');
   button.disabled = true;
   try {
-    const { token: t, user: u } = register ? await api.register(username, password) : await api.login(username, password);
+    const { token: t, user: u } = register ? await api.register(username, password, signupAvatar) : await api.login(username, password);
     form.reset();
     signedInAs(t, u);
     hooks.back();
@@ -375,7 +430,7 @@ async function submitLogin(e) {
 
 // ---------- friends ----------
 
-function friendsItem({ user: u, name, online, meta, buttons, onOpen }) {
+function friendsItem({ user: u, name, online, meta, buttons, onOpen, typing = false }) {
   const li = document.createElement('li');
   li.className = 'lobby-item friend-item';
   const pic = avatarEl(u, '36px');
@@ -394,7 +449,7 @@ function friendsItem({ user: u, name, online, meta, buttons, onOpen }) {
   }
   names.append(name);
   const m = document.createElement('div');
-  m.className = 'meta';
+  m.className = `meta${typing ? ' is-typing' : ''}`;
   m.textContent = meta;
   info.append(names, m);
   const row = document.createElement('div');
@@ -457,7 +512,8 @@ function renderFriends() {
       user: f,
       name: f.username,
       online: f.online,
-      meta: `${f.rating} · ${f.online ? 'online' : 'offline'}`,
+      meta: isTyping(f.username) ? `${f.rating} · typing…` : `${f.rating} · ${f.online ? 'online' : 'offline'}`,
+      typing: isTyping(f.username),
       onOpen: () => openDm(f.username),
       buttons: [
         button('Play', false, () => hooks.playFriend(f.username)),
@@ -662,6 +718,7 @@ export async function openDm(username, errorText = '') {
   $('#dm-input').value = '';
   renderDmHead();
   renderDm();
+  renderDmTyping();
   try {
     const { messages, hasMore } = await api.getMessages(f.username);
     if (dmWith !== f.username) return;
@@ -777,6 +834,7 @@ async function submitDm(e) {
   if (!text || !dmWith) return;
   input.value = '';
   $('#dm-error').textContent = '';
+  typingTo = null; // the message itself tells them I stopped typing
   const local = { id: `local-${++localId}`, from: me.username, text, pending: true, afterId: dmMessages.length ? dmMessages[dmMessages.length - 1].id : 0 };
   dmOutbox.push(local);
   renderDm();
@@ -908,11 +966,10 @@ async function toggleNotifications() {
 
 // ---------- profile picture ----------
 
-// A grid of the pictures (and letter colours) to choose from. Picking one saves it at once.
-function renderAvatarPicker() {
-  const box = $('#avatar-picker');
+// A grid of the pictures (and letter colours) to choose from, drawn for `username`.
+function renderPicker(box, username, chosen, onPick) {
   box.textContent = '';
-  const current = AVATAR_IDS.includes(me.avatar) ? me.avatar : DEFAULT_AVATAR;
+  const current = AVATAR_IDS.includes(chosen) ? chosen : DEFAULT_AVATAR;
   for (const id of AVATAR_IDS) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -922,10 +979,26 @@ function renderAvatarPicker() {
     b.setAttribute('aria-label', AVATAR_LABELS[id]);
     b.title = AVATAR_LABELS[id];
     b.tabIndex = id === current ? 0 : -1;
-    b.append(avatarEl({ username: me.username, avatar: id }, '44px'));
-    b.addEventListener('click', () => chooseAvatar(id));
+    b.append(avatarEl({ username, avatar: id }, '44px'));
+    b.addEventListener('click', () => onPick(id));
     box.append(b);
   }
+}
+
+// On the account page: picking one saves it at once.
+function renderAvatarPicker() {
+  renderPicker($('#avatar-picker'), me.username, me.avatar, chooseAvatar);
+}
+
+// Creating an account: the picture you'll start with (saved with the account).
+let signupAvatar = DEFAULT_AVATAR;
+function renderSignupPicker() {
+  renderPicker($('#signup-avatar-picker'), $('#login-form').username.value.trim() || '?', signupAvatar, pickSignupAvatar);
+}
+function pickSignupAvatar(id) {
+  signupAvatar = id;
+  renderSignupPicker();
+  $('#signup-avatar-picker [aria-checked="true"]')?.focus();
 }
 
 async function chooseAvatar(id) {
@@ -952,12 +1025,14 @@ async function chooseAvatar(id) {
 }
 
 // Arrow keys move between the pictures (a radio group).
-function onPickerKey(e) {
-  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-  if (!step || !me) return;
-  e.preventDefault();
-  const i = AVATAR_IDS.indexOf(me.avatar);
-  chooseAvatar(AVATAR_IDS[(i + step + AVATAR_IDS.length) % AVATAR_IDS.length]);
+function pickerKeys(current, choose) {
+  return (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const i = Math.max(0, AVATAR_IDS.indexOf(current()));
+    choose(AVATAR_IDS[(i + step + AVATAR_IDS.length) % AVATAR_IDS.length]);
+  };
 }
 
 // ---------- game history ----------
@@ -1122,8 +1197,10 @@ export async function init(h) {
   $('#add-friend-form').addEventListener('submit', submitAddFriend);
   $('#friend-search-input').addEventListener('input', onSearchInput);
   $('#friend-search-input').addEventListener('keydown', onSearchKey);
-  $('#avatar-picker').addEventListener('keydown', onPickerKey);
+  $('#avatar-picker').addEventListener('keydown', pickerKeys(() => me?.avatar, chooseAvatar));
   $('#dm-form').addEventListener('submit', submitDm);
+  $('#dm-input').addEventListener('input', (e) => sendTyping(Boolean(e.target.value.trim())));
+  $('#dm-input').addEventListener('blur', () => sendTyping(false));
   $('#dm-back').addEventListener('click', () => showScreen('friends'));
   $('#dm-remove').addEventListener('click', removeDmFriend);
   $('#dm-block').addEventListener('click', blockDmFriend);
@@ -1131,7 +1208,11 @@ export async function init(h) {
   $('#notify-toggle').addEventListener('click', toggleNotifications);
   $('#logout-all').addEventListener('click', logOutEverywhere);
   $('#login-form').password.addEventListener('input', updatePasswordFeedback);
-  $('#login-form').username.addEventListener('input', updatePasswordFeedback);
+  $('#login-form').username.addEventListener('input', () => {
+    updatePasswordFeedback();
+    if (loginMode() === 'register') renderSignupPicker(); // the letter pictures show your first letter
+  });
+  $('#signup-avatar-picker').addEventListener('keydown', pickerKeys(() => signupAvatar, pickSignupAvatar));
   $('#dm-invite').addEventListener('click', () => dmWith && hooks.playFriend(dmWith));
   $('#password-form').addEventListener('submit', submitPassword);
   $('#delete-form').addEventListener('submit', submitDelete);

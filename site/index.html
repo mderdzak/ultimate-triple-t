@@ -20,7 +20,7 @@
   <script src="js/theme.js?v=5"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=44">
+  <link rel="stylesheet" href="css/style.css?v=45">
 </head>
 <body>
   <main class="app">
@@ -108,8 +108,8 @@
           <span>Let people watch from the lobby<br><small>Once you're both in, anyone can watch the board. They can't see the chat.</small></span>
         </label>
         <label class="check" id="rated-field" hidden>
-          <input type="checkbox" name="rated" checked>
-          <span>Rated game<br><small>Your ratings change when it ends, if your opponent is logged in too. Untick for a friendly game.</small></span>
+          <input type="checkbox" name="rated">
+          <span>Rated game<br><small>Your ratings change when it ends. Only players who are logged in can join a rated game. Leave it unticked for a friendly game.</small></span>
         </label>
         <p class="hint" id="start-hint">You play X and go first. You'll get a 6-digit code to send to your opponent.</p>
         <p class="error" id="start-error" role="alert"></p>
@@ -221,6 +221,7 @@
       <aside class="chat" id="chat" aria-label="Chat">
         <h2 class="chat-title">Chat</h2>
         <ol class="chat-log" id="chat-log" aria-live="polite"></ol>
+        <p class="typing-note" id="chat-typing" aria-live="polite"></p>
         <p class="error" id="chat-error" role="alert"></p>
         <form class="chat-form" id="chat-form" autocomplete="off">
           <input id="chat-input" maxlength="500" placeholder="Message…" aria-label="Chat message">
@@ -275,6 +276,11 @@
         <label id="confirm-field" hidden>Confirm password
           <input name="confirm" type="password" maxlength="200" autocomplete="new-password">
         </label>
+        <!-- Creating an account: pick a profile picture now (it can be changed later). -->
+        <fieldset class="options signup-avatar" id="signup-avatar-field" hidden>
+          <legend id="signup-avatar-heading">Profile picture</legend>
+          <div class="avatar-picker" id="signup-avatar-picker" role="radiogroup" aria-labelledby="signup-avatar-heading"></div>
+        </fieldset>
         <p class="hint" id="login-hint"></p>
         <p class="error" id="login-error" role="alert"></p>
         <div class="row">
@@ -325,6 +331,7 @@
       </div>
       <section class="chat dm-chat" aria-label="Messages">
         <ol class="chat-log" id="dm-log" aria-live="polite"></ol>
+        <p class="typing-note" id="dm-typing" aria-live="polite"></p>
         <p class="error" id="dm-error" role="alert"></p>
         <form class="chat-form" id="dm-form" autocomplete="off">
           <input id="dm-input" maxlength="500" placeholder="Message…" aria-label="Message">
@@ -462,6 +469,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=41"></script>
+  <script type="module" src="js/app.js?v=42"></script>
 </body>
 </html>

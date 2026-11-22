@@ -59,3 +59,15 @@ export function passwordProblem(password, username = '') {
   if (new Set(lower).size < 4) return 'Use a few more different characters';
   return null;
 }
+
+// What a name looks like, so look-alikes can be caught: "Mike", "m1ke", "MIKE_" and "rnike" all
+// come out as "mlke". Capitals, _ , spaces and accents are ignored, and characters that are easy to
+// mistake for each other (0 and o, 1 and l and i, rn and m, vv and w, 5 and s) count as the same.
+// A new username can't look like an existing one, and a player who isn't logged in can't play
+// under a name that looks like someone's username.
+export function nameSkeleton(name) {
+  return String(name).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .replace(/rn/g, 'm').replace(/vv/g, 'w')
+    .replace(/0/g, 'o').replace(/[1i]/g, 'l').replace(/5/g, 's');
+}
