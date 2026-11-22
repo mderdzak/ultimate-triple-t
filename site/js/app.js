@@ -2,6 +2,7 @@ import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } fr
 import * as api from './api.js?v=15'; // same URL as in social.js, so both share one sign-in
 import * as social from './social.js?v=6';
 import { initPwa } from './pwa.js?v=2';
+import { initInstall } from './install.js?v=1';
 import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
@@ -1473,3 +1474,4 @@ if (joinParam && /^\d{6}$/.test(joinParam)) {
 // The installed app: service worker (fast start, offline screen, notifications), and opening a
 // friend's conversation from a notification.
 initPwa({ openDm: social.openDmSoon });
+initInstall();

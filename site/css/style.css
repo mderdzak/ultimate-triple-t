@@ -1464,3 +1464,55 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 /* Installed app: the page is exactly as tall as the visible screen when everything fits, so the
    credit line sits at the bottom without any scrolling (--app-height: js/theme.js). */
 .is-app body { min-height: var(--app-height, 100svh); padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+
+/* ---------- Download as App (home screen, js/install.js) ---------- */
+
+.install-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  box-shadow: var(--card-shadow);
+}
+.install-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+.install-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100svh - 32px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--card-border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .5);
+}
+.install-dialog::backdrop { background: rgba(20, 18, 14, .45); }
+.install-dialog[open] { animation: screen-in 0.22s ease-out; }
+.install-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.install-head img { flex: none; border-radius: 13px; box-shadow: 0 4px 12px -6px rgba(0, 0, 0, .5); }
+.install-head h2 { margin: 0 0 4px; font-size: 20px; }
+.install-head .hint { margin: 0; }
+.install-steps { margin: 0 0 14px; padding-left: 22px; display: grid; gap: 10px; line-height: 1.5; }
+.install-steps li::marker { font-weight: 700; color: var(--muted); }
+.install-icon {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: -0.2em;
+  padding: 1px;
+  border-radius: 5px;
+  background: var(--bg);
+  fill: none;
+  stroke: var(--o);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.install-note { margin: 0 0 14px; }
+.install-dialog .row { justify-content: flex-end; }
