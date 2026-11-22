@@ -1,44 +1,71 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=15'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=8';
-import { initPwa } from './pwa.js?v=4';
+import * as social from './social.js?v=9';
+import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=1';
 import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
 
-const SESSION_KEY = 'utt-session';
+const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
+const FOCUS_KEY = 'utt-focus';     // the one that was on screen, reopened when the app comes back
+const OLD_SESSION_KEY = 'utt-session'; // before several games at once: just the one game
 const BASE_TITLE = document.title;
 const WIDE_LAYOUT = '(min-width: 1000px)'; // keep in sync with css/style.css
 const RULES_SCREENS = ['home', 'game']; // where "How to play" is shown
+const NOTICE_MS = 8000;
 
-// Current game, if any.
-let session = null;   // { code, token, role }, or { code, watching: true } for a spectator
-let state = null;     // public game state from the server
-let pending = null;   // { board, cell } selected but not yet submitted
-let busy = false;     // a submit is in flight
-let live = null;      // the game's live connection (api.connect)
-let connection = 'connecting'; // 'live' | 'connecting'
-let spectators = null; // how many people are watching, once the server has said
+// You can play several games at once. Each one keeps its own live connection while the app is
+// open, so moves in a game you're not looking at still arrive (and pop up at the top of the
+// screen). Each game is a record:
+//   session      { code, token, role }, or { code, watching: true } for a spectator
+//   state        public game state from the server (null until the first update arrives)
+//   live         its live connection (api.connect)
+//   connection   'live' | 'connecting'
+//   spectators   how many people are watching, once the server has said
+//   chat, outbox messages from the server, and mine it hasn't confirmed yet
+//   unseen       opponent messages that arrived while you were looking at something else
+//   pending      { board, cell } selected but not yet submitted
+//   busy         a move is being submitted
+//   drawBusy     a draw offer or answer is being sent
+//   view         looking back through the moves: the move number shown, or null for now
+const games = new Map(); // code -> record, for the games you're playing (not watching)
+let cur = null;          // the game on screen, if any (one of `games`, or one you're watching)
 
-// Chat
-let chat = [];        // messages from the server
-let outbox = [];      // messages I've sent that the server hasn't confirmed yet
-let unread = 0;       // opponent messages that arrived while the tab was hidden
+let unread = 0;          // opponent messages that arrived while the tab was hidden
 let localId = 0;
 
 const $ = (sel) => document.querySelector(sel);
 
+function gameRecord(session, state = null) {
+  const g = {
+    session, state, live: null, connection: 'connecting', spectators: null,
+    chat: [], outbox: [], unseen: 0, pending: null, busy: false, drawBusy: false, view: null, positions: null,
+  };
+  // Resolves once the server has said what the game looks like (or that it's gone).
+  g.ready = new Promise((resolve) => { g.markReady = resolve; });
+  if (state) g.markReady();
+  return g;
+}
+
 // ---------- screens ----------
 
 function show(name) {
+  // Home and the lobby are away from any game: stop watching, and the game you were playing
+  // carries on in the background (it's in the list on the home screen).
+  if ((name === 'home' || name === 'lobby') && cur) {
+    if (cur.session.watching) stopWatching();
+    cur = null;
+    saveFocus();
+  }
   for (const el of document.querySelectorAll('.screen')) {
     el.hidden = el.id !== `screen-${name}`;
   }
+  if (name === 'game' && cur) { cur.unseen = 0; renderMyGames(); }
   document.querySelector('.app').classList.toggle('in-game', name === 'game');
-  document.querySelector('.app').classList.toggle('watching', name === 'game' && Boolean(session?.watching));
+  document.querySelector('.app').classList.toggle('watching', name === 'game' && Boolean(cur?.session.watching));
   if (name === 'lobby') startLobby(); else stopLobby();
-  if (name === 'home') hero.start(); else hero.stop();
+  if (name === 'home') { renderMyGames(); hero.start(); } else hero.stop();
   social.onShow(name);
   // How to play: on the home screen (where new players start) and beside the game. Elsewhere
   // (start, join, lobby, friends, account...) it's only clutter.
@@ -47,30 +74,57 @@ function show(name) {
   if (name === 'game' && matchMedia(WIDE_LAYOUT).matches) document.querySelector('.rules').open = true;
 }
 
-function goHome() {
-  disconnect();
-  session = null;
-  state = null;
-  pending = null;
-  chat = [];
-  outbox = [];
-  spectators = null;
-  clearSession();
-  show('home');
+const onGameScreen = (g) => g === cur && !$('#screen-game').hidden;
+
+// ---------- the games you're playing (survive a page refresh) ----------
+
+function saveGames() {
+  const list = [...games.values()]
+    .filter((g) => !g.session.watching && (!g.state || g.state.status === 'active'))
+    .map(({ session: { code, token, role } }) => ({ code, token, role }));
+  try { localStorage.setItem(GAMES_KEY, JSON.stringify(list)); } catch {}
 }
 
-// ---------- session storage (survives a page refresh) ----------
-
-function saveSession() {
-  try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch {}
+function loadGames() {
+  let list = null;
+  try { list = JSON.parse(localStorage.getItem(GAMES_KEY)); } catch {}
+  if (!Array.isArray(list)) {
+    // The single game saved by the version before several games at once.
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(OLD_SESSION_KEY)); } catch {}
+    list = old?.code && old?.token ? [old] : [];
+    if (list.length) try { localStorage.setItem(FOCUS_KEY, list[0].code); } catch {}
+  }
+  try { localStorage.removeItem(OLD_SESSION_KEY); } catch {}
+  return list.filter((s) => s && /^\d{6}$/.test(s.code) && typeof s.token === 'string');
 }
 
-function loadSession() {
-  try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch { return null; }
+function saveFocus() {
+  try {
+    if (cur && !cur.session.watching) localStorage.setItem(FOCUS_KEY, cur.session.code);
+    else localStorage.removeItem(FOCUS_KEY);
+  } catch {}
 }
 
-function clearSession() {
-  try { localStorage.removeItem(SESSION_KEY); } catch {}
+function loadFocus() {
+  try { return localStorage.getItem(FOCUS_KEY); } catch { return null; }
+}
+
+// Start keeping up with a game you're playing.
+function track(g) {
+  games.set(g.session.code, g);
+  saveGames();
+  connectGame(g);
+  renderMyGames();
+}
+
+// Stop keeping up with it (you left, or you closed a game that's over).
+function forget(g) {
+  if (g.live) g.live.close();
+  g.live = null;
+  games.delete(g.session.code);
+  saveGames();
+  renderMyGames();
 }
 
 // ---------- start / join ----------
@@ -110,6 +164,13 @@ $('#join-form').addEventListener('submit', async (e) => {
   $('#join-error').textContent = '';
   if (!/^\d{6}$/.test(code)) {
     $('#join-error').textContent = 'Enter the 6-digit code you were sent.';
+    return;
+  }
+  // Already playing it (on this device): just go there.
+  if (games.has(code)) {
+    form.reset();
+    resetJoinInvite();
+    openGame(games.get(code));
     return;
   }
   button.disabled = true;
@@ -185,12 +246,9 @@ function ratingPill(rating) {
   return pill;
 }
 
-// Open the start form to play a friend (from the friends list or a conversation).
+// Open the start form to play a friend (from the friends list or a conversation). Any games
+// you're already playing carry on.
 function playFriend(username) {
-  if (inGame()) {
-    alert('Finish or leave your current game first.');
-    return;
-  }
   const form = $('#start-form');
   form.reset();
   form.opponent.value = 'friend';
@@ -200,15 +258,9 @@ function playFriend(username) {
   show('start');
 }
 
-// Playing (not watching) a game that isn't over.
-function inGame() {
-  return Boolean(session && !session.watching && state && state.status === 'active');
-}
-
 // Join the game a friend invited you to (from a message or a notification).
 async function joinInvite(code) {
-  if (session && session.code === code && !session.watching) { show('game'); return; }
-  if (inGame()) throw new api.ApiError(409, 'Finish or leave your current game first.');
+  if (games.has(code)) { openGame(games.get(code)); return; }
   const { token, role, state: s } = await api.joinGame(code);
   enterGame({ code, token, role }, s);
 }
@@ -226,8 +278,8 @@ $('#go-start').addEventListener('click', () => { cameFrom = null; openStart(); }
 $('#go-join').addEventListener('click', () => { cameFrom = null; resetJoinInvite(); $('#join-form').reset(); show('join'); $('#join-form').code.focus(); });
 $('#go-lobby').addEventListener('click', () => show('lobby'));
 $('#lobby-start').addEventListener('click', () => { cameFrom = 'lobby'; openStart(); });
-// The title goes home, or back to the game while one is on.
-$('#home-link').addEventListener('click', () => { if (session) show('game'); else show('home'); });
+// The title goes home, where the games you're playing are listed.
+$('#home-link').addEventListener('click', () => show('home'));
 for (const b of document.querySelectorAll('[data-back]')) {
   b.addEventListener('click', () => {
     // Back from a join or start opened from the lobby (or friends) goes back there.
@@ -237,20 +289,28 @@ for (const b of document.querySelectorAll('[data-back]')) {
   });
 }
 
+// × on the game: back to the home screen. The game carries on, and its moves still arrive.
+// A game that's over is closed for good.
+function closeGame() {
+  const g = cur;
+  if (!g) { show('home'); return; }
+  if (g.session.watching) { show('lobby'); return; }
+  if (g.state && g.state.status !== 'active') forget(g);
+  show('home');
+}
+$('#close-game').addEventListener('click', closeGame);
+
 $('#leave').addEventListener('click', () => {
-  if (session?.watching) {
-    disconnect();
-    session = null;
-    state = null;
-    show('lobby');
-    return;
-  }
-  if (state?.status === 'active') {
-    const forfeit = state.players[opponentRole()].joined ? ' You will forfeit and your opponent wins.' : '';
+  const g = cur;
+  if (!g) return;
+  if (g.session.watching) { show('lobby'); return; }
+  if (g.state?.status === 'active') {
+    const forfeit = g.state.players[opponentRole(g)].joined ? ' You will forfeit and your opponent wins.' : '';
     if (!confirm(`Leave this game?${forfeit} The game and chat are deleted.`)) return;
-    api.deleteGame(session.code, session.token).catch(() => {});
+    api.deleteGame(g.session.code, g.session.token).catch(() => {});
   }
-  goHome();
+  forget(g);
+  show('home');
 });
 
 // "Copied" for a few seconds, filled in the colour of the button's outline.
@@ -267,7 +327,7 @@ function flashCopied(button, label) {
 // A link to join.html, which previews in messaging apps as an invitation and then opens
 // the join form with this game's code filled in.
 function joinLink() {
-  return new URL(`join.html?code=${session.code}`, location.href).href;
+  return new URL(`join.html?code=${cur.session.code}`, location.href).href;
 }
 
 $('#copy-link').addEventListener('click', async () => {
@@ -283,25 +343,49 @@ $('#copy-link').addEventListener('click', async () => {
 
 // ---------- game ----------
 
-function enterGame(newSession, newState) {
-  disconnect();
-  session = newSession;
-  state = newState;
-  pending = null;
-  chat = [];
-  outbox = [];
-  spectators = null;
+// A game you just started or joined (or are starting to watch): keep up with it, and show it.
+function enterGame(session, state) {
   cameFrom = null;
-  if (!session.watching) saveSession();
+  if (session.watching) {
+    if (cur?.session.watching) stopWatching();
+    const g = gameRecord(session, state);
+    if (state.status === 'active') connectGame(g);
+    openGame(g);
+    return;
+  }
+  let g = games.get(session.code);
+  if (!g) {
+    g = gameRecord(session, state);
+    if (state.status === 'active') track(g);
+    else games.set(session.code, g);
+  }
+  openGame(g);
+}
+
+// Put a game on screen.
+function openGame(g) {
+  if (cur && cur !== g && cur.session.watching) stopWatching();
+  if (cur !== g) { lastStatus = null; stakesKey = null; drawKey = null; }
+  cur = g;
+  g.unseen = 0;
+  g.view = null;
+  if (noticeFor === g) hideNotice();
+  saveFocus();
   show('game');
-  render();
-  if (!session.watching) renderChat();
-  if (state.status === 'active') connectGame();
+  render(true);
+  if (!g.session.watching) renderChat(true);
+  renderMyGames();
+}
+
+function stopWatching() {
+  if (cur?.live) cur.live.close();
+  if (cur) cur.live = null;
 }
 
 // Spectate a game from the lobby: the board only, no chat, no moves.
 async function watchGame(code) {
   $('#lobby-error').textContent = '';
+  if (games.has(code)) { openGame(games.get(code)); return; } // one of yours
   try {
     const { state: s } = await api.getGame(code);
     if (!s.watchable) throw new api.ApiError(403, 'This game is private.');
@@ -311,112 +395,314 @@ async function watchGame(code) {
   }
 }
 
-// The host of an open game is waiting for anyone to join (and so is listed in the lobby).
-function waitingForAnyone() {
-  return Boolean(session && !session.watching && state && state.open && state.status === 'active'
-    && !state.players[opponentRole()].joined);
-}
-
-function isMyTurn() {
+function isMyTurn(g = cur) {
   // Random sides that aren't picked yet (the opponent hasn't joined): nobody's turn.
-  return !session.watching && state.status === 'active' && !state.sidePending && state.turn === session.role;
+  return Boolean(g && g.state) && !g.session.watching && g.state.status === 'active' && !g.state.sidePending && g.state.turn === g.session.role;
 }
 
-function opponentRole() {
-  return session.role === 'X' ? 'O' : 'X';
+function opponentRole(g = cur) {
+  return g.session.role === 'X' ? 'O' : 'X';
 }
 
-// ---------- live connection ----------
+// ---------- live connections ----------
 
 // While a game is on, the page keeps a connection to it open: the server pushes each move, chat
 // message and spectator count the moment it happens, and moves and messages go up the same way.
-function connectGame() {
+function connectGame(g) {
+  const { session } = g;
   const path = session.watching ? api.spectatorPath(session.code) : api.playerPath(session.code, session.token);
-  live = api.connect(path, {
-    message: onServerMessage,
+  g.live = api.connect(path, {
+    message: (msg) => onServerMessage(g, msg),
     status(s) {
-      connection = s;
-      renderMeta();
+      g.connection = s;
+      if (g === cur) renderMeta();
+      renderMyGames();
     },
     closed() {
-      live = null;
-      if (state && state.status === 'finished') return; // it was over anyway
+      g.live = null;
+      g.markReady();
+      if (g.state && g.state.status === 'finished') return; // it was over anyway
+      if (!g.state) { forget(g); return; } // reopened after it was deleted: nothing to show
       // The game no longer exists (expired, or the other player left before joining), or we
       // aren't allowed in (a spectator of a game that's private).
-      state = { ...state, status: 'gone' };
-      if (!session.watching) clearSession();
-      render();
+      g.state = { ...g.state, status: 'gone' };
+      if (!session.watching) saveGames();
+      if (g === cur) render();
+      renderMyGames();
     },
   });
 }
 
-function disconnect() {
-  if (live) live.close();
-  live = null;
-  connection = 'connecting';
-}
-
-function onServerMessage(msg) {
-  if (!session) return;
-  if (typeof msg.spectators === 'number' && msg.spectators !== spectators) {
-    spectators = msg.spectators;
-    renderSpectators();
+function onServerMessage(g, msg) {
+  if (typeof msg.spectators === 'number' && msg.spectators !== g.spectators) {
+    g.spectators = msg.spectators;
+    if (g === cur) renderSpectators();
   }
   // Which side we're on (random sides are only picked when the opponent joins).
-  if (typeof msg.you === 'string' && !session.watching && msg.you !== session.role && (msg.you === 'X' || msg.you === 'O')) {
-    session.role = msg.you;
-    saveSession();
+  if (typeof msg.you === 'string' && !g.session.watching && msg.you !== g.session.role && (msg.you === 'X' || msg.you === 'O')) {
+    g.session.role = msg.you;
+    saveGames();
   }
-  if (msg.chat && !session.watching) mergeChat(msg.chat);
-  if (msg.state) applyState(msg.state);
+  if (msg.chat && !g.session.watching) mergeChat(g, msg.chat);
+  if (msg.state) applyState(g, msg.state);
 }
 
-function applyState(next) {
+function applyState(g, next) {
+  const prev = g.state;
   // Ignore anything older than what we already have.
-  if (state && next.moves.length < state.moves.length) return;
-  if (JSON.stringify(next) === JSON.stringify(state)) return;
-  state = next;
-  if (pending && (!isMyTurn() || state.boards[pending.board][pending.cell])) pending = null;
-  if (state.status === 'finished') gameOver();
-  render();
+  if (prev && next.moves.length < prev.moves.length) return;
+  if (JSON.stringify(next) === JSON.stringify(prev)) return;
+  g.state = next;
+  g.markReady();
+  if (g.pending && (!isMyTurn(g) || next.boards[g.pending.board][g.pending.cell])) g.pending = null;
+  if (next.status === 'finished') gameOver(g);
+  if (g === cur) render();
+  if (prev && !onGameScreen(g)) announce(g, prev, next);
+  renderMyGames();
 }
 
 // The game ended: nothing more to wait for. The server deletes it shortly after.
-function gameOver() {
-  if (!session.watching) clearSession();
-  disconnect();
-  renderChat();
+function gameOver(g) {
+  if (g.live) g.live.close();
+  g.live = null;
+  g.connection = 'connecting';
+  if (!g.session.watching) saveGames();
+  if (g === cur) renderChat();
 }
 
-// Back to the tab: reconnect straight away if the connection dropped meanwhile.
+// Back to the tab: reconnect straight away if a connection dropped meanwhile.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   unread = 0;
   updateTitle();
-  if (live) live.reconnectNow();
+  for (const g of games.values()) if (g.live) g.live.reconnectNow();
+  if (cur?.live) cur.live.reconnectNow();
   if (lobbyLive) lobbyLive.reconnectNow();
 });
 
 async function submitMove() {
-  if (!pending || busy || !live) return;
-  busy = true;
+  const g = cur;
+  if (!g || !g.pending || g.busy || !g.live || g.view !== null) return;
+  g.busy = true;
   render();
   try {
-    const { state: s } = await live.send({ type: 'move', board: pending.board, cell: pending.cell });
-    pending = null;
-    $('#game-error').textContent = '';
-    applyState(s);
+    const { state: s } = await g.live.send({ type: 'move', board: g.pending.board, cell: g.pending.cell });
+    g.pending = null;
+    if (g === cur) $('#game-error').textContent = '';
+    applyState(g, s);
   } catch (err) {
     // A move that ends the game: the final state arrives first and closes the connection, so the
     // reply never comes. Nothing went wrong.
-    if (state?.status === 'active') $('#game-error').textContent = err.message;
+    if (g.state?.status === 'active' && g === cur) $('#game-error').textContent = err.message;
   } finally {
-    busy = false;
-    render();
+    g.busy = false;
+    if (g === cur) render();
   }
 }
 
 $('#submit-move').addEventListener('click', submitMove);
+
+// ---------- pop-ups: something happened in a game you're not looking at ----------
+
+let noticeTimer = null;
+let noticeFor = null; // the game the pop-up is about
+
+// What changed, in words (strings, and { bold } for the opponent's name), or null if it's nothing
+// worth interrupting you for.
+function describeChange(g, prev, next) {
+  if (g.session.watching) return null;
+  const me = g.session.role;
+  const them = opponentRole(g);
+  const b = { bold: next.players[them].name || 'Your opponent' }; // their name, in bold
+  if (next.status === 'finished' && prev.status === 'active') {
+    if (next.forfeitedBy) return next.forfeitedBy === me ? null : [b, ' left your game, so you won! 🎉'];
+    if (next.drawAgreed) return [b, ' accepted a draw.'];
+    if (next.winner === 'draw') return ['Your game with ', b, ' is a draw. No moves left.'];
+    return next.winner === me ? ['You beat ', b, '! 🎉'] : [b, ' won your game.'];
+  }
+  if (next.status !== 'active') return null;
+  const last = next.moves[next.moves.length - 1];
+  if (next.moves.length > prev.moves.length && last && last.player === them) return [b, ' played. Your turn.'];
+  if (!prev.players[them].joined && next.players[them].joined) {
+    return next.turn === me && !next.sidePending ? [b, ' joined your game. Your turn.'] : [b, ' joined your game.'];
+  }
+  if (next.drawOffer === them && prev.drawOffer !== them) return [b, ' offers a draw.'];
+  return null;
+}
+
+function announce(g, prev, next) {
+  const words = describeChange(g, prev, next);
+  if (words) showNotice(g, words);
+}
+
+// A pop-up at the top of the screen, with a button that takes you to that game.
+function showNotice(g, words) {
+  const el = $('#game-notice');
+  el.textContent = '';
+  const text = document.createElement('button');
+  text.type = 'button';
+  text.className = 'notice-text';
+  for (const part of words) {
+    if (typeof part === 'string') { text.append(part); continue; }
+    const strong = document.createElement('strong');
+    strong.textContent = part.bold;
+    text.append(strong);
+  }
+  const go = document.createElement('button');
+  go.type = 'button';
+  go.className = 'btn btn-small btn-primary';
+  go.textContent = 'Go to game';
+  const open = () => { hideNotice(); if (games.has(g.session.code)) openGame(g); };
+  text.addEventListener('click', open);
+  go.addEventListener('click', open);
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.setAttribute('aria-label', 'Dismiss');
+  close.textContent = '×';
+  close.addEventListener('click', hideNotice);
+  el.append(text, go, close);
+  el.hidden = false;
+  noticeFor = g;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(hideNotice, NOTICE_MS);
+}
+
+function hideNotice() {
+  clearTimeout(noticeTimer);
+  noticeFor = null;
+  $('#game-notice').hidden = true;
+}
+
+// ---------- the games you're playing, on the home screen ----------
+
+// One line about where a game stands, from your side.
+function gameSummary(g) {
+  const s = g.state;
+  if (!s) return { text: 'Connecting…', kind: 'wait' };
+  const me = g.session.role;
+  const them = opponentRole(g);
+  const name = s.players[them].name || s.players[them].reservedFor || 'your opponent';
+  if (s.status === 'gone') return { text: s.players[them].joined ? `${name} left, so you won` : 'This game was closed', kind: 'over' };
+  if (s.status === 'finished') {
+    if (s.forfeitedBy) return { text: s.forfeitedBy === me ? 'You left, so you lost' : `${name} left, so you won`, kind: 'over' };
+    if (s.drawAgreed) return { text: 'Draw agreed', kind: 'over' };
+    if (s.winner === 'draw') return { text: "It's a draw", kind: 'over' };
+    return { text: s.winner === me ? 'You won! 🎉' : `${name} won`, kind: 'over' };
+  }
+  if (!s.players[them].joined) return { text: s.open ? 'Waiting for someone to join' : `Waiting for ${name} to join`, kind: 'wait' };
+  if (s.drawOffer === them) return { text: `${name} offers a draw`, kind: 'turn' };
+  if (isMyTurn(g)) return { text: 'Your turn', kind: 'turn' };
+  return { text: `${name}'s turn`, kind: 'wait' };
+}
+
+function renderMyGames() {
+  const list = $('#my-games');
+  const all = [...games.values()].filter((g) => !g.session.watching);
+  $('#my-games-block').hidden = !all.length;
+  $('#screen-home').classList.toggle('has-games', all.length > 0);
+  list.replaceChildren();
+  if (!all.length) return;
+  // Your turn first, then waiting, then games that are over; newest code order otherwise kept.
+  const rank = { turn: 0, wait: 1, over: 2 };
+  const rows = all.map((g) => ({ g, sum: gameSummary(g) })).sort((a, b) => rank[a.sum.kind] - rank[b.sum.kind]);
+  for (const { g, sum } of rows) {
+    const s = g.state;
+    const li = document.createElement('li');
+    li.className = `lobby-item my-game${sum.kind === 'turn' ? ' is-turn' : ''}${sum.kind === 'over' ? ' is-over' : ''}`;
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'my-game-open';
+    open.disabled = !s;
+    const names = document.createElement('span');
+    names.className = 'lobby-names';
+    if (s) {
+      const them = opponentRole(g);
+      const opp = s.players[them];
+      const mine = document.createElement('span');
+      if (!s.sidePending) {
+        mine.className = `mark mark-${g.session.role}`;
+        mine.append(markSvg(g.session.role));
+      }
+      names.append(mine, ' vs ');
+      if (opp.account) names.append(avatarEl({ username: opp.name, avatar: opp.avatar }, '20px'), ' ');
+      names.append(opp.name || opp.reservedFor || (s.open ? 'Anyone' : 'Opponent'));
+    } else {
+      names.append(`Game ${g.session.code}`);
+    }
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    const bits = [sum.text];
+    if (s && s.status === 'active' && s.moves.length) bits.push(`${s.moves.length} move${s.moves.length === 1 ? '' : 's'}`);
+    if (s && s.status === 'active' && g.connection !== 'live') bits.push('reconnecting…');
+    meta.textContent = bits.join(' · ');
+    const info = document.createElement('span');
+    info.className = 'my-game-info';
+    info.append(names, meta);
+    open.append(info);
+    if (g.unseen) {
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = g.unseen > 99 ? '99+' : g.unseen;
+      badge.title = `${g.unseen} new message${g.unseen === 1 ? '' : 's'}`;
+      open.append(badge);
+    }
+    const label = document.createElement('span');
+    label.className = `btn btn-small${sum.kind === 'turn' ? ' btn-primary' : ''}`;
+    label.textContent = sum.kind === 'turn' ? 'Play' : sum.kind === 'over' ? 'See board' : 'Open';
+    open.append(label);
+    open.addEventListener('click', () => openGame(g));
+    li.append(open);
+    // A game that's over can be cleared from the list.
+    if (sum.kind === 'over') {
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'my-game-x';
+      x.setAttribute('aria-label', 'Remove from the list');
+      x.title = 'Remove from the list';
+      x.textContent = '×';
+      x.addEventListener('click', () => forget(g));
+      li.append(x);
+    }
+    list.append(li);
+  }
+}
+
+// ---------- looking back through the moves of the game on screen ----------
+
+// Every position of the game so far: before any move, after the first, and so on.
+function positions(g) {
+  const moves = g.state.moves;
+  if (!g.positions || g.positions.length > moves.length + 1) g.positions = [newBoardState()];
+  while (g.positions.length <= moves.length) {
+    const m = moves[g.positions.length - 1];
+    try {
+      g.positions.push(applyMove(g.positions[g.positions.length - 1], m.board, m.cell));
+    } catch {
+      break;
+    }
+  }
+  return g.positions;
+}
+
+// Show move `to` (0: the empty board). The latest move goes back to the live game.
+function stepReview(to) {
+  const g = cur;
+  if (!g || !g.state) return;
+  const n = g.state.moves.length;
+  const from = g.view === null ? n : g.view;
+  const index = Math.max(0, Math.min(n, to));
+  if (index === from) return;
+  g.view = index === n ? null : index;
+  render(index !== from + 1); // only a single step forward animates
+}
+
+$('#review-first').addEventListener('click', () => stepReview(0));
+$('#review-prev').addEventListener('click', () => stepReview((cur.view ?? cur.state.moves.length) - 1));
+$('#review-next').addEventListener('click', () => stepReview((cur.view ?? cur.state.moves.length) + 1));
+$('#review-last').addEventListener('click', () => stepReview(Infinity));
+$('#review-live').addEventListener('click', () => stepReview(Infinity));
+$('#review-slider').addEventListener('input', (e) => stepReview(Number(e.target.value)));
 
 // ---------- keyboard: arrow keys pick a square, Enter plays it ----------
 
@@ -426,6 +712,7 @@ const KEY_DIRS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], Arro
 const gridPos = ({ board, cell }) => [Math.floor(board / 3) * 3 + Math.floor(cell / 3), (board % 3) * 3 + (cell % 3)];
 
 function legalCells() {
+  const state = cur.state;
   const out = [];
   for (const board of playableBoards(state)) {
     for (let cell = 0; cell < 9; cell++) if (!state.boards[board][cell]) out.push({ board, cell });
@@ -439,6 +726,7 @@ function legalCells() {
 function moveSelection([dr, dc]) {
   const cells = legalCells();
   if (!cells.length) return;
+  const pending = cur.pending;
   let best = null;
   let bestScore = Infinity;
   if (!pending) {
@@ -460,49 +748,67 @@ function moveSelection([dr, dc]) {
     }
   }
   if (!best) return;
-  pending = best;
+  cur.pending = best;
   render();
 }
 
 document.addEventListener('keydown', (e) => {
-  if ($('#screen-game').hidden || !session || session.watching || !state) return;
+  if ($('#screen-game').hidden || !cur || !cur.state) return;
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const target = e.target instanceof Element ? e.target : null;
   // Typing in the chat, or a button other than a square has the focus: leave the keys alone.
   if (target?.closest('input, textarea, select, [contenteditable]')) return;
+  const g = cur;
+  const n = g.state.moves.length;
+  // Looking back through the moves (or able to: it's not your turn): ← and → step through them,
+  // Home and End jump to the start and back to now, Esc goes back to now.
+  if (g.view !== null || (!isMyTurn(g) && n && e.key === 'ArrowLeft')) {
+    const at = g.view ?? n;
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: n, Escape: n }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    stepReview(to);
+    return;
+  }
+  if (g.session.watching) return;
   if (KEY_DIRS[e.key]) {
-    if (!isMyTurn() || busy) return;
+    if (!isMyTurn(g) || g.busy) return;
     e.preventDefault(); // don't scroll the page
     moveSelection(KEY_DIRS[e.key]);
   } else if (e.key === 'Enter') {
     if (target?.closest('button, a, summary') && !target.closest('.cell')) return;
-    if (!pending || !isMyTurn() || busy) return;
+    if (!g.pending || !isMyTurn(g) || g.busy) return;
     e.preventDefault();
     submitMove();
-  } else if (e.key === 'Escape' && pending && !busy) {
-    pending = null;
+  } else if (e.key === 'Escape' && g.pending && !g.busy) {
+    g.pending = null;
     render();
   }
 });
-$('#clear-move').addEventListener('click', () => { pending = null; render(); });
+$('#clear-move').addEventListener('click', () => { if (cur) { cur.pending = null; render(); } });
 
 $('#board').addEventListener('click', (e) => {
   const cellEl = e.target.closest('.cell');
-  if (!cellEl || !isMyTurn() || busy) return;
+  const g = cur;
+  if (!cellEl || !g || g.view !== null || !isMyTurn(g) || g.busy) return;
   const board = Number(cellEl.dataset.board);
   const cell = Number(cellEl.dataset.cell);
-  if (!isLegalMove(state, board, cell)) return;
-  pending = pending && pending.board === board && pending.cell === cell ? null : { board, cell };
+  if (!isLegalMove(g.state, board, cell)) return;
+  g.pending = g.pending && g.pending.board === board && g.pending.cell === cell ? null : { board, cell };
   render();
 });
 
 // ---------- rendering ----------
 
-function render() {
-  if (!state || !session) return;
+// still: marks that appear now don't animate (switching games, or jumping through the moves).
+function render(still = false) {
+  if (!cur || !cur.state) return;
+  const g = cur;
+  const { session, state } = g;
   const me = session.role;
   const them = opponentRole();
-  const myTurn = isMyTurn();
+  const reviewing = g.view !== null;
+  const myTurn = isMyTurn() && !reviewing;
 
   const watching = Boolean(session.watching);
 
@@ -523,6 +829,7 @@ function render() {
 
   // Random sides not picked yet: there's no X or O to show until the opponent joins.
   $('#player-X').parentElement.hidden = Boolean(state.sidePending);
+  const shown = reviewing ? positions(g)[g.view] : state;
   for (const role of ['X', 'O']) {
     const el = $(`#player-${role}`);
     el.querySelector('.pname').replaceChildren();
@@ -535,39 +842,71 @@ function render() {
       you.textContent = ' (you)';
       el.querySelector('.pname').append(you);
     }
-    el.classList.toggle('turn', state.status === 'active' && state.turn === role);
+    el.classList.toggle('turn', shown.status === 'active' && shown.turn === role && (reviewing || state.status === 'active'));
   }
 
   $('#status').textContent = statusText(me, them, myTurn);
   renderResult(me);
+  if (reviewing) {
+    $('#status').className = 'status reviewing';
+    $('#status').textContent = reviewText(g);
+  }
   renderRatingChange();
   renderStakes();
   renderDrawOffer();
 
-  renderBoard(myTurn);
+  renderBoard(myTurn, still);
+  renderReview();
 
-  $('#submit-move').disabled = !pending || busy || !myTurn;
-  $('#submit-move').textContent = busy ? 'Submitting…' : 'Submit move';
-  $('#clear-move').disabled = !pending || busy;
-  document.querySelector('.actions').hidden = watching || state.status !== 'active';
+  $('#submit-move').disabled = !g.pending || g.busy || !myTurn;
+  $('#submit-move').textContent = g.busy ? 'Submitting…' : 'Submit move';
+  $('#clear-move').disabled = !g.pending || g.busy;
+  $('#submit-move').hidden = $('#clear-move').hidden = reviewing;
+  $('#review-live').hidden = !reviewing;
+  document.querySelector('.actions').hidden = !reviewing && (watching || state.status !== 'active');
   $('#leave').textContent = watching ? 'Back to lobby' : state.status === 'active' ? 'Leave game' : 'Back to home';
   // Offer a draw: both players in, no offer already open. Once per position.
   const bothIn = state.players.X.joined && state.players.O.joined;
   $('#offer-draw').hidden = watching || state.status !== 'active' || !bothIn || Boolean(state.drawOffer);
   const offeredHere = (state.drawOfferedAt || {})[me] === state.moves.length;
-  $('#offer-draw').disabled = offeredHere || drawBusy;
+  $('#offer-draw').disabled = offeredHere || g.drawBusy;
   $('#offer-draw').title = offeredHere ? 'You can offer again after the next move' : '';
   // Over, and saved to your history: watch it again.
   $('#replay-this').hidden = watching || state.status !== 'finished' || !state.historyId || !social.signedIn();
+  $('#close-game').title = watching ? 'Stop watching' : state.status === 'active' ? 'Close (the game keeps going)' : 'Close';
+  $('#close-game').setAttribute('aria-label', $('#close-game').title);
   updateChatEnabled();
 
   renderMeta();
+}
+
+// The slider under the board: every move so far, the latest on the right.
+function renderReview() {
+  const g = cur;
+  const n = g.state.moves.length;
+  const at = g.view ?? n;
+  $('#review').hidden = n === 0;
+  $('#review').classList.toggle('reviewing', g.view !== null);
+  $('#review-slider').max = n;
+  $('#review-slider').value = at;
+  $('#review-slider').setAttribute('aria-valuetext', at === n ? `Move ${n}, the current position` : at === 0 ? 'Start of the game' : `Move ${at} of ${n}`);
+  $('#review-first').disabled = $('#review-prev').disabled = at === 0;
+  $('#review-last').disabled = $('#review-next').disabled = at === n;
+}
+
+// What the status line says while you're looking back at an earlier move.
+function reviewText(g) {
+  const n = g.state.moves.length;
+  if (g.view === 0) return `Start of the game · ${n} move${n === 1 ? '' : 's'} played`;
+  const move = g.state.moves[g.view - 1];
+  return `Move ${g.view} of ${n}: ${g.state.players[move.player].name} (${move.player})`;
 }
 
 // When the game ends, the status line becomes a banner in the result's colour, and a win
 // (or, for a spectator, any win) gets confetti. Only when we see it end, not on a reload.
 let lastStatus = null;
 function renderResult(me) {
+  const { session, state } = cur;
   const el = $('#status');
   let result = '';
   // 'gone': the opponent left (so we won), or the game was closed before anyone joined.
@@ -606,6 +945,7 @@ function confetti(winner) {
 }
 
 function statusText(me, them, myTurn) {
+  const { session, state, pending } = cur;
   if (session.watching) return watchStatusText();
   const themName = state.players[them].name || 'your opponent';
   if (state.status === 'gone' && !state.players[them].joined) return 'This game was closed.';
@@ -632,6 +972,7 @@ function statusText(me, them, myTurn) {
 
 // What a spectator sees above the board.
 function watchStatusText() {
+  const { state } = cur;
   const name = (role) => state.players[role].name;
   if (state.status === 'gone') return 'This game has ended.';
   if (state.status === 'finished') {
@@ -646,12 +987,14 @@ function watchStatusText() {
 // "Number of Spectators: n", under the chat (or, for a spectator, beside the board).
 // Only games people can watch have spectators, so private games don't show it.
 function renderSpectators() {
-  $('#spectators').hidden = !state || !state.watchable || spectators === null;
-  $('#spectator-count').textContent = spectators ?? 0;
+  const state = cur?.state;
+  $('#spectators').hidden = !state || !state.watchable || cur.spectators === null;
+  $('#spectator-count').textContent = cur?.spectators ?? 0;
 }
 
 // After a rated game: how the ratings moved.
 function renderRatingChange() {
+  const { session, state } = cur;
   const el = $('#rating-change');
   const change = state.ratingChange;
   // Left or drawn by agreement too early to count (see the server's MIN_RATED_MOVES).
@@ -675,6 +1018,7 @@ const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
 // when you both joined, and applies exactly these when the game ends.
 let stakesKey = null;
 function renderStakes() {
+  const { session, state } = cur;
   const el = $('#stakes');
   const s = state.stakes;
   const active = !session.watching && state.status === 'active';
@@ -725,14 +1069,15 @@ function renderStakes() {
 
 // ---------- draw offers ----------
 
-let drawBusy = false;
 let drawKey = null;
 
 function renderDrawOffer() {
+  const g = cur;
+  const { session, state } = g;
   const el = $('#draw-offer');
   const offer = state.status === 'active' && !session.watching ? state.drawOffer : null;
   el.hidden = !offer;
-  const key = offer ? `${session.code}:${offer}:${state.moves.length}:${drawBusy}` : null;
+  const key = offer ? `${session.code}:${offer}:${state.moves.length}:${g.drawBusy}` : null;
   if (!offer || key === drawKey) { drawKey = key; return; }
   drawKey = key;
   el.textContent = '';
@@ -751,45 +1096,47 @@ function renderDrawOffer() {
   decline.type = 'button';
   decline.className = 'btn btn-small';
   decline.textContent = 'Decline';
-  decline.disabled = drawBusy;
+  decline.disabled = g.drawBusy;
   decline.addEventListener('click', () => drawAction('decline'));
   const accept = document.createElement('button');
   accept.type = 'button';
   accept.className = 'btn btn-small btn-primary';
   accept.textContent = 'Accept draw';
-  accept.disabled = drawBusy;
+  accept.disabled = g.drawBusy;
   accept.addEventListener('click', () => drawAction('accept'));
   buttons.append(decline, accept);
   el.append(text, buttons);
 }
 
 async function drawAction(action) {
-  if (!live || drawBusy) return;
-  drawBusy = true;
+  const g = cur;
+  if (!g || !g.live || g.drawBusy) return;
+  g.drawBusy = true;
   render();
   try {
-    const { state: s } = await live.send({ type: 'draw', action });
-    $('#game-error').textContent = '';
-    applyState(s);
+    const { state: s } = await g.live.send({ type: 'draw', action });
+    if (g === cur) $('#game-error').textContent = '';
+    applyState(g, s);
   } catch (err) {
     // Accepting ends the game, which closes the connection before the reply arrives.
-    if (state?.status === 'active') $('#game-error').textContent = err.message;
+    if (g.state?.status === 'active' && g === cur) $('#game-error').textContent = err.message;
   } finally {
-    drawBusy = false;
-    render();
+    g.drawBusy = false;
+    if (g === cur) render();
   }
 }
 
 $('#offer-draw').addEventListener('click', () => {
-  if (!confirm(`Offer ${state.players[opponentRole()].name} a draw? If they accept, the game ends in a draw.`)) return;
+  if (!confirm(`Offer ${cur.state.players[opponentRole()].name} a draw? If they accept, the game ends in a draw.`)) return;
   drawAction('offer');
 });
 $('#replay-this').addEventListener('click', () => {
-  openReplay(state.historyId, 'game').catch((err) => { $('#game-error').textContent = err.message; });
+  openReplay(cur.state.historyId, 'game').catch((err) => { $('#game-error').textContent = err.message; });
 });
 
 function renderMeta() {
-  if (!session) return;
+  if (!cur) return;
+  const { session, state, connection } = cur;
   const parts = [session.watching ? `Watching game ${session.code}` : `Game ${session.code}`];
   // Rated or not, once the host is logged in (guests' games are never rated, so it's not said).
   if (state && state.players[state.host].account) parts.push(state.rated ? 'rated' : 'unrated');
@@ -831,14 +1178,20 @@ function antsSvg() {
   return svg;
 }
 
-function renderBoard(myTurn) {
-  drawBoard($('#board'), state, {
+// The game on screen, or (looking back through the moves) the position after move `view`.
+function renderBoard(myTurn, still = false) {
+  const g = cur;
+  const { session, state } = g;
+  const shown = g.view === null ? state : positions(g)[g.view];
+  drawBoard($('#board'), shown, {
     key: `${session.code}:${session.role || 'watch'}`,
-    playable: myTurn && !busy ? playableBoards(state) : [],
-    pending: myTurn ? pending : null,
+    playable: myTurn && !g.busy ? playableBoards(state) : [],
+    pending: myTurn ? g.pending : null,
     role: session.role,
     interactive: true,
+    still,
   });
+  $('#board').classList.toggle('reviewing', g.view !== null);
 }
 
 // Draws a game state into a .big-board element.
@@ -1016,7 +1369,7 @@ $('#replay-slider').addEventListener('input', (e) => stepReplay(Number(e.target.
 $('#replay-back').addEventListener('click', () => {
   const from = replay?.from || 'account';
   replay = null;
-  show(from === 'game' && session ? 'game' : from === 'game' ? 'home' : from);
+  show(from === 'game' && cur ? 'game' : from === 'game' ? 'home' : from);
 });
 
 // ← and → step through a replay; Home and End jump to the start and the end.
@@ -1040,19 +1393,30 @@ function updateTitle() {
   document.title = n ? `(${n}) ${BASE_TITLE}` : BASE_TITLE;
 }
 
-// `list` is the server's full message list.
-function mergeChat(list) {
-  const known = chat.length ? chat[chat.length - 1].id : 0;
-  const fresh = list.filter((m) => m.id > known && m.from !== session.role);
-  chat = list;
-  if (fresh.length && document.hidden) {
+// `list` is the server's full message list for game `g`.
+function mergeChat(g, list) {
+  const known = g.chat.length ? g.chat[g.chat.length - 1].id : 0;
+  const fresh = list.filter((m) => m.id > known && m.from !== g.session.role);
+  const first = !g.chatLoaded; // the messages already there when the connection opened
+  g.chat = list;
+  g.chatLoaded = true;
+  if (fresh.length && !first && document.hidden) {
     unread += fresh.length;
     updateTitle();
   }
-  renderChat();
+  if (fresh.length && !first && !onGameScreen(g)) {
+    g.unseen += fresh.length;
+    const m = fresh[fresh.length - 1];
+    showNotice(g, [{ bold: g.state?.players[m.from].name || 'Your opponent' }, `: ${m.text}`]);
+    renderMyGames();
+  }
+  if (g === cur) renderChat();
 }
 
-function renderChat() {
+// all: redraw from scratch and scroll to the end (another game was put on screen).
+function renderChat(all = false) {
+  if (!cur || cur.session.watching) return;
+  const { session, state, chat, outbox } = cur;
   const log = $('#chat-log');
   const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   const previousTop = log.scrollTop;
@@ -1062,17 +1426,17 @@ function renderChat() {
   const waiting = outbox.filter((o) => !chat.some((m) => m.id > o.afterId && m.from === o.from && m.text === o.text));
 
   log.replaceChildren();
-  const all = [...chat, ...waiting];
-  if (!all.length) {
+  const list = [...chat, ...waiting];
+  if (!list.length) {
     const empty = document.createElement('li');
     empty.className = 'chat-empty';
     empty.textContent = 'Say hi to your opponent.';
     log.append(empty);
   }
-  all.forEach((m, i) => {
-    const mine = session && m.from === session.role;
+  list.forEach((m, i) => {
+    const mine = m.from === session.role;
     // Consecutive messages from the same person share one name label.
-    const continued = i > 0 && all[i - 1].from === m.from;
+    const continued = i > 0 && list[i - 1].from === m.from;
     const li = document.createElement('li');
     li.className = `msg from-${m.from}${mine ? ' mine' : ''}${m.pending ? ' sending' : ''}${continued ? ' continued' : ''}`;
     if (!continued) {
@@ -1087,15 +1451,16 @@ function renderChat() {
     li.append(text);
     log.append(li);
   });
-  if (nearBottom || waiting.length || lastId === 0) log.scrollTop = log.scrollHeight;
+  if (all || nearBottom || waiting.length || lastId === 0) log.scrollTop = log.scrollHeight;
   else log.scrollTop = previousTop;
+  if (all) { $('#chat-error').textContent = ''; $('#game-error').textContent = ''; }
 
   updateChatEnabled();
 }
 
 // Chat closes when the game ends.
 function updateChatEnabled() {
-  const open = Boolean(state && state.status === 'active');
+  const open = Boolean(cur?.state && cur.state.status === 'active');
   $('#chat-input').disabled = !open;
   $('#chat-input').placeholder = open ? 'Message…' : 'Game over';
   $('#chat-form button').disabled = !open;
@@ -1103,30 +1468,33 @@ function updateChatEnabled() {
 
 $('#chat-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const g = cur;
   const input = $('#chat-input');
   const text = input.value.trim();
-  if (!text || !session || state?.status !== 'active' || !live) return;
+  if (!text || !g || g.session.watching || g.state?.status !== 'active' || !g.live) return;
   input.value = '';
   $('#chat-error').textContent = '';
 
   const local = {
     id: `local-${++localId}`,
-    from: session.role,
+    from: g.session.role,
     text,
     pending: true,
-    afterId: chat.length ? chat[chat.length - 1].id : 0,
+    afterId: g.chat.length ? g.chat[g.chat.length - 1].id : 0,
   };
-  outbox.push(local);
+  g.outbox.push(local);
   renderChat();
   try {
-    const { chat: list } = await live.send({ type: 'chat', text });
-    outbox = outbox.filter((m) => m !== local);
-    mergeChat(list);
+    const { chat: list } = await g.live.send({ type: 'chat', text });
+    g.outbox = g.outbox.filter((m) => m !== local);
+    mergeChat(g, list);
   } catch (err) {
-    outbox = outbox.filter((m) => m !== local);
-    input.value = text;
-    $('#chat-error').textContent = err.message;
-    renderChat();
+    g.outbox = g.outbox.filter((m) => m !== local);
+    if (g === cur) {
+      input.value = text;
+      $('#chat-error').textContent = err.message;
+      renderChat();
+    }
   }
 });
 
@@ -1357,6 +1725,10 @@ function renderLobby({ open, live }) {
     const you = g.hostRole === 'X' ? 'O' : 'X';
     const sides = g.sidePending || !g.hostRole ? 'Random sides' : `You'd play ${you}${you === 'X' ? ' and go first' : ''}`;
     const meta = `${sides} · ${g.rated ? 'rated' : 'unrated'} · waiting ${minutesAgo(g.createdAt)}`;
+    if (games.has(g.code)) { // your own game, waiting for someone
+      openList.append(lobbyItem(names, `Your game · ${meta.split(' · ').slice(1).join(' · ')}`, 'Open', false, () => openGame(games.get(g.code))));
+      continue;
+    }
     openList.append(lobbyItem(names, meta, 'Play', true, () => {
       cameFrom = 'lobby';
       resetJoinInvite();
@@ -1378,7 +1750,8 @@ function renderLobby({ open, live }) {
     vs.textContent = 'vs';
     names.append(nameWithMark(g.X, 'X', g.ratings?.X), ' ', vs, ' ', nameWithMark(g.O, 'O', g.ratings?.O));
     const meta = `${g.moves} move${g.moves === 1 ? '' : 's'} · ${g[g.turn]}'s turn${g.rated ? ' · rated' : ''}`;
-    liveList.append(lobbyItem(names, meta, 'Watch', false, () => watchGame(g.code)));
+    const yours = games.has(g.code);
+    liveList.append(lobbyItem(names, yours ? `Your game · ${meta}` : meta, yours ? 'Open' : 'Watch', false, () => watchGame(g.code)));
   }
   if (!live.length) liveList.append(emptyItem('No games to watch right now.'));
 }
@@ -1433,30 +1806,32 @@ smoothRules(document.querySelector('.rules'));
 
 // ---------- startup ----------
 
+// Pick up every game you were playing on this device. The one that was on screen comes back on
+// screen, once it's loaded (unless you've gone somewhere else meanwhile).
 async function resume() {
-  const saved = loadSession();
-  if (!saved?.code || !saved?.token) return show('home');
-  try {
-    const { state: s } = await api.getGame(saved.code);
-    enterGame(saved, s);
-  } catch {
-    clearSession();
-    show('home');
-  }
+  const saved = loadGames(); // (first: it may set the focus, moving over an older version's game)
+  const focus = loadFocus();
+  for (const s of saved) track(gameRecord({ code: s.code, token: s.token, role: s.role === 'O' ? 'O' : 'X' }));
+  show('home');
+  const g = games.get(focus);
+  if (!g) return;
+  await Promise.race([g.ready, new Promise((r) => setTimeout(r, 6000))]);
+  if (!cur && !wantGame && !$('#screen-home').hidden && games.get(focus) === g && g.state?.status === 'active') openGame(g);
 }
 
 social.init({
   show,
-  back() { show(session ? 'game' : 'home'); },
+  back() { show(cur ? 'game' : 'home'); },
   playFriend,
   joinInvite,
-  currentGameCode: () => (session && !session.watching ? session.code : null),
+  isMyGame: (code) => games.has(code),
   openReplay,
   openGame: (code) => openGameFromFriend(code),
   changed() {
     updateTitle();
     updateStartForm();
-    if (session && state) render();
+    if (cur && cur.state) render();
+    if (!$('#screen-home').hidden) renderMyGames();
   },
 });
 updateStartForm();
@@ -1465,7 +1840,8 @@ updateStartForm();
 let resumed = Promise.resolve();
 const joinParam = new URLSearchParams(location.search).get('join');
 if (joinParam && /^\d{6}$/.test(joinParam)) {
-  clearSession();
+  for (const s of loadGames()) track(gameRecord({ code: s.code, token: s.token, role: s.role === 'O' ? 'O' : 'X' }));
+  try { localStorage.removeItem(FOCUS_KEY); } catch {}
   show('join');
   $('#join-form').code.value = joinParam;
   showJoinInvite(joinParam);
@@ -1473,11 +1849,15 @@ if (joinParam && /^\d{6}$/.test(joinParam)) {
   resumed = resume();
 }
 
-// A friend's game waiting in the lobby (from a notification or a pop-up): its join screen. A game
-// you're in the middle of comes first: you stay in it.
+// A game from a notification or a pop-up: one of yours opens; otherwise its join screen.
 function openGameFromFriend(code) {
-  resumed.then(() => {
-    if (inGame()) { show('game'); return; }
+  resumed.then(async () => {
+    const mine = games.get(code);
+    if (mine) {
+      await Promise.race([mine.ready, new Promise((r) => setTimeout(r, 6000))]);
+      if (mine.state) openGame(mine);
+      return;
+    }
     cameFrom = null;
     resetJoinInvite();
     $('#join-form').reset();
@@ -1487,12 +1867,25 @@ function openGameFromFriend(code) {
   });
 }
 
+// "It's your turn" notification for one of your games: that game (if it's still going).
+let wantGame = null; // opened from such a notification: resume() leaves the screen to this
+function openMyGame(code) {
+  wantGame = code;
+  resumed.then(async () => {
+    const g = games.get(code);
+    if (!g) return;
+    await Promise.race([g.ready, new Promise((r) => setTimeout(r, 6000))]);
+    if (g.state && games.get(code) === g) openGame(g);
+  });
+}
+
 // The installed app: service worker (fast start, offline screen, notifications), and opening a
 // friend's conversation or game from a notification.
 // (After any saved game has been resumed, so that doesn't then replace the screen opened here.)
 initPwa({
   openDm: (name) => resumed.then(() => social.openDmSoon(name)),
   openGame: openGameFromFriend,
+  openMyGame,
   openFriends: () => resumed.then(() => social.openFriendsSoon()),
 });
 initInstall();
