@@ -51,6 +51,14 @@
     // browser's bars, as it always has.
     var viewport = document.querySelector('meta[name="viewport"]');
     if (viewport) viewport.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
+    // The page is at least as tall as the screen, so the credit line sits at the bottom. In the
+    // installed app on iPhone, CSS's screen-height units can come out taller than what's actually
+    // visible, which made the page scroll just to reveal that line. Use the real visible height.
+    var setAppHeight = function () { root.style.setProperty('--app-height', window.innerHeight + 'px'); };
+    setAppHeight();
+    window.addEventListener('resize', setAppHeight);
+    window.addEventListener('orientationchange', function () { setTimeout(setAppHeight, 300); });
+    document.addEventListener('DOMContentLoaded', setAppHeight);
   }
 
   // The Light Mode / Dark Mode / System picker on the account page.
