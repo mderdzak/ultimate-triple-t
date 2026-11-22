@@ -31,9 +31,9 @@ the switch-over. An exact copy of it is also kept on the branch `backup/before-c
    `site`. It's served at `https://ultimate-triple-t.pages.dev` (add any other address it gets
    to `ALLOWED_ORIGINS` in `wrangler.toml`).
 3. **Your subdomain** (the domain can stay at GoDaddy). In the Pages project → Custom
-   domains → add e.g. `play.mkoinvent.com` *first*, then add the CNAME record Cloudflare shows
-   (name `play`, value `ultimate-triple-t.pages.dev`) in GoDaddy's DNS. Add
-   `https://play.mkoinvent.com` to `ALLOWED_ORIGINS`.
+   domains → add `ultimate-ttt.mkoinvent.com` *first*, then add the CNAME record Cloudflare shows
+   (name `ultimate-ttt`, value `ultimate-triple-t.pages.dev`) in GoDaddy's DNS. Add
+   `https://ultimate-ttt.mkoinvent.com` to `ALLOWED_ORIGINS` (already done).
 
 ## Running it locally
 

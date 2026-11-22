@@ -10,7 +10,7 @@ compatibility_date = "2025-06-01"
 [vars]
 # Sites allowed to use this server (localhost always is). Comma separated; "https://*.x.pages.dev"
 # allows the preview addresses of a Cloudflare Pages project. Add the custom domain here too.
-ALLOWED_ORIGINS = "https://ultimate-triple-t.pages.dev,https://*.ultimate-triple-t.pages.dev"
+ALLOWED_ORIGINS = "https://ultimate-ttt.mkoinvent.com,https://ultimate-triple-t.pages.dev,https://*.ultimate-triple-t.pages.dev"
 
 # One object per game (board, chat, sockets), and one for the lobby. SQLite-backed, which is
 # what the free plan supports.
