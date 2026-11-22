@@ -1,0 +1,27 @@
+# The game server (see src/index.js). Separate from worker/, the old relay that stored games on
+# GitHub: both can run side by side until the new site is live.
+#
+# Deployed by Cloudflare (Workers Builds) from this folder whenever main changes, once it's
+# connected in the Cloudflare dashboard with "server" as the root directory.
+name = "ultimate-triple-t-server"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+# Sites allowed to use this server (localhost always is). Comma separated; "https://*.x.pages.dev"
+# allows the preview addresses of a Cloudflare Pages project. Add the custom domain here too.
+ALLOWED_ORIGINS = "https://ultimate-ttt.mkoinvent.com,https://ultimate-triple-t.pages.dev,https://*.ultimate-triple-t.pages.dev"
+
+# One object per game (board, chat, sockets), and one for the lobby. SQLite-backed, which is
+# what the free plan supports.
+[[durable_objects.bindings]]
+name = "GAMES"
+class_name = "Game"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Game", "Lobby"]
