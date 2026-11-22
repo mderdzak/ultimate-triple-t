@@ -178,15 +178,15 @@ $('#leave').addEventListener('click', () => {
   goHome();
 });
 
-// "Copied ✓" for a moment, in green.
+// "Copied" for a few seconds, filled in the colour of the button's outline.
 function flashCopied(button, label) {
   clearTimeout(button.copiedTimer);
-  button.textContent = 'Copied ✓';
+  button.textContent = 'Copied';
   button.classList.add('copied');
   button.copiedTimer = setTimeout(() => {
     button.textContent = label;
     button.classList.remove('copied');
-  }, 1600);
+  }, 3000);
 }
 
 // A link to join.html, which previews in messaging apps as an invitation and then opens
