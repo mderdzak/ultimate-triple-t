@@ -1,0 +1,96 @@
+// "What's new": after an update, a pop-up lists what it added, once. The footer says which
+// update you're on ("Updated 22 Nov 2026"), and tapping that shows the list again.
+//
+// Every update that changes something players can see adds an entry at the TOP of RELEASES (see
+// CLAUDE.md), and bumps this file's ?v= in js/app.js so phones fetch the new list.
+//   id     unique, never reused: the date, plus .2, .3... for a second update the same day
+//   date   'YYYY-MM-DD', shown as "Updated 22 Nov 2026"
+//   items  [title, description] pairs, in plain words
+
+export const RELEASES = [
+  {
+    id: '2026-11-22.2',
+    date: '2026-11-22',
+    items: [
+      ['Play several games at once', 'Tap × at the top of a game to go back to the home screen. The game keeps going, and "Your games" on the home screen lists every game you\'re playing, with the ones where it\'s your move first.'],
+      ['Pop-ups for your other games', 'When your opponent moves, joins, offers a draw, sends a message or the game ends while you\'re somewhere else in the app, a pop-up at the top of the screen tells you, with a button to go to that game.'],
+      ['Look back through the moves', 'Use the slider under the board to step back through the moves of a game that\'s still going. ← and → work too when it isn\'t your turn.'],
+      ['Notifications open the right game', 'Tapping a "your turn" notification now opens that game.'],
+      ['What\'s new', 'This pop-up: after each update it shows what\'s new. Tap "Updated …" at the bottom of the page to see it again.'],
+    ],
+  },
+];
+
+const SEEN_KEY = 'utt-seen-update';
+// Signs this device has used the game before (a brand-new visitor gets no "what's new").
+const RETURNING_KEYS = ['utt-auth', 'utt-games', 'utt-focus', 'utt-session', 'theme'];
+
+const $ = (sel) => document.querySelector(sel);
+
+function formatDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function get(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function markSeen() {
+  try { localStorage.setItem(SEEN_KEY, RELEASES[0].id); } catch {}
+}
+
+// The updates to show: everything newer than the last one seen (or just the latest).
+function render(releases) {
+  const box = $('#whatsnew-list');
+  box.replaceChildren();
+  for (const r of releases) {
+    if (releases.length > 1) {
+      const h = document.createElement('h3');
+      h.className = 'whatsnew-date';
+      h.textContent = formatDate(r.date);
+      box.append(h);
+    }
+    const ul = document.createElement('ul');
+    ul.className = 'whatsnew-items';
+    for (const [title, text] of r.items) {
+      const li = document.createElement('li');
+      const t = document.createElement('strong');
+      t.textContent = title;
+      const p = document.createElement('span');
+      p.textContent = text;
+      li.append(t, p);
+      ul.append(li);
+    }
+    box.append(ul);
+  }
+  $('#whatsnew-version').textContent = `Updated ${formatDate(RELEASES[0].date)}. You're on the latest version.`;
+}
+
+function open(releases) {
+  const dialog = $('#whatsnew');
+  render(releases);
+  if (dialog.open) return;
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else dialog.setAttribute('open', '');
+}
+
+export function initWhatsNew() {
+  const latest = RELEASES[0];
+  const dialog = $('#whatsnew');
+  const link = $('#version-link');
+  link.textContent = `Updated ${formatDate(latest.date)}`;
+  link.addEventListener('click', () => open([latest]));
+  $('#whatsnew-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', markSeen);
+  // Tapping outside the box closes it.
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+
+  const seen = get(SEEN_KEY);
+  if (seen === latest.id) return;
+  if (!seen && !RETURNING_KEYS.some((k) => get(k) !== null)) { markSeen(); return; } // first visit
+  const i = RELEASES.findIndex((r) => r.id === seen);
+  const unseen = (i === -1 ? RELEASES.slice(0, 1) : RELEASES.slice(0, i)).slice(0, 5);
+  // A moment after the page appears, unless another box (Download as App) is already open.
+  setTimeout(() => { if (!document.querySelector('dialog[open]')) open(unseen); }, 700);
+}

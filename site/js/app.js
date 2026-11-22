@@ -3,6 +3,7 @@ import * as api from './api.js?v=15'; // same URL as in social.js, so both share
 import * as social from './social.js?v=9';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=1';
+import { initWhatsNew } from './whatsnew.js?v=1';
 import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
@@ -1889,3 +1890,4 @@ initPwa({
   openFriends: () => resumed.then(() => social.openFriendsSoon()),
 });
 initInstall();
+initWhatsNew();
