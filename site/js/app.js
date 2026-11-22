@@ -1,7 +1,7 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=15'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=7';
-import { initPwa } from './pwa.js?v=3';
+import * as social from './social.js?v=8';
+import { initPwa } from './pwa.js?v=4';
 import { initInstall } from './install.js?v=1';
 import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
@@ -1489,5 +1489,10 @@ function openGameFromFriend(code) {
 
 // The installed app: service worker (fast start, offline screen, notifications), and opening a
 // friend's conversation or game from a notification.
-initPwa({ openDm: social.openDmSoon, openGame: openGameFromFriend });
+// (After any saved game has been resumed, so that doesn't then replace the screen opened here.)
+initPwa({
+  openDm: (name) => resumed.then(() => social.openDmSoon(name)),
+  openGame: openGameFromFriend,
+  openFriends: () => resumed.then(() => social.openFriendsSoon()),
+});
 initInstall();

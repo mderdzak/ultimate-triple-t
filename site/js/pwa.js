@@ -2,19 +2,22 @@
 // notifications), and opens the right place when a notification is tapped:
 //   ./?dm=<friend>   that friend's conversation (a message or an invitation)
 //   ./?play=<code>   a friend's game waiting in the lobby
+//   ./?friends=1     the Friends screen (a friend request)
 //   ./               your turn in a game you'd closed (the app reopens it by itself)
 
 const USERNAME = /^[A-Za-z0-9_]{3,20}$/;
 
 // openDm(username): show the conversation with that friend (once the friends list has loaded).
 // openGame(code): show the join screen for that game.
-export function initPwa({ openDm, openGame }) {
-  const open = { openDm, openGame };
+// openFriends(): show the Friends screen.
+export function initPwa({ openDm, openGame, openFriends }) {
+  const open = { openDm, openGame, openFriends };
   // Opened from a notification: go there, then tidy the address.
   if (route(location.href, open)) {
     const url = new URL(location.href);
     url.searchParams.delete('dm');
     url.searchParams.delete('play');
+    url.searchParams.delete('friends');
     history.replaceState(null, '', url.pathname + url.search + url.hash);
   }
   if (!('serviceWorker' in navigator)) return;
@@ -38,7 +41,7 @@ export function initPwa({ openDm, openGame }) {
   });
 }
 
-function route(href, { openDm, openGame }) {
+function route(href, { openDm, openGame, openFriends }) {
   let url;
   try { url = new URL(href, location.href); } catch { return false; }
   if (url.origin !== location.origin) return false;
@@ -46,5 +49,6 @@ function route(href, { openDm, openGame }) {
   if (dm && USERNAME.test(dm)) { openDm(dm); return true; }
   const play = url.searchParams.get('play');
   if (play && /^\d{6}$/.test(play)) { openGame(play); return true; }
+  if (url.searchParams.get('friends')) { openFriends(); return true; }
   return false;
 }

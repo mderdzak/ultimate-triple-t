@@ -116,6 +116,8 @@ function onLive(msg) {
     hooks.changed();
   } else if (msg.type === 'message' && msg.message) {
     onMessage(msg.message);
+  } else if (msg.type === 'friend-event' && (msg.kind === 'request' || msg.kind === 'accepted')) {
+    friendEventToast(msg.kind, String(msg.from));
   } else if (msg.type === 'friend-game' && /^\d{6}$/.test(String(msg.code))) {
     friendGameToast(String(msg.from), String(msg.code));
   } else if (msg.type === 'history') {
@@ -178,6 +180,43 @@ function toast(m) {
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, m.code ? TOAST_MS * 2 : TOAST_MS);
+}
+
+// A friend request, or a request of yours accepted, while you're in the app.
+function friendEventToast(kind, from) {
+  const el = $('#toast');
+  el.textContent = '';
+  const text = document.createElement('span');
+  text.className = 'toast-text';
+  const who = document.createElement('strong');
+  who.textContent = from;
+  text.append(who, kind === 'request' ? ' wants to be friends' : ' accepted your friend request');
+  const go = document.createElement('button');
+  go.type = 'button';
+  go.className = 'btn btn-small btn-primary';
+  go.textContent = kind === 'request' ? 'View' : 'Message';
+  go.addEventListener('click', () => {
+    hideToast();
+    if (kind === 'request') openFriendsSoon();
+    else openDm(from);
+  });
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.setAttribute('aria-label', 'Dismiss');
+  close.textContent = '×';
+  close.addEventListener('click', hideToast);
+  el.append(text, go, close);
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, TOAST_MS * 2);
+}
+
+// The Friends screen (from a friend-request notification or pop-up).
+export function openFriendsSoon() {
+  if (!signedIn() && !token) return;
+  showScreen('friends');
+  refreshFriends().then(() => { if (screen === 'friends') renderFriends(); });
 }
 
 // A friend started a game in the lobby while you're in the app.
@@ -828,7 +867,7 @@ async function renderNotifications(keepError = false) {
   const text = $('#notify-text');
   const toggle = $('#notify-toggle');
   if (!keepError) $('#notify-error').textContent = '';
-  const about = "Get a notification when a friend messages you, invites you to a game or is waiting in the lobby, and when it's your turn in a game you've closed.";
+  const about = "Get a notification for friend requests, when a friend messages you, invites you to a game or is waiting in the lobby, and when it's your turn in a game you've closed.";
   if (!push.supported()) {
     toggle.hidden = true;
     text.textContent = push.isIos() && !push.isInstalledApp()
