@@ -78,10 +78,12 @@ These need access to your accounts, so they couldn't be done from the code.
    delete the token you made for the relay (it could write to this repository).
 3. **Turn on two-factor authentication** for your GitHub and Cloudflare accounts. Anyone with
    either could change the live site.
-4. **Protect `main`.** GitHub → this repo → Settings → Branches → add a rule for `main`
-   requiring a pull request, since every push to `main` deploys.
-5. **Turn on GitHub's security alerts.** Settings → Code security: Dependabot alerts and secret
-   scanning.
+4. **Protect `main`** (optional): a ruleset requiring pull requests for `main`. On a private
+   repository GitHub only enforces rulesets with a paid plan (GitHub Pro), so with a free account
+   two-factor authentication (step 3) is what keeps anyone else from pushing.
+5. **Turn on GitHub's security alerts.** Settings → Advanced Security: Dependabot alerts,
+   malware alerts and Dependabot security updates. (Secret scanning isn't offered for private
+   repositories on the free plan; this repository's history was checked and holds no secrets.)
 6. **GitHub Pages** (optional): if it's still on for this repo, its pages now just redirect to the
    real site. You can turn it off under Settings → Pages.
 7. **Bigger floods** (optional): the free plan allows 100,000 requests a day. The per-address
