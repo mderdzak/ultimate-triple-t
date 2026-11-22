@@ -189,15 +189,6 @@ function flashCopied(button, label) {
   }, 1600);
 }
 
-$('#copy-code').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(session.code);
-    flashCopied($('#copy-code'), 'Copy');
-  } catch {
-    $('#copy-code').textContent = 'Copy failed';
-  }
-});
-
 // A link to join.html, which previews in messaging apps as an invitation and then opens
 // the join form with this game's code filled in.
 function joinLink() {
