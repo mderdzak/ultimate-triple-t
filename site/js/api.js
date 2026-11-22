@@ -1,0 +1,146 @@
+// Talking to the game server (server/). A few plain requests (start, join, leave, look a game up,
+// the lobby once), and live connections: a WebSocket per game for moves, chat and updates, and
+// one for the lobby.
+import { SERVER_URL } from './config.js?v=2';
+
+export class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request(method, path, body) {
+  let res;
+  try {
+    res = await fetch(SERVER_URL + path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ApiError(0, "Can't reach the game server. Check your connection.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+// options: { open, side: 'X' | 'O' | 'random', watchable }
+export const createGame = (hostName, guestName, options = {}) => request('POST', '/games', { hostName, guestName, ...options });
+// Who's playing and the game's options (never the chat).
+export const getGame = (code) => request('GET', `/games/${code}`);
+export const joinGame = (code, name) => request('POST', `/games/${code}/join`, { name });
+export const deleteGame = (code, token) => request('DELETE', `/games/${code}`, { token });
+
+// ---------- live connections ----------
+
+export const GONE = 4404;       // the game no longer exists
+export const FORBIDDEN = 4403;  // not a player, or a private game
+
+const PING_MS = 25 * 1000;      // keeps the connection from being dropped as idle
+const REPLY_TIMEOUT_MS = 10 * 1000;
+
+// A WebSocket that reconnects by itself. `handlers`:
+//   message(data)          every message from the server (replies to send() are handled here)
+//   status('live' | 'connecting')
+//   closed(code, reason)   the server ended it for good (GONE / FORBIDDEN): no more reconnecting
+// -> { send(request) -> Promise<reply>, close(), reconnectNow() }
+export function connect(path, handlers) {
+  const url = SERVER_URL.replace(/^http/, 'ws') + path;
+  let ws = null;
+  let stopped = false;
+  let retryTimer = null;
+  let pingTimer = null;
+  let attempt = 0;
+  let nextId = 0;
+  const waiting = new Map(); // request id -> { resolve, reject, timer }
+
+  function open() {
+    if (stopped) return;
+    clearTimeout(retryTimer);
+    handlers.status?.('connecting');
+    ws = new WebSocket(url);
+    ws.onopen = () => {
+      attempt = 0;
+      handlers.status?.('live');
+      clearInterval(pingTimer);
+      pingTimer = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send('ping'); }, PING_MS);
+    };
+    ws.onmessage = (e) => {
+      if (e.data === 'pong') return;
+      let data;
+      try { data = JSON.parse(e.data); } catch { return; }
+      if (data.type === 'reply') {
+        const w = waiting.get(data.id);
+        if (!w) return;
+        waiting.delete(data.id);
+        clearTimeout(w.timer);
+        if (data.error) w.reject(new ApiError(data.status || 400, data.error));
+        else w.resolve(data);
+        return;
+      }
+      handlers.message?.(data);
+    };
+    ws.onclose = (e) => {
+      clearInterval(pingTimer);
+      failWaiting("Lost the connection. Reconnecting…");
+      if (stopped) return;
+      if (e.code === GONE || e.code === FORBIDDEN) {
+        stopped = true;
+        handlers.closed?.(e.code, e.reason);
+        return;
+      }
+      // Try again soon, waiting a little longer each time (up to 15 s).
+      handlers.status?.('connecting');
+      const delay = Math.min(15000, 500 * 2 ** attempt++) + Math.random() * 300;
+      retryTimer = setTimeout(open, document.hidden ? Math.max(delay, 5000) : delay);
+    };
+  }
+
+  function failWaiting(message) {
+    for (const [, w] of waiting) {
+      clearTimeout(w.timer);
+      w.reject(new ApiError(0, message));
+    }
+    waiting.clear();
+  }
+
+  open();
+
+  return {
+    send(req) {
+      return new Promise((resolve, reject) => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          reject(new ApiError(0, 'Not connected right now. Reconnecting…'));
+          return;
+        }
+        const id = ++nextId;
+        const timer = setTimeout(() => {
+          waiting.delete(id);
+          reject(new ApiError(0, 'The server took too long to answer. Try again.'));
+        }, REPLY_TIMEOUT_MS);
+        waiting.set(id, { resolve, reject, timer });
+        ws.send(JSON.stringify({ ...req, id }));
+      });
+    },
+    close() {
+      stopped = true;
+      clearTimeout(retryTimer);
+      clearInterval(pingTimer);
+      failWaiting('Closed');
+      if (ws && ws.readyState <= WebSocket.OPEN) ws.close(1000, 'Bye');
+    },
+    // Coming back to the tab: don't wait out the back-off.
+    reconnectNow() {
+      if (stopped || (ws && ws.readyState <= WebSocket.OPEN)) return;
+      attempt = 0;
+      open();
+    },
+  };
+}
+
+export const playerPath = (code, token) => `/games/${code}/live?token=${encodeURIComponent(token)}`;
+export const spectatorPath = (code) => `/games/${code}/live?watch=1`;
+export const LOBBY_PATH = '/lobby/live';
