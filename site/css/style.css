@@ -279,15 +279,19 @@ h2 { margin: 0 0 16px; font-size: 22px; }
 .jd-name { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jd-note { font-size: 12px; color: var(--muted); }
 .jd-settings {
+  /* Two columns, all left-aligned: the badges in a line on the left, their text beside them. */
   display: grid;
-  gap: 4px;
+  grid-template-columns: auto 1fr;
+  gap: 6px 10px;
+  align-items: baseline;
   padding-top: 10px;
   border-top: 1px solid var(--line);
   font-size: 14px;
   color: var(--muted);
 }
-.jd-setting { display: flex; gap: 8px; align-items: baseline; justify-content: center; text-align: left; }
+.jd-setting { display: contents; text-align: left; }
 .jd-setting-label {
+  justify-self: start;
   flex: none;
   padding: 0 8px;
   border-radius: 999px;
