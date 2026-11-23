@@ -92,12 +92,18 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = event.notification.data?.url || self.registration.scope;
   event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const windows = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+      .filter((client) => new URL(client.url).origin === self.location.origin);
+    // The window you were last looking at first.
+    windows.sort((a, b) => Number(b.focused) - Number(a.focused) || (b.visibilityState === 'visible') - (a.visibilityState === 'visible'));
     for (const client of windows) {
-      if (new URL(client.url).origin !== self.location.origin) continue;
-      await client.focus();
-      client.postMessage({ type: 'open', url });
-      return;
+      // Bringing it forward can be refused (some browsers, or a window that's closing): then
+      // try the next one, or open a new window.
+      try {
+        const shown = await client.focus();
+        (shown || client).postMessage({ type: 'open', url });
+        return;
+      } catch {}
     }
     await self.clients.openWindow(url);
   })());

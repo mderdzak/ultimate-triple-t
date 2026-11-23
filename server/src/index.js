@@ -73,6 +73,8 @@
 //                                     { id, type: 'move', board, cell }, { id, type: 'chat', text } and
 //                                     { id, type: 'draw', action: 'offer' | 'accept' | 'decline' }, and gets
 //                                     { type: 'reply', id, ok: true, ... } or { type: 'reply', id, error, status } back.
+//                                     Every page also sends { type: 'presence', visible } (no reply) when it's
+//                                     shown or hidden, so "your turn" is a notification when nobody's looking.
 //                                     Also { type: 'typing', typing } (no reply) while typing in the chat: the other
 //                                     player gets { type: 'typing', from, typing }.
 //   /games/:code/live?watch=1         a spectator (watchable games only): the same, without the chat.
@@ -99,7 +101,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { newBoardState, applyMove } from '../../site/js/game.js';
-import { Accounts, socketToken, upgradeResponse } from './accounts.js';
+import { Accounts, socketToken, upgradeResponse, lookingAt } from './accounts.js';
 import { Guard } from './guard.js';
 import { stakes as eloStakes } from './rating.js';
 
@@ -491,7 +493,7 @@ export class Game extends DurableObject {
     }
 
     this.ctx.acceptWebSocket(server, [tag]);
-    server.serializeAttachment({ role: tag });
+    server.serializeAttachment({ role: tag, since: Date.now() });
     const hello = { type: 'sync', state: publicState(g), spectators: this.spectatorCount() };
     if (tag !== 'watch') {
       hello.chat = this.chat;
@@ -512,6 +514,11 @@ export class Game extends DurableObject {
     if (!msg || typeof msg !== 'object') return;
     const reply = (data) => ws.send(JSON.stringify({ type: 'reply', id: msg.id, ...data }));
     const role = (ws.deserializeAttachment() || {}).role;
+    // The page was shown or hidden: decides whether "your turn" needs a notification.
+    if (msg.type === 'presence') {
+      ws.serializeAttachment({ ...(ws.deserializeAttachment() || {}), visible: msg.visible !== false, since: Date.now() });
+      return;
+    }
     if (!this.game) { reply(fail(404, 'This game has ended')); ws.close(GONE, 'Game over'); return; }
     if (role !== 'X' && role !== 'O') { reply(fail(403, 'Spectators can only watch')); return; }
 
@@ -544,9 +551,10 @@ export class Game extends DurableObject {
     const state = publicState(this.game);
     this.broadcast({ type: 'state', state });
     await this.afterChange();
-    // The opponent closed the game (no page open on it) and it's now their turn: tell them.
+    // The opponent isn't looking at the app (no page open on this game, or only hidden ones: another
+    // tab, the app in the background, a locked phone) and it's now their turn: tell them.
     const upNext = this.game.turn;
-    if (this.game.status === 'active' && this.game.players[upNext].user && !this.connected(upNext)) {
+    if (this.game.status === 'active' && this.game.players[upNext].user && !this.looking(upNext)) {
       this.ctx.waitUntil(accounts(this.env).yourTurn(this.game.players[upNext].user, this.game.code, this.game.players[role].name)
         .catch((err) => console.error('turn notification failed', err)));
     }
@@ -749,6 +757,11 @@ export class Game extends DurableObject {
 
   connected(role, leaving = null) {
     return this.sockets(role, leaving).length > 0;
+  }
+
+  // A page open on this game that someone is looking at right now (accounts.js, lookingAt).
+  looking(role) {
+    return this.sockets(role).some((ws) => lookingAt(this.ctx, ws));
   }
 
   spectatorCount(leaving = null) {

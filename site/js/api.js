@@ -105,6 +105,18 @@ export const SIGNED_OUT = 4401; // the sign-in token is no longer valid
 const PING_MS = 25 * 1000;      // keeps the connection from being dropped as idle
 const REPLY_TIMEOUT_MS = 10 * 1000;
 
+// Every open connection tells the server whether this page is being looked at. A page that's open
+// but hidden (another tab, the app in the background, a locked phone) can stay connected for a
+// while, and without this the server would think you're watching and skip your notifications.
+const openSockets = new Set();
+const visible = () => document.visibilityState === 'visible';
+function tellPresence(ws, isVisible = visible()) {
+  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'presence', visible: isVisible }));
+}
+document.addEventListener('visibilitychange', () => { for (const ws of openSockets) tellPresence(ws); });
+// Closing the app or leaving the page: hidden, whatever the visibility says.
+window.addEventListener('pagehide', () => { for (const ws of openSockets) tellPresence(ws, false); });
+
 // A WebSocket that reconnects by itself. `handlers`:
 //   message(data)          every message from the server (replies to send() are handled here)
 //   status('live' | 'connecting')
@@ -130,8 +142,11 @@ export function connect(target, handlers) {
     clearTimeout(retryTimer);
     handlers.status?.('connecting');
     ws = new WebSocket(url, protocols);
+    const socket = ws;
     ws.onopen = () => {
       attempt = 0;
+      openSockets.add(socket);
+      tellPresence(socket);
       handlers.status?.('live');
       clearInterval(pingTimer);
       pingTimer = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send('ping'); }, PING_MS);
@@ -152,6 +167,7 @@ export function connect(target, handlers) {
       handlers.message?.(data);
     };
     ws.onclose = (e) => {
+      openSockets.delete(socket);
       clearInterval(pingTimer);
       failWaiting("Lost the connection. Reconnecting…");
       if (stopped) return;
