@@ -5,13 +5,19 @@
 //     offline.html is shown instead of an error.
 //   - Versioned files (anything with ?v= in its address), the fonts and the icons are kept after
 //     their first download and reused, so the app opens almost instantly. A new version of a file
-//     has a new ?v=, so it's fetched fresh.
+//     has a new ?v=, so it's fetched fresh. Each time one is used from the cache, it's also
+//     checked again in the background and replaced if it differs: Cloudflare Pages ignores the
+//     ?v= part, so a file fetched while an update was still going live could be the previous
+//     version, and it would otherwise stay wrong for good (this happened once: the start screen
+//     had the new page with the old styles and scripts).
 //   - Requests to the game server (another address) are never touched or stored: games, chats,
 //     messages and sign-ins always go straight to the server.
 //   - Push messages (a friend's message or game invitation, see server/src/webpush.js) become
 //     notifications; tapping one opens that conversation in the app.
 
-const VERSION = 'v1';
+// Changing this empties every device's cache of files when the new service worker starts. It went
+// to v2 to clear copies fetched while an update was going live (see above).
+const VERSION = 'v2';
 const SHELL_CACHE = `utt-shell-${VERSION}`;
 const ASSET_CACHE = `utt-assets-${VERSION}`;
 const OFFLINE_URL = 'offline.html';
@@ -55,17 +61,38 @@ self.addEventListener('fetch', (event) => {
   }
   if (isStatic(url)) {
     event.respondWith((async () => {
-      const cached = await caches.match(request);
-      if (cached) return cached;
+      const cached = await keptCopy(request);
+      if (cached) {
+        event.waitUntil(refresh(request)); // in the background; the app doesn't wait for it
+        return cached;
+      }
       const response = await fetch(request);
       if (response.ok && response.type === 'basic') {
         const cache = await caches.open(ASSET_CACHE);
-        cache.put(request, response.clone());
+        await cache.put(request, response.clone());
       }
       return response;
     })());
   }
 });
+
+// A copy kept by this version of the service worker (never one left in an older cache).
+async function keptCopy(request) {
+  return (await (await caches.open(SHELL_CACHE)).match(request))
+    || (await (await caches.open(ASSET_CACHE)).match(request));
+}
+
+// Fetch a kept file again (asking the server whether it changed, so usually a tiny answer) and keep
+// the latest copy where the old one was. Offline or an error: the kept copy stays.
+async function refresh(request) {
+  try {
+    const response = await fetch(request, { cache: 'no-cache' });
+    if (!response.ok || response.type !== 'basic') return;
+    const shell = await caches.open(SHELL_CACHE);
+    const cache = (await shell.match(request)) ? shell : await caches.open(ASSET_CACHE);
+    await cache.put(request, response);
+  } catch {}
+}
 
 // ---------- notifications ----------
 
