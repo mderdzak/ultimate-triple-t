@@ -48,7 +48,7 @@ Anyone can still play by typing a name. Logging in adds:
 ## Game options
 
 - **Start game:** the host chooses
-  - **who to play:** *a friend* (the host types their name and sends them the code or link), or *anyone* (the game is listed in the lobby, and whoever joins types their own name);
+  - **who to play:** *a friend* (the host gets a code or link to send; logged in, they can instead pick one of their friends to invite, and then only that friend can join), or *anyone* (the game is listed in the lobby). The host never names the opponent: until someone joins, the seat says "Friend" (or the invited friend's username) or "Open seat", and whoever joins plays under their username if they're logged in, or types their own name if not;
   - **their side:** X, O or random. X always moves first;
   - **whether people can watch:** once both players are in, the game is listed in the lobby for anyone to spectate (board only, never the chat).
 - **Keyboard:** the arrow keys pick a square, Enter plays it, Esc clears the pick.
@@ -57,6 +57,7 @@ Anyone can still play by typing a name. Logging in adds:
 - **Several games at once:** the **×** at the top of a game takes you back to the home screen without leaving it. **Your games** on the home screen lists every game you're playing on that device (yours to move first, with a **Play** button), and each keeps its live connection, so the games carry on while you're in another one or anywhere else in the app. When something happens in a game you're not looking at (your opponent moves, joins, offers a draw, sends a chat message, or the game ends), a pop-up at the top of the screen says so, with **Go to game**. While the app is open that replaces the "your turn" notification; once it's closed, the notification opens that game. Finished games stay in the list until you open and close them, or remove them with ×.
 - **Looking back:** the slider under the board steps through the moves played so far in the game you're in (or watching); when it isn't your turn, ← and → do it too. The board shows that position until you go back to the current move.
 - **No playing yourself:** you can't join your own game: not with the same account, and not from the device that started it (the page keeps a random device id for this, sent only when starting or joining a game). Logged in, you always join under your username ("Joining as …"); without an account you type a name, which can't be anyone's username in any capitals (checked as you type).
+- **Nobody moves until both are in:** the board stays locked for both players until the opponent has joined.
 - **Leaving:** a player who leaves a game in progress forfeits, and the other player is shown the win.
 
 ## The old version

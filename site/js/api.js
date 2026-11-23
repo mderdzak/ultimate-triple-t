@@ -48,8 +48,9 @@ function deviceId() {
   }
 }
 
-// options: { open, side: 'X' | 'O' | 'random', watchable, friend } (friend: a friend's username, signed in only)
-export const createGame = (hostName, guestName, options = {}) => request('POST', '/games', { hostName, guestName, ...options, device: deviceId() });
+// options: { open, side: 'X' | 'O' | 'random', watchable, rated, friend } (friend: a friend's username to
+// invite, signed in only). You never name the opponent: they name themselves when they join.
+export const createGame = (hostName, options = {}) => request('POST', '/games', { hostName, ...options, device: deviceId() });
 // Who's playing and the game's options (never the chat).
 export const getGame = (code) => request('GET', `/games/${code}`);
 // name: only when you're not logged in (logged in, you always play under your username).

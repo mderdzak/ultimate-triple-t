@@ -13,8 +13,8 @@
 //   openGame(code)           open one of your games, or else the join screen for that game
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=17';
-import * as push from './push.js?v=3';
+import * as api from './api.js?v=18';
+import * as push from './push.js?v=4';
 import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername } from './rules.js?v=3';
 
@@ -343,15 +343,18 @@ function renderNav() {
   $('#go-account').setAttribute('aria-label', `Your account: ${me.username}, rating ${me.rating}`);
 }
 
-// The start form suggests friends' names as you type the opponent's name.
+// The start form's "Send an invitation to": nobody (you send the code), or one of your friends.
 function renderFriendOptions() {
-  const list = $('#friend-options');
-  list.textContent = '';
+  const select = $('#invite-select');
+  const chosen = select.value;
+  select.replaceChildren(select.options[0]);
   for (const f of friendData.friends) {
     const opt = document.createElement('option');
     opt.value = f.username;
-    list.append(opt);
+    opt.textContent = f.username;
+    select.append(opt);
   }
+  select.value = friendNamed(chosen) ? friendNamed(chosen).username : '';
 }
 
 // ---------- log in / create account ----------

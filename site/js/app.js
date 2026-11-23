@@ -1,9 +1,9 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=17'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=12';
+import * as api from './api.js?v=18'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=13';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=1';
-import { initWhatsNew } from './whatsnew.js?v=4';
+import { initWhatsNew } from './whatsnew.js?v=5';
 import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
@@ -143,12 +143,9 @@ $('#start-form').addEventListener('submit', async (e) => {
   button.disabled = true;
   try {
     const open = form.opponent.value === 'anyone';
-    if (!open && social.signedIn() && form.guestName.value.trim().toLowerCase() === social.user().username.toLowerCase()) {
-      throw new Error("You can't play against yourself. Type your opponent's name.");
-    }
-    // Signed in and the opponent is a friend: they get an invitation, and only they can join.
-    const friend = !open && social.signedIn() ? social.friendNamed(form.guestName.value) : null;
-    const { code, token, role, state: s } = await api.createGame(form.hostName.value, open ? '' : form.guestName.value, {
+    // Signed in and inviting a friend: they get an invitation, and only they can join.
+    const friend = !open && social.signedIn() && form.invite.value ? social.friendNamed(form.invite.value) : null;
+    const { code, token, role, state: s } = await api.createGame(form.hostName.value, {
       open,
       side: form.side.value,
       watchable: form.watchable.checked,
@@ -244,11 +241,10 @@ watchGuestName($('#join-form').name, $('#join-error'));
 function updateStartForm() {
   const form = $('#start-form');
   const anyone = form.opponent.value === 'anyone';
-  $('#guest-name-field').hidden = anyone;
-  form.guestName.required = !anyone;
   // Signed in: you play under your username.
   const me = social.user();
   const signedIn = social.signedIn();
+  $('#invite-field').hidden = anyone || !signedIn || !social.friends().length;
   $('#host-name-field').hidden = signedIn;
   $('#rated-field').hidden = !signedIn;
   form.hostName.required = !signedIn;
@@ -260,9 +256,9 @@ function updateStartForm() {
     b.textContent = me.username;
     $('#playing-as').append('Playing as ', b, ' ', ratingPill(me.rating));
   }
-  const friend = !anyone && signedIn ? social.friendNamed(form.guestName.value) : null;
+  const friend = !anyone && signedIn && form.invite.value ? social.friendNamed(form.invite.value) : null;
   const side = form.side.value;
-  const who = anyone ? 'your opponent' : (friend?.username || form.guestName.value.trim() || 'your opponent');
+  const who = anyone ? 'your opponent' : (friend?.username || 'your friend');
   const sideText = side === 'X' ? 'You play X and go first.'
     : side === 'O' ? `You play O, and ${who} plays X and goes first.`
     : 'X or O is picked at random when your opponent joins. X goes first.';
@@ -271,7 +267,7 @@ function updateStartForm() {
     ? `Your game is listed in the lobby until someone joins. You also get a code you can send.${ratedText}`
     : friend
       ? `${friend.username} gets an invitation in their messages. Only they can join${rated ? ', and the game is rated' : ''}.`
-      : `You'll get a 6-digit code to send to ${who}.${ratedText}`;
+      : `You'll get a 6-digit code to send to your friend. They put their name in when they join.${ratedText}`;
   $('#start-hint').textContent = `${sideText} ${shareText}`;
 }
 
@@ -290,7 +286,8 @@ function playFriend(username) {
   const form = $('#start-form');
   form.reset();
   form.opponent.value = 'friend';
-  form.guestName.value = username;
+  const friend = social.friendNamed(username);
+  if (friend) form.invite.value = friend.username;
   cameFrom = 'friends';
   updateStartForm();
   show('start');
@@ -309,7 +306,7 @@ function openStart() {
   show('start');
   updateStartForm();
   const form = $('#start-form');
-  (social.signedIn() ? form.guestName : form.hostName).focus();
+  if (!social.signedIn()) form.hostName.focus();
 }
 
 $('#go-start').addEventListener('click', () => { cameFrom = null; openStart(); });
@@ -434,9 +431,11 @@ async function watchGame(code) {
 }
 
 function isMyTurn(g = cur) {
-  // Random sides that aren't picked yet (the opponent hasn't joined): nobody's turn.
-  return Boolean(g && g.state) && !g.session.watching && g.state.status === 'active' && !g.state.sidePending && g.state.turn === g.session.role;
+  // Nobody can play until both players have joined.
+  return Boolean(g && g.state) && !g.session.watching && g.state.status === 'active' && bothJoined(g.state) && g.state.turn === g.session.role;
 }
+
+const bothJoined = (s) => Boolean(s.players.X.joined && s.players.O.joined && !s.sidePending);
 
 function opponentRole(g = cur) {
   return g.session.role === 'X' ? 'O' : 'X';
@@ -615,13 +614,21 @@ function hideNotice() {
 
 // ---------- the games you're playing, on the home screen ----------
 
+// What the opponent's seat is called: their name once they've joined; until then the friend it's
+// reserved for, "Friend" (a game for a friend, who names themselves when they join) or "Open seat"
+// (a game for anyone).
+function seatName(s, role) {
+  const p = s.players[role];
+  return p.name || p.reservedFor || (s.open ? 'Open seat' : 'Friend');
+}
+
 // One line about where a game stands, from your side.
 function gameSummary(g) {
   const s = g.state;
   if (!s) return { text: 'Connecting…', kind: 'wait' };
   const me = g.session.role;
   const them = opponentRole(g);
-  const name = s.players[them].name || s.players[them].reservedFor || 'your opponent';
+  const name = s.players[them].name || s.players[them].reservedFor || 'your friend';
   if (s.status === 'gone') return { text: s.players[them].joined ? `${name} left, so you won` : 'This game was closed', kind: 'over' };
   if (s.status === 'finished') {
     if (s.forfeitedBy) return { text: s.forfeitedBy === me ? 'You left, so you lost' : `${name} left, so you won`, kind: 'over' };
@@ -665,7 +672,7 @@ function renderMyGames() {
       }
       names.append(mine, ' vs ');
       if (opp.account) names.append(avatarEl({ username: opp.name, avatar: opp.avatar }, '20px'), ' ');
-      names.append(opp.name || opp.reservedFor || (s.open ? 'Anyone' : 'Opponent'));
+      names.append(seatName(s, them));
     } else {
       names.append(`Game ${g.session.code}`);
     }
@@ -857,11 +864,9 @@ function render(still = false) {
   if (state.open) {
     $('#share-label').textContent = 'Listed in the lobby. You can also send this code';
   } else {
-    $('#share-label').textContent = 'Send this code to ';
-    const name = document.createElement('span');
-    name.id = 'share-name';
-    name.textContent = state.players[them].name;
-    $('#share-label').append(name);
+    $('#share-label').textContent = state.players[them].reservedFor
+      ? `Invitation sent to ${state.players[them].reservedFor}. Only they can join with this code`
+      : 'Send this code to your friend';
   }
   $('#chat').hidden = watching;
   renderSpectators();
@@ -873,7 +878,8 @@ function render(still = false) {
     const el = $(`#player-${role}`);
     el.querySelector('.pname').replaceChildren();
     if (state.players[role].account) el.querySelector('.pname').append(avatarEl({ username: state.players[role].name, avatar: state.players[role].avatar }, '22px'), ' ');
-    el.querySelector('.pname').append(state.players[role].name || state.players[role].reservedFor || 'Open seat');
+    el.querySelector('.pname').append(seatName(state, role));
+    el.classList.toggle('empty-seat', !state.players[role].joined);
     if (state.players[role].rating != null) el.querySelector('.pname').append(' ', ratingPill(state.players[role].rating));
     if (role === me) {
       const you = document.createElement('span');
@@ -881,7 +887,7 @@ function render(still = false) {
       you.textContent = ' (you)';
       el.querySelector('.pname').append(you);
     }
-    el.classList.toggle('turn', shown.status === 'active' && shown.turn === role && (reviewing || state.status === 'active'));
+    el.classList.toggle('turn', shown.status === 'active' && shown.turn === role && (reviewing || (state.status === 'active' && bothJoined(state))));
   }
 
   $('#status').textContent = statusText(me, them, myTurn);
@@ -986,7 +992,7 @@ function confetti(winner) {
 function statusText(me, them, myTurn) {
   const { session, state, pending } = cur;
   if (session.watching) return watchStatusText();
-  const themName = state.players[them].name || 'your opponent';
+  const themName = state.players[them].name || state.players[them].reservedFor || 'your friend';
   if (state.status === 'gone' && !state.players[them].joined) return 'This game was closed.';
   if (state.status === 'gone') return `${themName} left the game, so you won. The game and chat were deleted.`;
   if (state.status === 'finished') {
@@ -1628,7 +1634,8 @@ async function showJoinInvite(code) {
     $('#join-error').textContent = `This game is for ${reserved}. Log in as ${reserved} to join.`;
   } else if (wantsRated(s) && !social.signedIn()) {
     $('#join-error').textContent = 'This is a rated game, so only players who are logged in can join. Log in to play it.';
-  } else if (s.open && !social.signedIn()) {
+  } else if (!social.signedIn()) {
+    // Not logged in: you put in your name (logged in, you play under your username).
     $('#join-name-field').hidden = false;
     $('#join-form').name.focus();
   }
