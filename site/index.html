@@ -21,7 +21,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=50">
+  <link rel="stylesheet" href="css/style.css?v=51">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -453,7 +453,11 @@
       <section class="avatar-card notify-card" aria-labelledby="notify-heading">
         <h3 class="lobby-heading" id="notify-heading">Notifications</h3>
         <p class="hint" id="notify-text"></p>
-        <div class="row"><button class="btn btn-small" id="notify-toggle" type="button" hidden></button></div>
+        <div class="row">
+          <button class="btn btn-small" id="notify-toggle" type="button" hidden></button>
+          <button class="btn btn-small" id="notify-test" type="button" hidden>Send a test notification</button>
+        </div>
+        <p class="hint notify-result" id="notify-result" aria-live="polite"></p>
         <p class="error" id="notify-error" role="alert"></p>
       </section>
       <details class="acct-more">
@@ -581,6 +585,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=53"></script>
+  <script type="module" src="js/app.js?v=54"></script>
 </body>
 </html>

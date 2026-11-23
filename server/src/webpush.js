@@ -102,7 +102,11 @@ export async function encryptPayload(payload, p256dh, auth, { salt, serverKeys }
   return concat(recordSalt, rs, new Uint8Array([asPublic.length]), asPublic, cipher);
 }
 
-// Send one notification. -> 'sent' | 'gone' (the subscription has expired: delete it) | 'failed'
+// Send one notification. -> { result, status, reason }
+//   result  'sent' | 'gone' (the subscription has expired: delete it) | 'failed'
+//   status  the push service's HTTP status (0: couldn't reach it)
+//   reason  for a failure, the start of the push service's answer (Apple sends e.g.
+//           {"reason":"BadJwtToken"})
 export async function sendPush(sub, data, vapid, subject) {
   const body = await encryptPayload(enc.encode(JSON.stringify(data)), sub.p256dh, sub.auth);
   let res;
@@ -119,9 +123,20 @@ export async function sendPush(sub, data, vapid, subject) {
       },
       body,
     });
-  } catch {
-    return 'failed';
+  } catch (err) {
+    return { result: 'failed', status: 0, reason: String(err?.message || err).slice(0, 200) };
   }
-  if (res.status === 404 || res.status === 410) return 'gone';
-  return res.ok ? 'sent' : 'failed';
+  if (res.ok) return { result: 'sent', status: res.status, reason: '' };
+  const reason = (await res.text().catch(() => '')).slice(0, 200);
+  return { result: res.status === 404 || res.status === 410 ? 'gone' : 'failed', status: res.status, reason };
+}
+
+// Which push service an address belongs to, in words.
+export function pushService(endpoint) {
+  const host = new URL(endpoint).hostname;
+  if (/push\.apple\.com$/.test(host)) return 'Apple';
+  if (/googleapis\.com$/.test(host)) return 'Google';
+  if (/mozilla\.com$/.test(host)) return 'Mozilla';
+  if (/windows\.com$/.test(host)) return 'Microsoft';
+  return host;
 }

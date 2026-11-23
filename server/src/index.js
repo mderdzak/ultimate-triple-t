@@ -61,6 +61,8 @@
 //   GET    /push/key                               -> { key }       (public key for notifications)
 //   POST   /me/push        { subscription }        this device wants notifications
 //   DELETE /me/push        { endpoint }            ...and no longer does
+//   POST   /me/push/test                           -> { results: [{ service, result, status, reason }] }
+//                                                   (a test notification to each of my devices)
 //   POST   /blocks         { username }            block a player
 //   DELETE /blocks/:name                           unblock
 //   GET    /messages/:name?before=<id>             -> { messages, hasMore }
@@ -252,6 +254,7 @@ async function accountRoute(request, url, parts, env, ip) {
   }
   if (first === 'me' && second === 'export' && method === 'GET' && parts.length === 2) return a.exportData(token);
   if (first === 'push' && second === 'key' && method === 'GET' && parts.length === 2) return a.pushKey();
+  if (first === 'me' && second === 'push' && third === 'test' && parts.length === 3 && method === 'POST') return a.testPush(token);
   if (first === 'me' && second === 'push' && parts.length === 2) {
     if (method === 'POST') return a.subscribePush(token, (await readJson(request)).subscription);
     if (method === 'DELETE') return a.unsubscribePush(token, (await readJson(request)).endpoint);
