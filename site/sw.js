@@ -87,6 +87,20 @@ self.addEventListener('push', (event) => {
   }));
 });
 
+// The browser replaced (or dropped) this device's notification address: subscribe again with the
+// same settings, so notifications stay on. The app tells the server the new address the next
+// time it opens (js/push.js, relink).
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil((async () => {
+    if (event.newSubscription) return;
+    const options = event.oldSubscription?.options;
+    if (!options?.applicationServerKey) return;
+    try {
+      await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: options.applicationServerKey });
+    } catch {}
+  })());
+});
+
 // Tapping a notification: bring the app to the front and open the conversation (or start it).
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

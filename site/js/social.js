@@ -19,8 +19,8 @@
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
 import * as api from './api.js?v=21';
-import * as push from './push.js?v=8';
-import * as banner from './banner.js?v=2';
+import * as push from './push.js?v=9';
+import * as banner from './banner.js?v=3';
 import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail } from './rules.js?v=4';
 
@@ -1185,7 +1185,7 @@ async function renderNotifications(keepError = false) {
     return;
   }
   const on = await push.isOn();
-  text.textContent = on ? `On for this device. ${about.replace('Get a notification', "You'll get a notification")} You won't get them on a device while the app is open on it: they show inside the app instead.` : about;
+  text.textContent = on ? `On for this device, and they stay on until you turn them off here, whoever logs in. ${about.replace('Get a notification', "You'll get a notification")} You won't get them on a device while the app is open on it: they show inside the app instead.` : about;
   toggle.hidden = false;
   toggle.textContent = on ? 'Turn off notifications' : 'Turn on notifications';
   toggle.dataset.on = on ? '1' : '';
