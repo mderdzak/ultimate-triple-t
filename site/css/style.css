@@ -1662,3 +1662,118 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 
 /* An empty seat ("Open seat", "Friend") until the opponent joins. */
 .player.empty-seat .pname { color: var(--muted); font-style: italic; font-weight: 600; }
+
+/* The board and its slider: one block, laid out as before everywhere except a phone held sideways. */
+.board-area { display: contents; }
+
+/* ---------- Behind the status bar ---------- */
+
+/* The installed app reaches up behind the phone's status bar (the time and battery). Without
+   this, buttons scrolled up under it show through iOS's blur there and look smudged. A strip of
+   the page's own colour covers exactly that area; it's 0 tall everywhere else. */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top);
+  background: var(--bg);
+  z-index: 2147483645;
+  pointer-events: none;
+}
+
+/* ---------- A phone held sideways ---------- */
+
+/* Short and wide: the board takes the left side at the height of the screen, so all of it fits,
+   and everything else (names, buttons, chat, how to play) runs down the right side. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .app {
+    --screen-h: var(--app-height, 100svh);
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
+  .masthead { margin-bottom: 12px; row-gap: 6px; }
+  .masthead h1 { font-size: 24px; }
+  body { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+
+  /* Home: the little board and the tagline on the left, your games and the buttons on the right. */
+  #screen-home:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    column-gap: 24px;
+    align-items: start;
+  }
+  #screen-home .hero { grid-column: 1; grid-row: 1 / span 3; margin: 0; gap: 12px; }
+  #screen-home .hero-board { width: min(180px, calc(var(--screen-h) - 170px)); }
+  #screen-home.has-games .hero-board { width: min(140px, calc(var(--screen-h) - 200px)); }
+  #screen-home .my-games, #screen-home .choice, #screen-home .install-btn { grid-column: 2; }
+  #screen-home .choice { flex-direction: column; gap: 8px; }
+  #screen-home .btn-card {
+    grid-template-areas: "icon title" "icon sub";
+    grid-template-columns: auto 1fr;
+    column-gap: 12px;
+    align-items: center;
+    padding: 10px 14px;
+  }
+  #screen-home .btn-icon { margin-bottom: 0; width: 18px; height: 18px; padding: 6px; }
+  #screen-home .btn-title { font-size: 17px; }
+  #screen-home .btn-sub { font-size: 12px; }
+  #screen-home .install-btn { margin-top: 8px; padding: 8px 14px; }
+  .app:not(.in-game) .rules { margin-top: 14px; }
+
+  /* The game: two columns. Everything inside the game's boxes joins one grid on the page, so the
+     board can sit on the left beside the title, names, buttons, chat and how to play. */
+  .app.in-game {
+    --board: min(calc(var(--screen-h) - 70px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 52vw);
+    max-width: none;
+    display: grid;
+    grid-template-columns: var(--board) minmax(0, 1fr);
+    grid-template-rows: repeat(24, auto) 1fr;
+    grid-template-areas: none;
+    column-gap: 20px;
+    row-gap: 0;
+    align-items: start;
+  }
+  .app.in-game #screen-game,
+  .app.in-game .game-layout,
+  .app.in-game .game-main,
+  .app.in-game .side { display: contents; }
+  .app.in-game > *,
+  .app.in-game .game-main > *,
+  .app.in-game .side > * { grid-column: 2; grid-area: auto / 2; min-width: 0; }
+  /* The board and slider: left, the full height, staying put while the right side scrolls. */
+  .app.in-game .board-area {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    grid-area: 1 / 1 / -1 / 2;
+    position: sticky;
+    top: max(10px, env(safe-area-inset-top));
+  }
+  .app.in-game .big-board { width: var(--board); margin: 0; }
+  .app.in-game .review { width: var(--board); margin: 0; }
+  .app.in-game .review .btn { padding: 4px 8px; }
+  .app.in-game .masthead { margin-bottom: 8px; }
+  .app.in-game .masthead h1 { font-size: 22px; }
+  /* × sits at the right of the names' row instead of taking a row of its own (unless the code box
+     is there, whose Copy link button is on the right too). */
+  .app.in-game .game-bar { margin: 0 0 -32px; position: relative; z-index: 1; justify-content: flex-end; pointer-events: none; }
+  .app.in-game .game-bar .btn { pointer-events: auto; }
+  .app.in-game:has(#share:not([hidden])) .game-bar { margin-bottom: 6px; }
+  .app.in-game .players { padding-right: 44px; }
+  .app.in-game .share,
+  .app.in-game .actions,
+  .app.in-game .footer-row { width: auto; margin-left: 0; margin-right: 0; }
+  .app.in-game .share { padding: 8px 12px; margin-bottom: 8px; }
+  .app.in-game .share-code { font-size: 22px; }
+  .app.in-game .players { margin-bottom: 4px; justify-content: flex-start; }
+  .app.in-game .status { margin-bottom: 8px; font-size: 16px; text-align: left; }
+  .app.in-game .status.result { margin-left: 0; }
+  .app.in-game .actions { margin-top: 4px; justify-content: flex-start; }
+  .app.in-game .footer-row { margin-top: 10px; }
+  .app.in-game .chat { height: calc(var(--screen-h) - 40px); max-height: 340px; min-height: 220px; margin-top: 14px; padding: 12px; }
+  .app.in-game .spectators { margin-top: 10px; }
+  /* How to play: under the chat, closed until you open it. */
+  .app.in-game .rules { grid-area: auto / 2; margin-top: 12px; max-height: none; overflow: visible; }
+  .app.in-game.watching .spectators { margin-top: 0; }
+}

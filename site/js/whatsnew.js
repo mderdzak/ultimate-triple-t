@@ -9,6 +9,15 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-23.4',
+    date: '2026-11-23',
+    items: [
+      ['Better sideways', 'Turn your phone sideways during a game and the whole board fits on the screen, with the names, buttons, chat and How to play beside it. The home screen is laid out side by side too.'],
+      ['Crisp buttons at the top', 'In the app, the buttons at the top no longer look smudged when you scroll them up under the clock and battery.'],
+      ['Screens open at the top', 'Opening a game or another screen now starts at the top, instead of where the last screen was scrolled to.'],
+    ],
+  },
+  {
     id: '2026-11-23.3',
     date: '2026-11-23',
     items: [

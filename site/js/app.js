@@ -3,7 +3,7 @@ import * as api from './api.js?v=18'; // same URL as in social.js, so both share
 import * as social from './social.js?v=13';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=1';
-import { initWhatsNew } from './whatsnew.js?v=5';
+import { initWhatsNew } from './whatsnew.js?v=6';
 import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
@@ -64,6 +64,8 @@ function show(name) {
     cur = null;
     saveFocus();
   }
+  // A different screen starts at its top, not wherever the last one was scrolled to.
+  if ($(`#screen-${name}`)?.hidden) window.scrollTo(0, 0);
   for (const el of document.querySelectorAll('.screen')) {
     el.hidden = el.id !== `screen-${name}`;
   }
