@@ -35,11 +35,18 @@ branch `backup/before-cloudflare`.)
    domains → add `ultimate-ttt.mkoinvent.com` *first*, then add the CNAME record Cloudflare shows
    (name `ultimate-ttt`, value `ultimate-triple-t.pages.dev`) in GoDaddy's DNS. Add
    `https://ultimate-ttt.mkoinvent.com` to `ALLOWED_ORIGINS` (already done).
+4. **The mailbox password** (for recovery emails). In the server Worker → Settings → Variables and
+   Secrets → Add → type **Secret**, name `SMTP_PASSWORD`, value: the password of
+   ultimate-ttt@mkoinvent.com at LuxSci → Deploy. (Or run `npx wrangler secret put SMTP_PASSWORD`
+   in `server/`.) It's stored encrypted, and nobody can read it back, not even from the dashboard.
+   Until it's set, nobody can create an account: the codes are only printed in the Worker's logs.
+   The other mail settings (server, port, address, sender name) are in `wrangler.toml`.
+   To check the mailbox settings by hand: `node scripts/send-test-email.mjs you@example.com`.
 
 ## Accounts
 
 `src/accounts.js` is one more Durable Object (`Accounts`, added by the `v2` migration in
-`wrangler.toml`) with its own SQLite database: users (username, password hash, rating, record),
+`wrangler.toml`) with its own SQLite database: users (username, password hash, recovery email, rating, record),
 sign-in tokens (only their hashes), friends, messages between friends, and the history of
 finished games (players, result, rating changes, moves). Rating maths is in `src/rating.js`. Pages that are logged in
 keep one live connection to it (`/me/live`) for messages, friend requests, who's online and rating
@@ -53,7 +60,9 @@ cd server && npm install && npm run dev      # server on http://localhost:8787
 cd site && python3 -m http.server 8124       # site on http://127.0.0.1:8124
 ```
 
-On localhost the site talks to the local server automatically.
+On localhost the site talks to the local server automatically. Without `SMTP_PASSWORD`, emails
+aren't sent: each one (with its code) is printed in the server's terminal instead. To send real
+emails locally, put `SMTP_PASSWORD=...` in `server/.dev.vars` (it's ignored by git).
 
 ## Cost
 

@@ -16,8 +16,20 @@ The player-facing summary is on the site at [`privacy.html`](site/privacy.html).
 its history contains no game data or secrets.
 
 **Accounts** (`server/src/accounts.js`, rules in `site/js/rules.js`)
-- No email is collected. Usernames are 3–20 of `A–Z a–z 0–9 _`, unique ignoring case, and names
-  that could pass for the site (admin, support, moderator, …) are reserved.
+- Usernames are 3–20 of `A–Z a–z 0–9 _`, unique ignoring case, and names that could pass for
+  the site (admin, support, moderator, …) are reserved.
+- Recovery emails (`server/src/mailer.js`): required for new accounts, one account per email
+  (a unique index, ignoring case), and never shown to anyone but the owner. An address is only
+  saved after a 6-digit code sent to it is typed in (creating the account, or changing the
+  email, which also needs the password). Codes are random, stored only as a keyed HMAC, last 15
+  minutes and die after 5 wrong tries; wrong codes are also limited to 30 per address per 15
+  minutes. "Forgot your username or password?" and sign-up answer the same way whether or not an
+  account or email exists, and send their email after answering, so neither timing nor text
+  gives it away (signing up with a taken email emails that address instead). A reset logs out
+  every device. Password and email changes send a notice to the account's (old) address.
+  Emails go out over SMTP with implicit TLS (port 6465) to LuxSci; the mailbox password is a
+  Cloudflare secret (`SMTP_PASSWORD`), never in the repository. Email addresses are checked
+  against a strict pattern (no spaces, quotes, `<>` or line breaks), so they can't inject headers.
 - Passwords: PBKDF2-HMAC-SHA256, 600,000 rounds (six chained 100,000-round calls, the most Workers
   allow per call), with a random 16-byte salt per user. Older 100,000-round hashes are upgraded the
   next time that player logs in. Comparisons are constant-time, and an unknown username costs the
@@ -31,6 +43,8 @@ its history contains no game data or secrets.
   - 8 wrong passwords per username and 24 per address in 15 minutes
   - 5 sign-ups per address an hour (15 a day), 300 sign-ups an hour in total
   - 30 friend requests an hour
+  - emails: 5 an hour (10 a day) to any one address, 20 code requests an hour per network
+    address, 5 new recovery emails tried an hour per account, 300 emails an hour in total
   - limits on messages, searches and data downloads
 - Blocking: a blocked player can't send requests, message you, find you in search or join your
   games, and a block isn't revealed to them.
@@ -102,3 +116,8 @@ These need access to your accounts, so they couldn't be done from the code.
    limits stop one address, but a large botnet could still use up the daily allowance until the
    next day. Moving the domain's DNS to Cloudflare would let you add a free rate-limiting rule;
    the $5 Workers plan removes the daily cap.
+8. **Set the mailbox password as a secret** (needed for recovery emails, so for creating
+   accounts): Cloudflare → the `ultimate-triple-t-server` Worker → Settings → Variables and
+   Secrets → Add → type Secret, name `SMTP_PASSWORD`, value: the LuxSci password for
+   ultimate-ttt@mkoinvent.com. Never put it in the code or paste it in a chat. If it ever leaks,
+   change it at LuxSci and update the secret.

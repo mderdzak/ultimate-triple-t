@@ -34,12 +34,19 @@
 //   POST   /games  with { friend: username } (signed in)   a private game only that friend can join;
 //                                                     they get an invitation message
 // Accounts (see accounts.js):
-//   POST   /auth/register  { username, password, avatar }  -> { token, user }
-//   POST   /auth/login     { username, password }  -> { token, user }
+//   POST   /auth/signup-code { username, password, email }  -> { sent }  (emails a code to prove the email)
+//   POST   /auth/register  { username, password, email, code, avatar }  -> { token, user, email }
+//   POST   /auth/login     { username, password }  -> { token, user, email }
+//   POST   /auth/reset-code { login }               -> { sent }   (login: username or email; same answer
+//                                                   whether or not that account exists)
+//   POST   /auth/reset     { login, code, password } -> { token, user, email }  (new password; every
+//                                                   other device is logged out)
 //   POST   /auth/logout                            -> { ok }
 //   POST   /auth/logout-all                        -> { ok }        (every device, this one too)
 //   GET    /me/export                              -> { export }    (everything stored about me)
-//   GET    /me                                     -> { user }
+//   GET    /me                                     -> { user, email }   (email: only ever sent to its owner)
+//   POST   /me/email/code  { password, email }     -> { sent }  (a code to the new recovery email)
+//   POST   /me/email       { code }                -> { email }
 //   GET    /me/games?before=<id>                   -> { games, hasMore }   (my game history, newest first)
 //   GET    /me/games/:id                           -> { game }             (one game, with its moves)
 //   POST   /me/password    { oldPassword, newPassword }
@@ -233,7 +240,10 @@ async function accountRoute(request, url, parts, env, ip) {
 
   if (first === 'auth' && method === 'POST' && parts.length === 2) {
     const body = await readJson(request);
-    if (second === 'register') return a.register(body.username, body.password, ip, body.avatar);
+    if (second === 'signup-code') return a.signupCode(body.username, body.password, body.email, ip);
+    if (second === 'register') return a.register(body.username, body.password, ip, body.avatar, body.email, body.code);
+    if (second === 'reset-code') return a.resetCode(body.login, ip);
+    if (second === 'reset') return a.resetPassword(body.login, body.code, body.password, ip);
     if (second === 'login') return a.login(body.username, body.password, ip);
     if (second === 'logout') return a.logout(token);
     if (second === 'logout-all') return a.logoutEverywhere(token);
@@ -255,6 +265,11 @@ async function accountRoute(request, url, parts, env, ip) {
   if (first === 'me' && second === 'games' && method === 'GET') {
     if (parts.length === 2) return a.history(token, url.searchParams.get('before'));
     if (parts.length === 3) return a.historyGame(token, third);
+  }
+  if (first === 'me' && second === 'email' && method === 'POST') {
+    const body = await readJson(request);
+    if (parts.length === 3 && third === 'code') return a.emailCode(token, body.password, body.email);
+    if (parts.length === 2) return a.confirmEmail(token, body.code, ip);
   }
   if (first === 'me' && second === 'password' && method === 'POST' && parts.length === 2) {
     const body = await readJson(request);

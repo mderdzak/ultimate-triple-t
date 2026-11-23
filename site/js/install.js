@@ -48,7 +48,7 @@ const b = (text) => { const el = document.createElement('strong'); el.textConten
 function directions({ kind, browser }) {
   const phone = kind === 'iphone' ? 'iPhone' : 'iPad';
   if (kind === 'iphone' || kind === 'ipad') {
-    const open = ['Open ', b('Ultimate TTT'), ' from your Home Screen. You can turn on notifications from your account page there.'];
+    const open = ['Open ', b('Ultimate TTT'), ' from your Home Screen. You can turn on notifications in Settings there.'];
     if (browser === 'safari') {
       return {
         intro: `Add it to your ${phone}'s Home Screen: it opens full screen like any other app, and can tell you when a friend messages you.`,

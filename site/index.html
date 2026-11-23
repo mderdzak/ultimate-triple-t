@@ -17,16 +17,16 @@
   <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#15140f" media="(prefers-color-scheme: dark)">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <script src="js/theme.js?v=5"></script>
+  <script src="js/theme.js?v=6"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=46">
+  <link rel="stylesheet" href="css/style.css?v=47">
 </head>
 <body>
   <main class="app">
     <header class="masthead">
       <h1><button class="link-home" id="home-link" type="button">Ultimate Tic Tac Toe</button></h1>
-      <!-- Accounts are optional (js/social.js). Signed out: Log in. Signed in: Friends, and you. -->
+      <!-- Accounts are optional (js/social.js). Signed out: Log in. Signed in: Friends, you, and Settings. -->
       <nav class="account-bar" aria-label="Account">
         <button class="btn btn-small" id="go-login" type="button">Log in</button>
         <button class="btn btn-small btn-nav" id="go-friends" type="button" hidden>
@@ -35,6 +35,9 @@
         </button>
         <button class="btn btn-small btn-nav" id="go-account" type="button" hidden>
           <span class="nav-avatar" id="nav-avatar"></span><span class="nav-name" id="nav-name"></span><span class="rating-pill" id="nav-rating"></span>
+        </button>
+        <button class="btn btn-small btn-nav btn-icon-only" id="go-settings" type="button" aria-label="Settings" title="Settings" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
         </button>
       </nav>
     </header>
@@ -284,6 +287,10 @@
         <label id="confirm-field" hidden>Confirm password
           <input name="confirm" type="password" maxlength="200" autocomplete="new-password">
         </label>
+        <!-- Creating an account: a recovery email, checked with a code before the account is made. -->
+        <label id="email-field" hidden>Recovery email
+          <input name="email" type="email" maxlength="254" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </label>
         <!-- Creating an account: pick a profile picture now (it can be changed later). -->
         <fieldset class="options signup-avatar" id="signup-avatar-field" hidden>
           <legend id="signup-avatar-heading">Profile picture</legend>
@@ -295,6 +302,56 @@
           <button class="btn" type="button" data-social-back>Back</button>
           <button class="btn btn-primary" type="submit" id="login-submit">Log in</button>
         </div>
+        <p class="hint forgot-row" id="forgot-row"><button class="link-button" id="go-forgot" type="button">Forgot your username or password?</button></p>
+      </form>
+      <!-- Creating an account, step 2: the code emailed to the recovery email. -->
+      <form id="signup-code-form" class="form" novalidate hidden>
+        <p class="hint" id="signup-code-text"></p>
+        <label>Code
+          <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*">
+        </label>
+        <p class="error" id="signup-code-error" role="alert"></p>
+        <div class="row">
+          <button class="btn" type="button" id="signup-code-back">Change details</button>
+          <button class="btn btn-primary" type="submit" id="signup-code-submit">Create account</button>
+        </div>
+        <p class="hint">No email? Check your spam folder, or <button class="link-button" id="signup-code-resend" type="button">send a new code</button>.</p>
+      </form>
+    </section>
+
+    <!-- Forgot your username or password: a code by email, then a new password. -->
+    <section class="screen" id="screen-forgot" hidden>
+      <h2>Forgot your username or password?</h2>
+      <form id="forgot-form" class="form" novalidate>
+        <p class="hint">Enter your username or your recovery email. We'll email you your username and a code to choose a new password.</p>
+        <label>Username or email
+          <input name="login" maxlength="254" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </label>
+        <p class="error" id="forgot-error" role="alert"></p>
+        <div class="row">
+          <button class="btn" type="button" id="forgot-back">Back</button>
+          <button class="btn btn-primary" type="submit" id="forgot-submit">Email me a code</button>
+        </div>
+      </form>
+      <form id="reset-form" class="form" novalidate hidden>
+        <p class="hint" id="reset-text"></p>
+        <label>Code
+          <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*">
+        </label>
+        <label>New password
+          <input name="password" type="password" maxlength="200" autocomplete="new-password" aria-describedby="reset-feedback">
+        </label>
+        <p class="hint password-feedback" id="reset-feedback" aria-live="polite" hidden></p>
+        <label>Confirm new password
+          <input name="confirm" type="password" maxlength="200" autocomplete="new-password">
+        </label>
+        <p class="hint">You'll be logged in here and logged out everywhere else.</p>
+        <p class="error" id="reset-error" role="alert"></p>
+        <div class="row">
+          <button class="btn" type="button" id="reset-back">Back</button>
+          <button class="btn btn-primary" type="submit" id="reset-submit">Set new password</button>
+        </div>
+        <p class="hint">No email? Check your spam folder, or <button class="link-button" id="reset-resend" type="button">send a new code</button>.</p>
       </form>
     </section>
 
@@ -368,6 +425,20 @@
         <div class="avatar-picker" id="avatar-picker" role="radiogroup" aria-labelledby="avatar-heading"></div>
         <p class="error" id="avatar-error" role="alert"></p>
       </section>
+      <p class="hint">Games are rated when both players are logged in. Everyone starts at 1200. Beating a higher-rated player gains more, and losing to a lower-rated one costs more.</p>
+      <h3 class="lobby-heading history-heading">Game history</h3>
+      <ul class="lobby-list" id="history-list"></ul>
+      <p class="error" id="history-error" role="alert"></p>
+      <button class="btn btn-small history-more" id="history-more" type="button" hidden>Show more</button>
+      <div class="footer-row">
+        <button class="btn btn-small" id="account-settings" type="button">Settings</button>
+        <button class="btn" type="button" data-social-back>Back</button>
+      </div>
+    </section>
+
+    <!-- Settings: how the app looks and notifies you, and your sign-in, email, data and account -->
+    <section class="screen" id="screen-settings" hidden>
+      <h2>Settings</h2>
       <section class="avatar-card theme-card" aria-labelledby="theme-heading">
         <h3 class="lobby-heading" id="theme-heading">Appearance</h3>
         <div class="segmented" role="radiogroup" aria-labelledby="theme-heading">
@@ -382,11 +453,6 @@
         <div class="row"><button class="btn btn-small" id="notify-toggle" type="button" hidden></button></div>
         <p class="error" id="notify-error" role="alert"></p>
       </section>
-      <p class="hint">Games are rated when both players are logged in. Everyone starts at 1200. Beating a higher-rated player gains more, and losing to a lower-rated one costs more.</p>
-      <h3 class="lobby-heading history-heading">Game history</h3>
-      <ul class="lobby-list" id="history-list"></ul>
-      <p class="error" id="history-error" role="alert"></p>
-      <button class="btn btn-small history-more" id="history-more" type="button" hidden>Show more</button>
       <details class="acct-more">
         <summary>Change password</summary>
         <form class="form" id="password-form">
@@ -396,6 +462,27 @@
           <p class="error" id="password-error" role="alert"></p>
           <div class="row"><button class="btn btn-primary" type="submit">Change password</button></div>
         </form>
+      </details>
+      <details class="acct-more" id="email-details">
+        <summary>Recovery email</summary>
+        <div class="form">
+          <p class="hint" id="email-current"></p>
+          <form class="form" id="email-form">
+            <label>New recovery email <input name="email" type="email" maxlength="254" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+            <label>Your password <input name="password" type="password" autocomplete="current-password" required></label>
+            <p class="error" id="email-error" role="alert"></p>
+            <div class="row"><button class="btn btn-primary" type="submit" id="email-submit">Email me a code</button></div>
+          </form>
+          <form class="form" id="email-code-form" hidden>
+            <p class="hint" id="email-code-text"></p>
+            <label>Code <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required></label>
+            <p class="error" id="email-code-error" role="alert"></p>
+            <div class="row">
+              <button class="btn" type="button" id="email-code-back">Back</button>
+              <button class="btn btn-primary" type="submit" id="email-code-submit">Confirm</button>
+            </div>
+          </form>
+        </div>
       </details>
       <details class="acct-more">
         <summary>Your data and devices</summary>
@@ -419,7 +506,7 @@
       </details>
       <div class="footer-row">
         <button class="btn btn-small btn-quiet" id="logout" type="button">Log out</button>
-        <button class="btn" type="button" data-social-back>Back</button>
+        <button class="btn" type="button" id="settings-back">Back</button>
       </div>
     </section>
 
@@ -461,6 +548,20 @@
     </div>
   </dialog>
 
+  <!-- Accounts made before recovery emails: a reminder to add one (js/social.js). -->
+  <dialog class="install-dialog" id="email-reminder" aria-labelledby="email-reminder-title">
+    <div class="install-head">
+      <img src="icons/icon-192.png" width="56" height="56" alt="">
+      <div>
+        <h2 id="email-reminder-title">Add a recovery email</h2>
+      </div>
+    </div>
+    <p class="hint">Your account doesn't have a recovery email yet. Without one, a forgotten password can't be reset. It's only used to help you get back into your account, and it's never shown to anyone.</p>
+    <div class="row">
+      <button class="btn" id="email-reminder-later" type="button">Later</button>
+      <button class="btn btn-primary" id="email-reminder-add" type="button">Add email</button>
+    </div>
+  </dialog>
 
   <!-- What's new in the latest update: shown once after each update (js/whatsnew.js). -->
   <dialog class="install-dialog whatsnew-dialog" id="whatsnew" aria-labelledby="whatsnew-title">
@@ -477,6 +578,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=46"></script>
+  <script type="module" src="js/app.js?v=47"></script>
 </body>
 </html>

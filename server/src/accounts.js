@@ -3,8 +3,13 @@
 //
 // Tables
 //   users     id (the username in lower case), username (as typed), password hash + salt + algo,
-//             rating and record (games, wins, losses, draws), profile picture. Usernames are
-//             unique ignoring capitals (the id): with a Mike, nobody else can be mike
+//             rating and record (games, wins, losses, draws), profile picture, recovery email (in
+//             lower case; empty only for accounts made before emails were asked for). Usernames
+//             and emails are unique ignoring capitals: with a Mike, nobody else can be mike, and
+//             one email belongs to one account at most
+//   codes     6-digit codes emailed to prove an email is yours (creating an account, a forgotten
+//             password, a new recovery email): only a keyed hash of each code, its expiry (15
+//             minutes) and how many wrong tries it's had (5 and it's gone)
 //   sessions  a SHA-256 hash of each sign-in token (the token itself is only ever on the device)
 //   friends   one row per pair (a < b): 'pending' (requested by `requester`) or 'accepted'
 //   blocks    who has blocked whom: blocked players can't send requests, find you, or join your games
@@ -28,6 +33,12 @@
 // year at most), changing your password logs out your other devices, and "Log out everywhere"
 // ends them all.
 //
+// Recovery emails (see mailer.js for the sending): an account is only made once the code emailed
+// to its address is typed in. "Forgot your username or password?" emails a code plus the
+// username, and always answers the same whether or not the account exists, so it can't be used
+// to find out who plays. Changing the email needs the password and a code sent to the new
+// address, and the old address is told. Emails are never shown to other players.
+//
 // Live updates: a signed-in page keeps one WebSocket open to this object (/me/live). It gets
 //   { type: 'me', user }                                       my rating / record / picture changed
 //   { type: 'friends', friends, incoming, outgoing, blocked }  my friends list changed
@@ -42,8 +53,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { START_RATING, MIN_RATING, stakes as eloStakes, change as eloChange } from './rating.js';
 import { AVATAR_IDS, DEFAULT_AVATAR } from '../../site/js/avatars.js';
-import { checkPassword, USERNAME_RE, isReservedUsername, MAX_PASSWORD } from './passwords.js';
+import { checkPassword, checkEmail, normalizeEmail, USERNAME_RE, isReservedUsername, MAX_PASSWORD } from './passwords.js';
 import { cleanSubscription, makeVapidKeys, sendPush } from './webpush.js';
+import { sendMail, emails } from './mailer.js';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -68,6 +80,9 @@ const RATED_PER_PAIR_PER_DAY = 5;        // more rated games than this between t
 const CLEANUP_EVERY_MS = 6 * HOUR;
 const MAX_PUSH_DEVICES = 10;             // per player; the oldest are dropped
 const PUSH_SUBJECT = 'https://ultimate-ttt.mkoinvent.com'; // who push services can contact about our pushes
+const CODE_TTL_MS = 15 * MINUTE;         // an emailed code works this long...
+const CODE_TRIES = 5;                    // ...and is gone after this many wrong tries
+const TOO_MANY_EMAILS = "We've sent a lot of emails there already. Wait an hour and try again.";
 
 // Rate limits: [how many, per how long]. "Persistent" ones are kept in SQLite and survive
 // restarts and deploys; short bursts are kept in memory.
@@ -79,6 +94,12 @@ const LIMITS = {
   signupAll: [300, HOUR],                // new accounts in total (a flood of fake accounts)
   friendRequests: [30, HOUR],            // friend requests sent per player
   passwordChecks: [10, 15 * MINUTE],     // wrong current passwords (change password, delete account)
+  mailPerAddress: [5, HOUR],             // emails to one address
+  mailPerAddressDay: [10, DAY],
+  mailPerIp: [20, HOUR],                 // codes asked for, per network address
+  mailPerUser: [5, HOUR],                // new recovery emails tried, per player
+  mailAll: [300, HOUR],                  // emails in total
+  codeGuesses: [30, 15 * MINUTE],        // wrong codes per network address
 };
 const BURSTS = {
   message: [8, 10 * 1000],               // messages per player
@@ -134,11 +155,18 @@ export class Accounts extends DurableObject {
         p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs (user);
+      CREATE TABLE IF NOT EXISTS codes (
+        purpose TEXT NOT NULL, key TEXT NOT NULL, hash TEXT NOT NULL, data TEXT,
+        tries INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL, PRIMARY KEY (purpose, key)
+      );
     `);
     // Columns added after the first version.
     const columns = this.rows('PRAGMA table_info(users)').map((c) => c.name);
     if (!columns.includes('avatar')) this.sql.exec(`ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT '${DEFAULT_AVATAR}'`);
     if (!columns.includes('algo')) this.sql.exec('ALTER TABLE users ADD COLUMN algo INTEGER NOT NULL DEFAULT 1');
+    if (!columns.includes('email')) this.sql.exec('ALTER TABLE users ADD COLUMN email TEXT');
+    // No two accounts with the same email (older accounts with none don't count).
+    this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email) WHERE email IS NOT NULL');
     // A column briefly used to block look-alike names (m1ke when mike exists), which are allowed
     // after all: only exact copies are refused, and the id already does that.
     if (columns.includes('skeleton')) {
@@ -172,18 +200,67 @@ export class Accounts extends DurableObject {
     this.sql.exec('DELETE FROM sessions WHERE used < ? OR created < ?', now - SESSION_IDLE_MS, now - SESSION_MAX_MS);
     this.sql.exec('DELETE FROM limits WHERE at < ?', now - DAY);
     this.sql.exec('DELETE FROM push_subs WHERE session NOT IN (SELECT hash FROM sessions)');
+    this.sql.exec('DELETE FROM codes WHERE expires < ?', now);
     await this.ctx.storage.setAlarm(now + CLEANUP_EVERY_MS);
   }
 
   // ---------- signing up, in and out ----------
 
+  // Creating an account takes two steps. First signupCode() checks everything and emails a code
+  // to the recovery email; then register() is sent the same details plus that code, and makes
+  // the account. Nothing is stored between the two except the code (the password isn't).
+  //
+  // If the email already belongs to an account, that address is told so by email instead of
+  // getting a code, and the answer here is the same as usual: nobody can use sign-up to find out
+  // whether an email has an account.
+  async signupCode(username, password, email, ip) {
+    const checked = await this.checkSignup(username, password, email, ip);
+    if (checked.error) return checked;
+    const { name, id, address, ipKey } = checked;
+    if (!this.allowed(`mailip:${ipKey}`, LIMITS.mailPerIp)) return fail(429, TOO_MANY_EMAILS);
+    this.count(`mailip:${ipKey}`);
+    if (!(await this.mayEmail(address))) return fail(429, TOO_MANY_EMAILS);
+    const owner = this.emailOwner(address);
+    if (owner) {
+      this.mailLater(address, emails.alreadyHaveAccount(owner.username));
+    } else {
+      const code = await this.newCode('signup', `${await this.emailKey(address)}:${id}`);
+      this.mailLater(address, emails.signupCode(code, name));
+    }
+    return { sent: true };
+  }
+
   // avatar: the profile picture picked while signing up (optional, one of AVATAR_IDS).
-  async register(username, password, ip, avatar) {
+  async register(username, password, ip, avatar, email, code) {
+    if (email === undefined) return fail(400, 'Accounts now need a recovery email. Refresh the page to see the new sign-up form.');
+    const checked = await this.checkSignup(username, password, email, ip);
+    if (checked.error) return checked;
+    const { name, id, address, ipKey } = checked;
+    const picture = AVATAR_IDS.includes(avatar) ? avatar : DEFAULT_AVATAR;
+    const used = await this.useCode('signup', `${await this.emailKey(address)}:${id}`, code, ipKey);
+    if (used.error) return used;
+    // They've just shown the email is theirs, so it's fine to say it's taken.
+    const taken = () => (this.row('SELECT id FROM users WHERE id = ?', id) ? fail(409, 'That username is taken')
+      : this.emailOwner(address) ? fail(409, 'That email is already used by another account') : null);
+    if (taken()) return taken();
+    const salt = randomHex(16);
+    const pass = await hashPassword(password, salt, CURRENT_ALGO);
+    // Checked again after the await: someone else may have taken it meanwhile.
+    if (taken()) return taken();
+    this.sql.exec('INSERT INTO users (id, username, pass, salt, algo, rating, created, avatar, email) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, name, pass, salt, CURRENT_ALGO, START_RATING, Date.now(), picture, address);
+    this.count(`signup:${ipKey}`);
+    this.count(`signupday:${ipKey}`);
+    this.count('signup:all');
+    return { token: await this.newSession(id), user: this.publicUser(id), email: address };
+  }
+
+  // The checks both sign-up steps make. -> { name, id, address, ipKey } or { error, status }.
+  async checkSignup(username, password, email, ip) {
     const name = typeof username === 'string' ? username.trim() : '';
     if (!USERNAME_RE.test(name)) return fail(400, 'Usernames are 3 to 20 letters, numbers or _');
     if (isReservedUsername(name)) return fail(400, 'That username is reserved. Pick another one.');
-    const picture = AVATAR_IDS.includes(avatar) ? avatar : DEFAULT_AVATAR;
-    const bad = checkPassword(password, name);
+    const bad = checkPassword(password, name) || checkEmail(email);
     if (bad) return bad;
     const ipKey = await this.ipHash(ip);
     if (!this.allowed(`signup:${ipKey}`, LIMITS.signupPerIp) || !this.allowed(`signupday:${ipKey}`, LIMITS.signupPerIpDay)
@@ -191,18 +268,8 @@ export class Accounts extends DurableObject {
       return fail(429, 'Too many new accounts right now. Try again later.');
     }
     const id = name.toLowerCase();
-    const taken = () => (this.row('SELECT id FROM users WHERE id = ?', id) ? fail(409, 'That username is taken') : null);
-    if (taken()) return taken();
-    const salt = randomHex(16);
-    const pass = await hashPassword(password, salt, CURRENT_ALGO);
-    // Checked again after the await: someone else may have taken it meanwhile.
-    if (taken()) return taken();
-    this.sql.exec('INSERT INTO users (id, username, pass, salt, algo, rating, created, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      id, name, pass, salt, CURRENT_ALGO, START_RATING, Date.now(), picture);
-    this.count(`signup:${ipKey}`);
-    this.count(`signupday:${ipKey}`);
-    this.count('signup:all');
-    return { token: await this.newSession(id), user: this.publicUser(id) };
+    if (this.row('SELECT id FROM users WHERE id = ?', id)) return fail(409, 'That username is taken');
+    return { name, id, address: normalizeEmail(email), ipKey };
   }
 
   // The account whose username is exactly `name`, ignoring capitals (Mike and mike), or null.
@@ -226,7 +293,7 @@ export class Accounts extends DurableObject {
       this.count(`loginip:${ipKey}`);
       return fail(401, 'Wrong username or password');
     }
-    return { token: await this.newSession(id), user: this.publicUser(id) };
+    return { token: await this.newSession(id), user: this.publicUser(id), email: this.emailOf(id) };
   }
 
   // Is this the user's password? Same work whether or not the user exists. A correct password
@@ -281,7 +348,169 @@ export class Accounts extends DurableObject {
     // Log out everywhere else.
     const keep = await sha256(token);
     this.sql.exec('DELETE FROM sessions WHERE user = ? AND hash != ?', me, keep);
+    this.notice(this.emailOf(me), emails.passwordChanged(username, 'changed'));
     return { ok: true };
+  }
+
+  // ---------- recovery email ----------
+
+  // "Forgot your username or password?", step 1: `login` is a username or an email. If it's an
+  // account with an email, a code (and the username) is emailed to it. The answer is the same
+  // either way.
+  async resetCode(login, ip) {
+    if (!String(login || '').trim()) return fail(400, 'Enter your username or email');
+    const ipKey = await this.ipHash(ip);
+    if (!this.allowed(`mailip:${ipKey}`, LIMITS.mailPerIp)) return fail(429, TOO_MANY_EMAILS);
+    this.count(`mailip:${ipKey}`);
+    const user = this.findLogin(login);
+    if (user?.email && (await this.mayEmail(user.email))) {
+      const code = await this.newCode('reset', user.id);
+      this.mailLater(user.email, emails.resetCode(code, user.username));
+    }
+    return { sent: true };
+  }
+
+  // Step 2: the code and a new password. Logs out every device, and signs in here.
+  async resetPassword(login, code, password, ip) {
+    const ipKey = await this.ipHash(ip);
+    const user = this.findLogin(login);
+    const used = await this.useCode('reset', user ? user.id : '', code, ipKey, false);
+    if (used.error) return used;
+    const bad = checkPassword(password, user.username);
+    if (bad) return bad; // the code still works: they can pick another password
+    this.sql.exec("DELETE FROM codes WHERE purpose = 'reset' AND key = ?", user.id);
+    const salt = randomHex(16);
+    this.sql.exec('UPDATE users SET pass = ?, salt = ?, algo = ? WHERE id = ?', await hashPassword(password, salt, CURRENT_ALGO), salt, CURRENT_ALGO, user.id);
+    this.sql.exec('DELETE FROM sessions WHERE user = ?', user.id);
+    this.sql.exec('DELETE FROM push_subs WHERE user = ?', user.id);
+    this.sql.exec('DELETE FROM limits WHERE key = ? OR key = ?', `login:${user.id}`, `pwcheck:${user.id}`);
+    for (const ws of this.ctx.getWebSockets(user.id)) {
+      try { ws.close(4401, 'Password reset'); } catch {}
+    }
+    this.notice(user.email, emails.passwordChanged(user.username, 'reset'));
+    return { token: await this.newSession(user.id), user: this.publicUser(user.id), email: user.email };
+  }
+
+  // Adding or changing my recovery email, step 1: my password and the new email. A code is
+  // emailed to the new address.
+  async emailCode(token, password, email) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    const bad = checkEmail(email);
+    if (bad) return bad;
+    const address = normalizeEmail(email);
+    if (!this.allowed(`pwcheck:${me}`, LIMITS.passwordChecks)) return fail(429, 'Too many wrong passwords. Wait 15 minutes and try again.');
+    if (typeof password !== 'string' || !(await this.checkUserPassword(me, password))) {
+      this.count(`pwcheck:${me}`);
+      return fail(401, 'Your password is wrong');
+    }
+    const { username, email: current } = this.row('SELECT username, email FROM users WHERE id = ?', me);
+    if (current === address) return fail(400, "That's already your recovery email");
+    // Counted before saying whether the email is taken, so this can't be used to check many emails.
+    if (!this.allowed(`mailuser:${me}`, LIMITS.mailPerUser)) return fail(429, 'You\'ve tried a lot of emails. Wait an hour and try again.');
+    this.count(`mailuser:${me}`);
+    if (this.emailOwner(address)) return fail(409, 'That email is already used by another account');
+    if (!(await this.mayEmail(address))) return fail(429, TOO_MANY_EMAILS);
+    const code = await this.newCode('email', me, { email: address });
+    try {
+      await sendMail(this.env, { to: address, ...emails.emailCode(code, username) });
+    } catch (err) {
+      console.error('email failed', err.message);
+      this.sql.exec("DELETE FROM codes WHERE purpose = 'email' AND key = ?", me);
+      return fail(502, "The email couldn't be sent. Check the address, or try again in a minute.");
+    }
+    return { sent: true };
+  }
+
+  // Step 2: the code from that email. The old address (if there was one) is told.
+  async confirmEmail(token, code, ip) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    const used = await this.useCode('email', me, code, await this.ipHash(ip));
+    if (used.error) return used;
+    const address = used.data.email;
+    const { username, email: old } = this.row('SELECT username, email FROM users WHERE id = ?', me);
+    if (this.emailOwner(address)) return fail(409, 'That email is already used by another account');
+    try {
+      this.sql.exec('UPDATE users SET email = ? WHERE id = ?', address, me);
+    } catch {
+      return fail(409, 'That email is already used by another account'); // taken a moment ago
+    }
+    if (old && old !== address) this.notice(old, emails.emailChanged(username, address));
+    return { email: address };
+  }
+
+  emailOf(id) {
+    return this.row('SELECT email FROM users WHERE id = ?', id)?.email || null;
+  }
+
+  emailOwner(address) {
+    return this.row('SELECT id, username FROM users WHERE email = ?', address);
+  }
+
+  // A username or an email -> { id, username, email } or null.
+  findLogin(login) {
+    const s = String(login || '').trim().toLowerCase();
+    if (!s || s.length > 254) return null;
+    return this.row(`SELECT id, username, email FROM users WHERE ${s.includes('@') ? 'email' : 'id'} = ?`, s);
+  }
+
+  // A new 6-digit code for `purpose` + `key` (replacing any earlier one), stored only as a keyed hash.
+  async newCode(purpose, key, data = null) {
+    const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+    this.sql.exec('INSERT OR REPLACE INTO codes (purpose, key, hash, data, tries, expires) VALUES (?, ?, ?, ?, 0, ?)',
+      purpose, key, await this.codeHash(purpose, key, code), data ? JSON.stringify(data) : null, Date.now() + CODE_TTL_MS);
+    return code;
+  }
+
+  // Is `code` the right one? -> { data } (and the code is used up, if `consume`), or an error.
+  // Wrong guesses are counted, per code and per network address.
+  async useCode(purpose, key, code, ipKey, consume = true) {
+    if (!this.allowed(`codeguess:${ipKey}`, LIMITS.codeGuesses)) return fail(429, 'Too many wrong codes. Wait 15 minutes and try again.');
+    const typed = String(code ?? '').replace(/[\s-]/g, '').slice(0, 20);
+    const hash = await this.codeHash(purpose, key, typed);
+    const row = this.row('SELECT hash, data, tries, expires FROM codes WHERE purpose = ? AND key = ?', purpose, key);
+    if (!row || row.expires < Date.now() || !/^\d{6}$/.test(typed) || !safeEqual(hash, row.hash)) {
+      this.count(`codeguess:${ipKey}`);
+      if (row && (row.tries + 1 >= CODE_TRIES || row.expires < Date.now())) this.sql.exec('DELETE FROM codes WHERE purpose = ? AND key = ?', purpose, key);
+      else if (row) this.sql.exec('UPDATE codes SET tries = tries + 1 WHERE purpose = ? AND key = ?', purpose, key);
+      return fail(400, 'That code is wrong or has expired. Check the newest email, or ask for a new code.');
+    }
+    if (consume) this.sql.exec('DELETE FROM codes WHERE purpose = ? AND key = ?', purpose, key);
+    return { data: row.data ? JSON.parse(row.data) : null };
+  }
+
+  codeHash(purpose, key, code) {
+    return hmacHex(this.ipKey, `code:${purpose}:${key}:${code}`);
+  }
+
+  // An email address as a key for codes and limits, so those never hold the address itself.
+  emailKey(address) {
+    return hmacHex(this.ipKey, `email:${address}`);
+  }
+
+  // May we email this address now? Counts it if so.
+  async mayEmail(address) {
+    const k = await this.emailKey(address);
+    if (!this.allowed(`mailto:${k}`, LIMITS.mailPerAddress) || !this.allowed(`mailtoday:${k}`, LIMITS.mailPerAddressDay)
+      || !this.allowed('mail:all', LIMITS.mailAll)) return false;
+    this.count(`mailto:${k}`);
+    this.count(`mailtoday:${k}`);
+    this.count('mail:all');
+    return true;
+  }
+
+  // Sends an email after answering (so how long the answer takes says nothing about whether an
+  // account exists). If it fails, it's only logged.
+  mailLater(to, mail) {
+    this.ctx.waitUntil(sendMail(this.env, { to, ...mail }).catch((err) => console.error('email failed', err.message)));
+  }
+
+  // A short notice about the account (password or email changed), if it has an email.
+  notice(to, mail) {
+    if (!to || !this.allowed('mail:all', LIMITS.mailAll)) return;
+    this.count('mail:all');
+    this.mailLater(to, mail);
   }
 
   // Deletes the account, its sign-ins, friendships, blocks and messages. Its games leave its
@@ -306,7 +535,8 @@ export class Accounts extends DurableObject {
     this.sql.exec('UPDATE games SET x_id = NULL WHERE x_id = ?', me);
     this.sql.exec('UPDATE games SET o_id = NULL WHERE o_id = ?', me);
     this.sql.exec('DELETE FROM games WHERE x_id IS NULL AND o_id IS NULL');
-    this.sql.exec('DELETE FROM limits WHERE key = ? OR key = ? OR key = ?', `login:${me}`, `pwcheck:${me}`, `friendreq:${me}`);
+    this.sql.exec('DELETE FROM limits WHERE key = ? OR key = ? OR key = ? OR key = ?', `login:${me}`, `pwcheck:${me}`, `friendreq:${me}`, `mailuser:${me}`);
+    this.sql.exec("DELETE FROM codes WHERE purpose IN ('reset', 'email') AND key = ?", me);
     for (const ws of this.ctx.getWebSockets(me)) {
       try { ws.close(4401, 'Account deleted'); } catch {}
     }
@@ -348,7 +578,7 @@ export class Accounts extends DurableObject {
   async me(token) {
     const id = await this.auth(token);
     if (!id) return unauthorized();
-    return { user: this.publicUser(id) };
+    return { user: this.publicUser(id), email: this.emailOf(id) };
   }
 
   async profile(username) {
@@ -790,7 +1020,7 @@ export class Accounts extends DurableObject {
     const me = await this.auth(token);
     if (!me) return unauthorized();
     if (!this.burst(`export:${me}`, BURSTS.export)) return fail(429, 'You just downloaded your data. Try again later.');
-    const u = this.row('SELECT username, rating, games, wins, losses, draws, avatar, created FROM users WHERE id = ?', me);
+    const u = this.row('SELECT username, email AS recoveryEmail, rating, games, wins, losses, draws, avatar, created FROM users WHERE id = ?', me);
     const name = (id) => this.row('SELECT username FROM users WHERE id = ?', id)?.username || '(deleted account)';
     const iso = (t) => new Date(t).toISOString();
     const friendRows = this.rows('SELECT a, b, status, requester, at FROM friends WHERE a = ? OR b = ?', me, me);

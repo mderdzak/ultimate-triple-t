@@ -3,7 +3,7 @@
 //
 // On iPhone and iPad, web pages can only show notifications once they're added to the Home Screen
 // and opened from there (iOS 16.4 or later).
-import * as api from './api.js?v=18';
+import * as api from './api.js?v=19';
 
 export const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 export const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -30,7 +30,7 @@ export async function turnOn() {
   const result = await Notification.requestPermission();
   if (result !== 'granted') {
     throw new Error(result === 'denied'
-      ? 'Notifications are blocked for this site. Allow them in your settings, then try again.'
+      ? "Notifications are blocked for this site. Allow them in your browser's or phone's settings, then try again."
       : "Notifications weren't allowed.");
   }
   const reg = await navigator.serviceWorker.ready;

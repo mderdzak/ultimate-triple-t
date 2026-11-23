@@ -61,7 +61,16 @@ export const deleteGame = (code, token) => request('DELETE', `/games/${code}`, {
 
 // ---------- accounts (optional: username and password, no email) ----------
 
-export const register = (username, password, avatar) => request('POST', '/auth/register', { username, password, avatar });
+// Creating an account: signupCode emails a code to the recovery email, then register makes the
+// account with that code.
+export const signupCode = (username, password, email) => request('POST', '/auth/signup-code', { username, password, email });
+export const register = (username, password, email, code, avatar) => request('POST', '/auth/register', { username, password, email, code, avatar });
+// Forgot your username or password: login is a username or an email.
+export const resetCode = (login) => request('POST', '/auth/reset-code', { login });
+export const resetPassword = (login, code, password) => request('POST', '/auth/reset', { login, code, password });
+// Adding or changing the recovery email (signed in).
+export const emailCode = (password, email) => request('POST', '/me/email/code', { password, email });
+export const confirmEmail = (code) => request('POST', '/me/email', { code });
 export const login = (username, password) => request('POST', '/auth/login', { username, password });
 export const logout = () => request('POST', '/auth/logout', {});
 export const getMe = () => request('GET', '/me');

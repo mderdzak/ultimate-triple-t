@@ -4,6 +4,11 @@
 // list (requests, who's online, unread counts), new messages, and my rating when it changes.
 // The sign-in token is kept in localStorage; the password never is.
 //
+// Recovery emails: creating an account asks for one, and a code emailed to it must be typed in
+// before the account is made. "Forgot your username or password?" emails a code to choose a new
+// password. The email can be changed in Settings. Accounts made before emails were asked for
+// get a reminder to add one each time the app opens.
+//
 // app.js calls init(hooks) with what this module needs from the game side:
 //   show(name)               switch screens
 //   back()                   leave a social screen: to the game if one is on, else home
@@ -13,10 +18,10 @@
 //   openGame(code)           open one of your games, or else the join screen for that game
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=18';
-import * as push from './push.js?v=4';
+import * as api from './api.js?v=19';
+import * as push from './push.js?v=6';
 import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
-import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername } from './rules.js?v=3';
+import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail } from './rules.js?v=4';
 
 const AUTH_KEY = 'utt-auth';
 const TOAST_MS = 6000;
@@ -26,6 +31,7 @@ const TYPING_SEND_MS = 3000;  // while you type, "I'm typing" is sent again this
 let hooks = null;
 let token = null;
 let me = null;           // { username, rating, games, wins, losses, draws }
+let myEmail;             // my recovery email: a string, null (none yet), or undefined (not known yet)
 let friendData = { friends: [], incoming: [], outgoing: [], blocked: [] };
 let live = null;         // the /me/live connection
 let screen = null;       // which screen is showing
@@ -61,21 +67,27 @@ function loadAuth() {
   try { return JSON.parse(localStorage.getItem(AUTH_KEY)); } catch { return null; }
 }
 
-function signedInAs(newToken, newUser) {
+function signedInAs(newToken, newUser, email) {
   token = newToken;
   me = newUser;
+  myEmail = email;
   api.setAuthToken(token);
   saveAuth();
   connectLive();
   push.relink();
   renderNav();
   hooks.changed();
+  if (email === null) remindEmail();
 }
 
 function signOutLocally() {
   push.turnOff(false); // a shared phone shouldn't keep getting this account's notifications
   token = null;
   me = null;
+  myEmail = undefined;
+  emailReminded = false;
+  if ($('#email-reminder').open) $('#email-reminder').close();
+  resetEmailForms();
   friendData = { friends: [], incoming: [], outgoing: [], blocked: [] };
   api.setAuthToken(null);
   saveAuth();
@@ -83,7 +95,7 @@ function signOutLocally() {
   live = null;
   renderNav();
   hooks.changed();
-  if (['friends', 'dm', 'account'].includes(screen)) hooks.back();
+  if (['friends', 'dm', 'account', 'settings'].includes(screen)) hooks.back();
 }
 
 // ---------- live updates ----------
@@ -317,8 +329,10 @@ export function onShow(name) {
   document.querySelectorAll('.account-bar .btn').forEach((b) => b.classList.remove('current'));
   if (name === 'friends' || name === 'dm') $('#go-friends').classList.add('current');
   if (name === 'account' || name === 'replay') $('#go-account').classList.add('current');
-  if (name === 'login') $('#go-login').classList.add('current');
-  if (name === 'account' && signedIn()) { renderAccount(); loadHistory(); renderNotifications(); }
+  if (name === 'settings') $('#go-settings').classList.add('current');
+  if (name === 'login' || name === 'forgot') $('#go-login').classList.add('current');
+  if (name === 'account' && signedIn()) { renderAccount(); loadHistory(); }
+  if (name === 'settings' && signedIn()) { renderEmail(); renderNotifications(); }
 }
 
 function showScreen(name) {
@@ -332,6 +346,7 @@ function renderNav() {
   $('#go-login').hidden = inn;
   $('#go-friends').hidden = !inn;
   $('#go-account').hidden = !inn;
+  $('#go-settings').hidden = !inn;
   if (!inn) return;
   $('#nav-name').textContent = me.username;
   $('#nav-rating').textContent = me.rating;
@@ -383,10 +398,12 @@ function updateLoginForm() {
   $('#login-title').textContent = register ? 'Create an account' : 'Log in';
   $('#login-submit').textContent = register ? 'Create account' : 'Log in';
   $('#confirm-field').hidden = !register;
+  $('#email-field').hidden = !register;
+  $('#forgot-row').hidden = register;
   form.password.autocomplete = register ? 'new-password' : 'current-password';
   updatePasswordFeedback();
   $('#login-hint').textContent = register
-    ? `Pick a username (3 to 20 letters, numbers or _) and a password of at least ${MIN_PASSWORD} characters that isn't a common one. No email needed, which also means a forgotten password can't be reset, so keep it somewhere safe (a password manager is best).`
+    ? `Pick a username (3 to 20 letters, numbers or _), a password of at least ${MIN_PASSWORD} characters that isn't a common one, and a recovery email. We'll email you a code to check it. Your email is only used to help you get back into your account, and it's never shown to anyone.`
     : 'Log in to keep a rating, add friends and message them. You can still play without an account.';
 }
 
@@ -396,9 +413,61 @@ export function openLogin(mode = 'login') {
   signupAvatar = DEFAULT_AVATAR;
   form.mode.value = mode;
   $('#login-error').textContent = '';
+  showSignupCode(false);
   updateLoginForm();
   showScreen('login');
   form.username.focus();
+}
+
+// Creating an account, step 2: the code emailed to the recovery email. The details typed in step 1
+// are kept (in memory only) until the account is made or you go back.
+let pendingSignup = null;
+
+function showSignupCode(on) {
+  if (!on) pendingSignup = null;
+  $('#login-form').hidden = on;
+  $('#signup-code-form').hidden = !on;
+  $('#signup-code-error').textContent = '';
+  $('#signup-code-form').reset();
+  if (on) {
+    $('#signup-code-text').textContent = `We sent a 6-digit code to ${pendingSignup.email}. Type it in to finish creating your account. It works for 15 minutes.`;
+    $('#signup-code-form').code.focus();
+  }
+}
+
+async function submitSignupCode(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const error = $('#signup-code-error');
+  const code = form.code.value.replace(/\s/g, '');
+  error.textContent = '';
+  if (!/^\d{6}$/.test(code)) { error.textContent = 'Enter the 6-digit code from the email.'; return; }
+  const { username, password, email, avatar } = pendingSignup;
+  const button = $('#signup-code-submit');
+  button.disabled = true;
+  try {
+    const { token: t, user: u, email: saved } = await api.register(username, password, email, code, avatar);
+    $('#login-form').reset();
+    showSignupCode(false);
+    signedInAs(t, u, saved);
+    hooks.back();
+  } catch (err) {
+    error.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function resendSignupCode() {
+  if (!pendingSignup) return;
+  const { username, password, email } = pendingSignup;
+  $('#signup-code-error').textContent = '';
+  try {
+    await api.signupCode(username, password, email);
+    $('#signup-code-text').textContent = `We sent a new code to ${email}. Only the newest code works. It works for 15 minutes.`;
+  } catch (err) {
+    $('#signup-code-error').textContent = err.message;
+  }
 }
 
 async function submitLogin(e) {
@@ -416,19 +485,220 @@ async function submitLogin(e) {
     const problem = passwordProblem(password, username);
     if (problem) { error.textContent = `${problem}.`.replace(/\.\.$/, '.'); return; }
     if (password !== form.confirm.value) { error.textContent = "The passwords don't match."; return; }
+    const emailBad = emailProblem(form.email.value);
+    if (emailBad) { error.textContent = `${emailBad}.`; return; }
   }
   const button = $('#login-submit');
   button.disabled = true;
   try {
-    const { token: t, user: u } = register ? await api.register(username, password, signupAvatar) : await api.login(username, password);
+    if (register) {
+      const email = normalizeEmail(form.email.value);
+      await api.signupCode(username, password, email);
+      pendingSignup = { username, password, email, avatar: signupAvatar };
+      showSignupCode(true);
+      return;
+    }
+    const { token: t, user: u, email } = await api.login(username, password);
     form.reset();
-    signedInAs(t, u);
+    signedInAs(t, u, email);
     hooks.back();
   } catch (err) {
     error.textContent = err.message;
   } finally {
     button.disabled = false;
   }
+}
+
+// ---------- forgot your username or password ----------
+
+let resetLogin = '';     // the username or email the code was sent for
+
+function openForgot() {
+  const typed = $('#login-form').username.value.trim();
+  $('#forgot-form').reset();
+  $('#forgot-form').login.value = typed;
+  $('#forgot-error').textContent = '';
+  showResetStep(false);
+  showScreen('forgot');
+  $('#forgot-form').login.focus();
+}
+
+function showResetStep(on) {
+  $('#forgot-form').hidden = on;
+  $('#reset-form').hidden = !on;
+  $('#reset-form').reset();
+  $('#reset-error').textContent = '';
+  $('#reset-feedback').hidden = true;
+  if (on) {
+    $('#reset-text').textContent = "If that account has a recovery email, we've sent it a 6-digit code and your username. Type the code in and choose a new password. The code works for 15 minutes.";
+    $('#reset-form').code.focus();
+  }
+}
+
+async function submitForgot(e) {
+  e.preventDefault();
+  const login = e.currentTarget.login.value.trim();
+  const error = $('#forgot-error');
+  error.textContent = '';
+  if (!login) { error.textContent = 'Enter your username or email.'; return; }
+  const button = $('#forgot-submit');
+  button.disabled = true;
+  try {
+    await api.resetCode(login);
+    resetLogin = login;
+    showResetStep(true);
+  } catch (err) {
+    error.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// The new password is checked as it's typed, with the username if that's what was entered.
+const resetUsername = () => (resetLogin.includes('@') ? '' : resetLogin);
+
+function updateResetFeedback() {
+  const form = $('#reset-form');
+  const el = $('#reset-feedback');
+  if (!form.password.value) { el.hidden = true; return; }
+  const problem = passwordProblem(form.password.value, resetUsername());
+  el.hidden = false;
+  el.textContent = problem || 'Good password.';
+  el.classList.toggle('ok', !problem);
+}
+
+async function submitReset(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const error = $('#reset-error');
+  const code = form.code.value.replace(/\s/g, '');
+  error.textContent = '';
+  if (!/^\d{6}$/.test(code)) { error.textContent = 'Enter the 6-digit code from the email.'; return; }
+  const problem = passwordProblem(form.password.value, resetUsername());
+  if (problem) { error.textContent = `${problem}.`.replace(/\.\.$/, '.'); return; }
+  if (form.password.value !== form.confirm.value) { error.textContent = "The passwords don't match."; return; }
+  const button = $('#reset-submit');
+  button.disabled = true;
+  try {
+    const { token: t, user: u, email } = await api.resetPassword(resetLogin, code, form.password.value);
+    form.reset();
+    signedInAs(t, u, email);
+    hooks.back();
+    alert(`Password changed. You're logged in as ${u.username}.`);
+  } catch (err) {
+    error.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function resendReset() {
+  $('#reset-error').textContent = '';
+  try {
+    await api.resetCode(resetLogin);
+    $('#reset-text').textContent = 'If that account has a recovery email, a new code is on its way. Only the newest code works.';
+  } catch (err) {
+    $('#reset-error').textContent = err.message;
+  }
+}
+
+// ---------- recovery email (Settings) ----------
+
+let pendingEmail = '';
+
+function renderEmail() {
+  $('#email-current').textContent = myEmail
+    ? `Your recovery email is ${myEmail}. To change it, enter a new one and your password. We'll email a code to the new address.`
+    : myEmail === null
+      ? "You don't have a recovery email yet. Add one so a forgotten password can be reset."
+      : '';
+  $('#email-form').querySelector('label').firstChild.textContent = myEmail ? 'New recovery email ' : 'Recovery email ';
+}
+
+function resetEmailForms() {
+  pendingEmail = '';
+  $('#email-form').reset();
+  $('#email-code-form').reset();
+  $('#email-form').hidden = false;
+  $('#email-code-form').hidden = true;
+  $('#email-error').textContent = '';
+  $('#email-code-error').textContent = '';
+}
+
+async function submitEmail(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const error = $('#email-error');
+  error.textContent = '';
+  const problem = emailProblem(form.email.value);
+  if (problem) { error.textContent = `${problem}.`; return; }
+  if (!form.password.value) { error.textContent = 'Enter your password.'; return; }
+  const email = normalizeEmail(form.email.value);
+  const button = $('#email-submit');
+  button.disabled = true;
+  try {
+    await api.emailCode(form.password.value, email);
+    form.reset();
+    pendingEmail = email;
+    form.hidden = true;
+    $('#email-code-form').hidden = false;
+    $('#email-code-text').textContent = `We sent a 6-digit code to ${email}. Type it in to make it your recovery email. It works for 15 minutes.`;
+    $('#email-code-form').code.focus();
+  } catch (err) {
+    error.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function submitEmailCode(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const error = $('#email-code-error');
+  const code = form.code.value.replace(/\s/g, '');
+  error.textContent = '';
+  if (!/^\d{6}$/.test(code)) { error.textContent = 'Enter the 6-digit code from the email.'; return; }
+  const button = $('#email-code-submit');
+  button.disabled = true;
+  try {
+    const { email } = await api.confirmEmail(code);
+    myEmail = email;
+    resetEmailForms();
+    renderEmail();
+    $('#email-details').open = false;
+    alert(`Recovery email saved: ${email}.`);
+  } catch (err) {
+    error.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// Accounts without a recovery email: a pop-up once each time the app opens (after any other
+// pop-up, such as What's new, has been closed).
+let emailReminded = false;
+
+function remindEmail() {
+  if (emailReminded) return;
+  emailReminded = true;
+  const tryShow = () => {
+    if (!signedIn() || myEmail !== null) return;
+    const other = document.querySelector('dialog[open]');
+    if (other) { other.addEventListener('close', () => setTimeout(tryShow, 400), { once: true }); return; }
+    const d = $('#email-reminder');
+    if (typeof d.showModal === 'function') d.showModal();
+    else d.setAttribute('open', '');
+  };
+  setTimeout(tryShow, 1500);
+}
+
+function addEmailNow() {
+  $('#email-reminder').close();
+  openSettings();
+  resetEmailForms();
+  $('#email-details').open = true;
+  $('#email-details').scrollIntoView({ block: 'center' });
+  $('#email-form').email.focus();
 }
 
 // ---------- friends ----------
@@ -914,6 +1184,22 @@ function renderAccount() {
   stat(me.draws, me.draws === 1 ? 'Draw' : 'Draws');
 }
 
+// ---------- settings ----------
+
+// Settings: appearance, notifications, password, recovery email, your data, deleting the account
+// and logging out. Back returns to Your account if that's where it was opened from.
+let settingsFrom = null;
+
+function openSettings() {
+  settingsFrom = screen;
+  showScreen('settings');
+}
+
+function leaveSettings() {
+  if (settingsFrom === 'account') showScreen('account');
+  else hooks.back();
+}
+
 // ---------- notifications ----------
 
 // Opened from a notification (js/pwa.js): show that conversation, waiting for the friends list
@@ -939,7 +1225,7 @@ async function renderNotifications(keepError = false) {
   }
   if (push.permission() === 'denied') {
     toggle.hidden = true;
-    text.textContent = 'Notifications are blocked for this site. Allow them in your settings to turn them on.';
+    text.textContent = "Notifications are blocked for this site. Allow them in your browser's or phone's settings to turn them on.";
     return;
   }
   const on = await push.isOn();
@@ -963,7 +1249,7 @@ async function toggleNotifications() {
       : err.message;
   } finally {
     toggle.disabled = false;
-    if (screen === 'account') renderNotifications(true);
+    if (screen === 'settings') renderNotifications(true);
   }
 }
 
@@ -1194,6 +1480,9 @@ export async function init(h) {
   $('#go-login').addEventListener('click', () => openLogin());
   $('#go-friends').addEventListener('click', () => { showScreen('friends'); refreshFriends().then(() => screen === 'friends' && renderFriends()); });
   $('#go-account').addEventListener('click', () => showScreen('account'));
+  $('#go-settings').addEventListener('click', openSettings);
+  $('#account-settings').addEventListener('click', openSettings);
+  $('#settings-back').addEventListener('click', leaveSettings);
   for (const b of document.querySelectorAll('[data-social-back]')) b.addEventListener('click', () => hooks.back());
   $('#login-form').addEventListener('submit', submitLogin);
   $('#login-form').addEventListener('change', (e) => { if (e.target.name === 'mode') { $('#login-error').textContent = ''; updateLoginForm(); } });
@@ -1218,6 +1507,21 @@ export async function init(h) {
   $('#signup-avatar-picker').addEventListener('keydown', pickerKeys(() => signupAvatar, pickSignupAvatar));
   $('#dm-invite').addEventListener('click', () => dmWith && hooks.playFriend(dmWith));
   $('#password-form').addEventListener('submit', submitPassword);
+  $('#signup-code-form').addEventListener('submit', submitSignupCode);
+  $('#signup-code-back').addEventListener('click', () => { showSignupCode(false); $('#login-form').email.focus(); });
+  $('#signup-code-resend').addEventListener('click', resendSignupCode);
+  $('#go-forgot').addEventListener('click', openForgot);
+  $('#forgot-form').addEventListener('submit', submitForgot);
+  $('#forgot-back').addEventListener('click', () => openLogin());
+  $('#reset-form').addEventListener('submit', submitReset);
+  $('#reset-form').password.addEventListener('input', updateResetFeedback);
+  $('#reset-back').addEventListener('click', () => showResetStep(false));
+  $('#reset-resend').addEventListener('click', resendReset);
+  $('#email-form').addEventListener('submit', submitEmail);
+  $('#email-code-form').addEventListener('submit', submitEmailCode);
+  $('#email-code-back').addEventListener('click', resetEmailForms);
+  $('#email-reminder-later').addEventListener('click', () => $('#email-reminder').close());
+  $('#email-reminder-add').addEventListener('click', addEmailNow);
   $('#delete-form').addEventListener('submit', submitDelete);
   $('#logout').addEventListener('click', logOut);
   $('#history-more').addEventListener('click', () => loadHistory(true));
@@ -1231,8 +1535,8 @@ export async function init(h) {
   me = saved.username ? { username: saved.username, rating: '…', games: 0, wins: 0, losses: 0, draws: 0 } : null;
   renderNav();
   try {
-    const { user: u } = await api.getMe();
-    signedInAs(saved.token, u);
+    const { user: u, email } = await api.getMe();
+    signedInAs(saved.token, u, email);
   } catch (err) {
     if (err.status === 401) signOutLocally();
     else if (me) connectLive(); // offline for now: keep the sign-in and keep trying
