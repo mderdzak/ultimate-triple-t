@@ -20,8 +20,8 @@
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
 import * as api from './api.js?v=21';
 import * as push from './push.js?v=9';
-import * as banner from './banner.js?v=3';
-import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
+import * as banner from './banner.js?v=4';
+import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail } from './rules.js?v=4';
 
 const AUTH_KEY = 'utt-auth';
@@ -1275,8 +1275,9 @@ async function toggleNotifications() {
 // A grid of the pictures (and letter colours) to choose from, drawn for `username`.
 function renderPicker(box, username, chosen, onPick) {
   box.textContent = '';
-  const current = AVATAR_IDS.includes(chosen) ? chosen : DEFAULT_AVATAR;
-  for (const id of AVATAR_IDS) {
+  const ids = avatarsFor(username);
+  const current = ids.includes(chosen) ? chosen : DEFAULT_AVATAR;
+  for (const id of ids) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'avatar-choice';
@@ -1330,14 +1331,15 @@ async function chooseAvatar(id) {
   }
 }
 
-// Arrow keys move between the pictures (a radio group).
-function pickerKeys(current, choose) {
+// Arrow keys move between the pictures (a radio group). username() says whose pictures they are.
+function pickerKeys(current, choose, username) {
   return (e) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (!step) return;
     e.preventDefault();
-    const i = Math.max(0, AVATAR_IDS.indexOf(current()));
-    choose(AVATAR_IDS[(i + step + AVATAR_IDS.length) % AVATAR_IDS.length]);
+    const ids = avatarsFor(username());
+    const i = Math.max(0, ids.indexOf(current()));
+    choose(ids[(i + step + ids.length) % ids.length]);
   };
 }
 
@@ -1512,7 +1514,7 @@ export async function init(h) {
   $('#add-friend-form').addEventListener('submit', submitAddFriend);
   $('#friend-search-input').addEventListener('input', onSearchInput);
   $('#friend-search-input').addEventListener('keydown', onSearchKey);
-  $('#avatar-picker').addEventListener('keydown', pickerKeys(() => me?.avatar, chooseAvatar));
+  $('#avatar-picker').addEventListener('keydown', pickerKeys(() => me?.avatar, chooseAvatar, () => me?.username));
   $('#dm-form').addEventListener('submit', submitDm);
   $('#dm-input').addEventListener('input', (e) => sendTyping(Boolean(e.target.value.trim())));
   $('#dm-input').addEventListener('blur', () => sendTyping(false));
@@ -1528,7 +1530,7 @@ export async function init(h) {
     updatePasswordFeedback();
     if (loginMode() === 'register') renderSignupPicker(); // the letter pictures show your first letter
   });
-  $('#signup-avatar-picker').addEventListener('keydown', pickerKeys(() => signupAvatar, pickSignupAvatar));
+  $('#signup-avatar-picker').addEventListener('keydown', pickerKeys(() => signupAvatar, pickSignupAvatar, () => $('#login-form').username.value));
   $('#dm-invite').addEventListener('click', () => dmWith && hooks.playFriend(dmWith));
   $('#password-form').addEventListener('submit', submitPassword);
   $('#signup-code-form').addEventListener('submit', submitSignupCode);

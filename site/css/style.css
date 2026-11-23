@@ -1275,6 +1275,7 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 .avatar-trophy, .avatar-sun, .avatar-note { background: var(--o-soft); }
 .avatar-flame, .avatar-diamond, .avatar-cat { background: var(--play-soft); }
 .avatar-leaf { background: color-mix(in srgb, var(--ok) 16%, var(--surface)); }
+.avatar-m-logo { background: var(--o-soft); }
 .avatar-star, .avatar-moon, .avatar-rocket { background: #24211b; } /* night sky in both themes, so the gold shows */
 /* The pictures' colours (js/avatars.js): classes, not inline styles, so the page's security
    policy can forbid inline styles. */
@@ -1285,6 +1286,7 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 .avatar .av-f-bg { fill: var(--bg); }
 .avatar .av-f-ok { fill: var(--ok); }
 .avatar .av-f-light { fill: #f6f4ef; }
+.avatar .av-f-mlogo { fill: color-mix(in srgb, var(--o) 50%, var(--ink)); } /* navy in light mode, pale blue in dark */
 .avatar .av-s-x { stroke: var(--x); }
 .avatar .av-s-o { stroke: var(--o); }
 .avatar .av-s-play { stroke: var(--play); }
