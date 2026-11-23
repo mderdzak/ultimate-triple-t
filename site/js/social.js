@@ -16,7 +16,7 @@
 import * as api from './api.js?v=16';
 import * as push from './push.js?v=2';
 import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
-import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername } from './rules.js?v=2';
+import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername } from './rules.js?v=3';
 
 const AUTH_KEY = 'utt-auth';
 const TOAST_MS = 6000;

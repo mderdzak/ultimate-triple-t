@@ -9,6 +9,13 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-23',
+    date: '2026-11-23',
+    items: [
+      ['Similar usernames are allowed', 'Only exact copies of a username are blocked, whatever the capitals: if there\'s a "Mike", nobody else can be "mike" or "MIKE", but "M1ke" is fine.'],
+    ],
+  },
+  {
     id: '2026-11-22.3',
     date: '2026-11-22',
     items: [
@@ -16,7 +23,7 @@ export const RELEASES = [
       ['Pick your picture when you sign up', 'Creating an account now lets you choose your profile picture straight away. You can still change it on your account page.'],
       ['Games are friendly unless you choose rated', 'New games start unrated. Tick "Rated game" when you start one if you want ratings to change.'],
       ['Rated games are for logged-in players', 'Players who aren\'t logged in can no longer join a rated game. The join screen and the lobby tell them to log in first.'],
-      ['No copying usernames', 'New usernames can\'t look like someone else\'s (like "m1ke" when there\'s a "mike"), and players who aren\'t logged in can\'t play under a name that looks like a player\'s username.'],
+      ['No copying usernames', 'Nobody can take a username that\'s already taken, even with different capitals, and players who aren\'t logged in can\'t play under a player\'s username.'],
     ],
   },
   {

@@ -307,10 +307,10 @@ export class Game extends DurableObject {
     const ratedChoice = body.rated === true; // the host's setting (unrated unless they ask); rated only if both are signed in
     const hostName = user ? { name: user.username } : cleanName(body.hostName);
     if (hostName.error) return hostName;
-    // Not logged in: you can't play under a name that looks like someone's username.
+    // Not logged in: you can't play under someone's username (with any capitals).
     if (!user) {
-      const owner = await accounts(this.env).lookalike(hostName.name);
-      if (owner) return fail(409, `${hostName.name} looks like the username of a player with an account (${owner}). Log in, or pick another name.`);
+      const owner = await accounts(this.env).usernameOwner(hostName.name);
+      if (owner) return fail(409, `${owner} is the username of a player with an account. Log in, or pick another name.`);
     }
     // An open game's opponent names themselves.
     const guestName = friend ? { name: friend.username } : open ? { name: null } : cleanName(body.guestName);
@@ -388,12 +388,12 @@ export class Game extends DurableObject {
       if (typeof name !== 'string' || !name.trim()) return fail(400, 'Enter your name to join');
       const clean = cleanName(name);
       if (clean.error) return clean;
-      const owner = await accounts(this.env).lookalike(clean.name);
-      if (owner) return fail(409, `${clean.name} looks like the username of a player with an account (${owner}). Log in, or pick another name.`);
+      const owner = await accounts(this.env).usernameOwner(clean.name);
+      if (owner) return fail(409, `${owner} is the username of a player with an account. Log in, or pick another name.`);
       if (g.players[role].tokenHash) return fail(409, 'Someone already joined this game'); // joined while we checked
       g.players[role].name = clean.name;
-    } else if (g.players[role].name && await accounts(this.env).lookalike(g.players[role].name)) {
-      // The host typed a name that looks like someone's username, and whoever joins isn't logged in
+    } else if (g.players[role].name && await accounts(this.env).usernameOwner(g.players[role].name)) {
+      // The host typed someone's username as the opponent's name, and whoever joins isn't logged in
       // as them: they show as a guest, so nobody takes them for that player.
       if (g.players[role].tokenHash) return fail(409, 'Someone already joined this game');
       g.players[role].name = `${g.players[role].name.slice(0, MAX_NAME_LENGTH)} (guest)`;

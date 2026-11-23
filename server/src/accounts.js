@@ -3,8 +3,8 @@
 //
 // Tables
 //   users     id (the username in lower case), username (as typed), password hash + salt + algo,
-//             rating and record (games, wins, losses, draws), profile picture, and `skeleton`:
-//             what the name looks like (rules.js), so nobody can take a look-alike of it
+//             rating and record (games, wins, losses, draws), profile picture. Usernames are
+//             unique ignoring capitals (the id): with a Mike, nobody else can be mike
 //   sessions  a SHA-256 hash of each sign-in token (the token itself is only ever on the device)
 //   friends   one row per pair (a < b): 'pending' (requested by `requester`) or 'accepted'
 //   blocks    who has blocked whom: blocked players can't send requests, find you, or join your games
@@ -42,7 +42,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { START_RATING, MIN_RATING, stakes as eloStakes, change as eloChange } from './rating.js';
 import { AVATAR_IDS, DEFAULT_AVATAR } from '../../site/js/avatars.js';
-import { checkPassword, USERNAME_RE, isReservedUsername, MAX_PASSWORD, nameSkeleton } from './passwords.js';
+import { checkPassword, USERNAME_RE, isReservedUsername, MAX_PASSWORD } from './passwords.js';
 import { cleanSubscription, makeVapidKeys, sendPush } from './webpush.js';
 
 const MINUTE = 60 * 1000;
@@ -139,11 +139,16 @@ export class Accounts extends DurableObject {
     const columns = this.rows('PRAGMA table_info(users)').map((c) => c.name);
     if (!columns.includes('avatar')) this.sql.exec(`ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT '${DEFAULT_AVATAR}'`);
     if (!columns.includes('algo')) this.sql.exec('ALTER TABLE users ADD COLUMN algo INTEGER NOT NULL DEFAULT 1');
-    if (!columns.includes('skeleton')) {
-      this.sql.exec('ALTER TABLE users ADD COLUMN skeleton TEXT');
-      for (const r of this.rows('SELECT id FROM users')) this.sql.exec('UPDATE users SET skeleton = ? WHERE id = ?', nameSkeleton(r.id), r.id);
+    // A column briefly used to block look-alike names (m1ke when mike exists), which are allowed
+    // after all: only exact copies are refused, and the id already does that.
+    if (columns.includes('skeleton')) {
+      try {
+        this.sql.exec('DROP INDEX IF EXISTS users_skeleton');
+        this.sql.exec('ALTER TABLE users DROP COLUMN skeleton');
+      } catch (err) {
+        console.error('dropping skeleton failed', err);
+      }
     }
-    this.sql.exec('CREATE INDEX IF NOT EXISTS users_skeleton ON users (skeleton)');
     // A secret key for hashing IP addresses in rate limits, made once.
     if (!this.row("SELECT value FROM meta WHERE key = 'ipKey'")) {
       this.sql.exec("INSERT INTO meta (key, value) VALUES ('ipKey', ?)", randomHex(32));
@@ -186,33 +191,26 @@ export class Accounts extends DurableObject {
       return fail(429, 'Too many new accounts right now. Try again later.');
     }
     const id = name.toLowerCase();
-    const taken = () => this.takenProblem(id);
+    const taken = () => (this.row('SELECT id FROM users WHERE id = ?', id) ? fail(409, 'That username is taken') : null);
     if (taken()) return taken();
     const salt = randomHex(16);
     const pass = await hashPassword(password, salt, CURRENT_ALGO);
     // Checked again after the await: someone else may have taken it meanwhile.
     if (taken()) return taken();
-    this.sql.exec('INSERT INTO users (id, username, pass, salt, algo, rating, created, avatar, skeleton) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, name, pass, salt, CURRENT_ALGO, START_RATING, Date.now(), picture, nameSkeleton(id));
+    this.sql.exec('INSERT INTO users (id, username, pass, salt, algo, rating, created, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      id, name, pass, salt, CURRENT_ALGO, START_RATING, Date.now(), picture);
     this.count(`signup:${ipKey}`);
     this.count(`signupday:${ipKey}`);
     this.count('signup:all');
     return { token: await this.newSession(id), user: this.publicUser(id) };
   }
 
-  // A new username that's taken, or looks like one that is (m1ke and mike): why it can't be used.
-  takenProblem(id) {
-    if (this.row('SELECT id FROM users WHERE id = ?', id)) return fail(409, 'That username is taken');
-    const like = this.lookalike(id);
-    if (like) return fail(409, `That username looks too much like ${like}, another player's. Pick another one.`);
-    return null;
-  }
-
-  // The username of an account whose name looks like `name` (see nameSkeleton), or null.
-  lookalike(name) {
-    const skeleton = nameSkeleton(name);
-    if (!skeleton) return null;
-    return this.row('SELECT username FROM users WHERE skeleton = ? LIMIT 1', skeleton)?.username || null;
+  // The account whose username is exactly `name`, ignoring capitals (Mike and mike), or null.
+  // Players who aren't logged in can't play under it.
+  usernameOwner(name) {
+    const id = String(name || '').trim().toLowerCase();
+    if (!id) return null;
+    return this.row('SELECT username FROM users WHERE id = ?', id)?.username || null;
   }
 
   async login(username, password, ip) {
