@@ -23,9 +23,10 @@ its history contains no game data or secrets.
   saved after a 6-digit code sent to it is typed in (creating the account, or changing the
   email, which also needs the password). Codes are random, stored only as a keyed HMAC, last 15
   minutes and die after 5 wrong tries; wrong codes are also limited to 30 per address per 15
-  minutes. "Forgot your username or password?" and sign-up answer the same way whether or not an
-  account or email exists, and send their email after answering, so neither timing nor text
-  gives it away (signing up with a taken email emails that address instead). A reset logs out
+  minutes. "Forgot your username or password?" answers the same way whether or not an account
+  exists, and sends its email after answering, so neither timing nor text gives it away.
+  Creating an account does say when an email is already used (as it does for usernames); each
+  try counts towards the 20-an-hour limit per network address. A reset logs out
   every device. Password and email changes send a notice to the account's (old) address.
   Emails go out over SMTP with implicit TLS (port 6465) to LuxSci; the mailbox password is a
   Cloudflare secret (`SMTP_PASSWORD`), never in the repository. Email addresses are checked

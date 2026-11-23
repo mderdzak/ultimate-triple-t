@@ -11,12 +11,13 @@ export const RELEASES = [
   {
     // Everything from 22 and 23 Nov 2026 in one list; "Updated 23 Nov 2026" at the bottom shows all
     // of it. Each update that adds to it gets a new id, so the pop-up shows again once.
-    id: '2026-11-23.8',
+    id: '2026-11-23.9',
     date: '2026-11-23',
     items: [
       // Accounts
       ['Recovery email', 'New accounts need a recovery email. We email you a 6-digit code to check it\'s yours before the account is made, and each email can only be used by one account.'],
       ['Forgot your username or password?', 'Tap it on the login screen and we\'ll email you your username and a code to choose a new password.'],
+      ['Taken emails are caught straight away', 'When you create an account, you\'re told at once if the recovery email is already used by another account, just like a taken username.'],
       ['Already have an account?', 'Add a recovery email in Settings, so a forgotten password can be reset. You\'ll get a reminder until you do.'],
       ['Settings', 'A new gear button at the top (and a Settings button on your account page) opens Appearance, Notifications, Change password, Recovery email, Your data and devices, Delete account and Log out. Your account page keeps your picture, stats and game history.'],
       ['Change your recovery email', 'In Settings, under Change password. You\'ll need your password and a code sent to the new address, and your old address is told about the change.'],

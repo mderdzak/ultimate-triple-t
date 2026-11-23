@@ -34,10 +34,11 @@
 // ends them all.
 //
 // Recovery emails (see mailer.js for the sending): an account is only made once the code emailed
-// to its address is typed in. "Forgot your username or password?" emails a code plus the
-// username, and always answers the same whether or not the account exists, so it can't be used
-// to find out who plays. Changing the email needs the password and a code sent to the new
-// address, and the old address is told. Emails are never shown to other players.
+// to its address is typed in, and one email belongs to one account at most (creating an account
+// says when an email is already used, like a taken username, limited to 20 tries an hour).
+// "Forgot your username or password?" emails a code plus the username, and always answers the
+// same whether or not the account exists. Changing the email needs the password and a code sent
+// to the new address, and the old address is told. Emails are never shown to other players.
 //
 // Live updates: a signed-in page keeps one WebSocket open to this object (/me/live). It gets
 //   { type: 'me', user }                                       my rating / record / picture changed
@@ -83,6 +84,7 @@ const PUSH_SUBJECT = 'https://ultimate-ttt.mkoinvent.com'; // who push services 
 const CODE_TTL_MS = 15 * MINUTE;         // an emailed code works this long...
 const CODE_TRIES = 5;                    // ...and is gone after this many wrong tries
 const TOO_MANY_EMAILS = "We've sent a lot of emails there already. Wait an hour and try again.";
+const EMAIL_TAKEN = 'That email is already used by another account. Forgot your password? Use "Forgot your username or password?" on the login screen.';
 
 // Rate limits: [how many, per how long]. "Persistent" ones are kept in SQLite and survive
 // restarts and deploys; short bursts are kept in memory.
@@ -210,23 +212,19 @@ export class Accounts extends DurableObject {
   // to the recovery email; then register() is sent the same details plus that code, and makes
   // the account. Nothing is stored between the two except the code (the password isn't).
   //
-  // If the email already belongs to an account, that address is told so by email instead of
-  // getting a code, and the answer here is the same as usual: nobody can use sign-up to find out
-  // whether an email has an account.
+  // An email that already belongs to an account is refused straight away, like a taken
+  // username. Each try counts towards the per-address limit on codes first, so nobody can use
+  // this to check a long list of emails.
   async signupCode(username, password, email, ip) {
     const checked = await this.checkSignup(username, password, email, ip);
     if (checked.error) return checked;
     const { name, id, address, ipKey } = checked;
     if (!this.allowed(`mailip:${ipKey}`, LIMITS.mailPerIp)) return fail(429, TOO_MANY_EMAILS);
     this.count(`mailip:${ipKey}`);
+    if (this.emailOwner(address)) return fail(409, EMAIL_TAKEN);
     if (!(await this.mayEmail(address))) return fail(429, TOO_MANY_EMAILS);
-    const owner = this.emailOwner(address);
-    if (owner) {
-      this.mailLater(address, emails.alreadyHaveAccount(owner.username));
-    } else {
-      const code = await this.newCode('signup', `${await this.emailKey(address)}:${id}`);
-      this.mailLater(address, emails.signupCode(code, name));
-    }
+    const code = await this.newCode('signup', `${await this.emailKey(address)}:${id}`);
+    this.mailLater(address, emails.signupCode(code, name));
     return { sent: true };
   }
 
@@ -239,9 +237,9 @@ export class Accounts extends DurableObject {
     const picture = AVATAR_IDS.includes(avatar) ? avatar : DEFAULT_AVATAR;
     const used = await this.useCode('signup', `${await this.emailKey(address)}:${id}`, code, ipKey);
     if (used.error) return used;
-    // They've just shown the email is theirs, so it's fine to say it's taken.
+    // Checked again: someone may have taken the username or email since the code was sent.
     const taken = () => (this.row('SELECT id FROM users WHERE id = ?', id) ? fail(409, 'That username is taken')
-      : this.emailOwner(address) ? fail(409, 'That email is already used by another account') : null);
+      : this.emailOwner(address) ? fail(409, EMAIL_TAKEN) : null);
     if (taken()) return taken();
     const salt = randomHex(16);
     const pass = await hashPassword(password, salt, CURRENT_ALGO);

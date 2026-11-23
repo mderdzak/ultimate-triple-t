@@ -119,11 +119,6 @@ export const emails = {
     subject: `${code} is your Ultimate Tic Tac Toe code`,
     text: `Your code is: ${code}\n\nType it in to finish creating your account "${username}". It works for 15 minutes.\n\n${notYou} No account is made without the code.${signature}`,
   }),
-  // Someone tried to sign up with an email that already has an account.
-  alreadyHaveAccount: (username) => ({
-    subject: 'You already have an Ultimate Tic Tac Toe account',
-    text: `Someone (probably you) tried to create a new account with this email, but it already belongs to the account "${username}". Each email can only be used by one account.\n\nForgot your password? On the login screen, tap "Forgot your username or password?".\n\n${notYou}${signature}`,
-  }),
   // Forgot your username or password.
   resetCode: (code, username) => ({
     subject: `${code} is your Ultimate Tic Tac Toe code`,
