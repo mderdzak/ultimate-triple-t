@@ -6,7 +6,7 @@
 //
 // Recovery emails: creating an account asks for one, and a code emailed to it must be typed in
 // before the account is made. "Forgot your username or password?" emails a code to choose a new
-// password. The email can be changed in Your account. Accounts made before emails were asked for
+// password. The email can be changed in Settings. Accounts made before emails were asked for
 // get a reminder to add one each time the app opens.
 //
 // app.js calls init(hooks) with what this module needs from the game side:
@@ -19,7 +19,7 @@
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
 import * as api from './api.js?v=19';
-import * as push from './push.js?v=5';
+import * as push from './push.js?v=6';
 import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail } from './rules.js?v=4';
 
@@ -95,7 +95,7 @@ function signOutLocally() {
   live = null;
   renderNav();
   hooks.changed();
-  if (['friends', 'dm', 'account'].includes(screen)) hooks.back();
+  if (['friends', 'dm', 'account', 'settings'].includes(screen)) hooks.back();
 }
 
 // ---------- live updates ----------
@@ -329,8 +329,10 @@ export function onShow(name) {
   document.querySelectorAll('.account-bar .btn').forEach((b) => b.classList.remove('current'));
   if (name === 'friends' || name === 'dm') $('#go-friends').classList.add('current');
   if (name === 'account' || name === 'replay') $('#go-account').classList.add('current');
+  if (name === 'settings') $('#go-settings').classList.add('current');
   if (name === 'login' || name === 'forgot') $('#go-login').classList.add('current');
-  if (name === 'account' && signedIn()) { renderAccount(); loadHistory(); renderNotifications(); }
+  if (name === 'account' && signedIn()) { renderAccount(); loadHistory(); }
+  if (name === 'settings' && signedIn()) { renderEmail(); renderNotifications(); }
 }
 
 function showScreen(name) {
@@ -344,6 +346,7 @@ function renderNav() {
   $('#go-login').hidden = inn;
   $('#go-friends').hidden = !inn;
   $('#go-account').hidden = !inn;
+  $('#go-settings').hidden = !inn;
   if (!inn) return;
   $('#nav-name').textContent = me.username;
   $('#nav-rating').textContent = me.rating;
@@ -599,7 +602,7 @@ async function resendReset() {
   }
 }
 
-// ---------- recovery email (Your account) ----------
+// ---------- recovery email (Settings) ----------
 
 let pendingEmail = '';
 
@@ -691,7 +694,7 @@ function remindEmail() {
 
 function addEmailNow() {
   $('#email-reminder').close();
-  showScreen('account');
+  openSettings();
   resetEmailForms();
   $('#email-details').open = true;
   $('#email-details').scrollIntoView({ block: 'center' });
@@ -1160,7 +1163,6 @@ function renderAccount() {
   $('#account-name').textContent = me.username;
   $('#account-avatar').replaceChildren(avatarEl(me, '64px'));
   renderAvatarPicker();
-  renderEmail();
   const box = $('#account-stats');
   box.textContent = '';
   const stat = (value, label, big) => {
@@ -1180,6 +1182,22 @@ function renderAccount() {
   stat(me.wins, me.wins === 1 ? 'Win' : 'Wins');
   stat(me.losses, me.losses === 1 ? 'Loss' : 'Losses');
   stat(me.draws, me.draws === 1 ? 'Draw' : 'Draws');
+}
+
+// ---------- settings ----------
+
+// Settings: appearance, notifications, password, recovery email, your data, deleting the account
+// and logging out. Back returns to Your account if that's where it was opened from.
+let settingsFrom = null;
+
+function openSettings() {
+  settingsFrom = screen;
+  showScreen('settings');
+}
+
+function leaveSettings() {
+  if (settingsFrom === 'account') showScreen('account');
+  else hooks.back();
 }
 
 // ---------- notifications ----------
@@ -1207,7 +1225,7 @@ async function renderNotifications(keepError = false) {
   }
   if (push.permission() === 'denied') {
     toggle.hidden = true;
-    text.textContent = 'Notifications are blocked for this site. Allow them in your settings to turn them on.';
+    text.textContent = "Notifications are blocked for this site. Allow them in your browser's or phone's settings to turn them on.";
     return;
   }
   const on = await push.isOn();
@@ -1231,7 +1249,7 @@ async function toggleNotifications() {
       : err.message;
   } finally {
     toggle.disabled = false;
-    if (screen === 'account') renderNotifications(true);
+    if (screen === 'settings') renderNotifications(true);
   }
 }
 
@@ -1462,6 +1480,9 @@ export async function init(h) {
   $('#go-login').addEventListener('click', () => openLogin());
   $('#go-friends').addEventListener('click', () => { showScreen('friends'); refreshFriends().then(() => screen === 'friends' && renderFriends()); });
   $('#go-account').addEventListener('click', () => showScreen('account'));
+  $('#go-settings').addEventListener('click', openSettings);
+  $('#account-settings').addEventListener('click', openSettings);
+  $('#settings-back').addEventListener('click', leaveSettings);
   for (const b of document.querySelectorAll('[data-social-back]')) b.addEventListener('click', () => hooks.back());
   $('#login-form').addEventListener('submit', submitLogin);
   $('#login-form').addEventListener('change', (e) => { if (e.target.name === 'mode') { $('#login-error').textContent = ''; updateLoginForm(); } });

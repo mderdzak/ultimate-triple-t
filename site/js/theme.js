@@ -1,7 +1,7 @@
 // Appearance: Light Mode, Dark Mode, or System (follow the phone or computer, and change with it).
 // Loaded in <head> (not as an inline script, so the page's Content-Security-Policy can forbid
 // inline scripts) so the right colours are there before anything is drawn. The choice is made on
-// the account page (name="theme-mode" buttons) and remembered on this device.
+// Settings (name="theme-mode" buttons) and remembered on this device.
 (function () {
   var root = document.documentElement;
   var KEY = 'theme'; // 'light' | 'dark'; nothing saved means System
@@ -61,7 +61,7 @@
     document.addEventListener('DOMContentLoaded', setAppHeight);
   }
 
-  // The Light Mode / Dark Mode / System picker on the account page.
+  // The Light Mode / Dark Mode / System picker in Settings.
   document.addEventListener('DOMContentLoaded', function () {
     var choices = document.querySelectorAll('input[name="theme-mode"]');
     var current = savedMode();

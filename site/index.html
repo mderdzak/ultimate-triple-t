@@ -17,7 +17,7 @@
   <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#15140f" media="(prefers-color-scheme: dark)">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <script src="js/theme.js?v=5"></script>
+  <script src="js/theme.js?v=6"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
   <link rel="stylesheet" href="css/style.css?v=47">
@@ -26,7 +26,7 @@
   <main class="app">
     <header class="masthead">
       <h1><button class="link-home" id="home-link" type="button">Ultimate Tic Tac Toe</button></h1>
-      <!-- Accounts are optional (js/social.js). Signed out: Log in. Signed in: Friends, and you. -->
+      <!-- Accounts are optional (js/social.js). Signed out: Log in. Signed in: Friends, you, and Settings. -->
       <nav class="account-bar" aria-label="Account">
         <button class="btn btn-small" id="go-login" type="button">Log in</button>
         <button class="btn btn-small btn-nav" id="go-friends" type="button" hidden>
@@ -35,6 +35,9 @@
         </button>
         <button class="btn btn-small btn-nav" id="go-account" type="button" hidden>
           <span class="nav-avatar" id="nav-avatar"></span><span class="nav-name" id="nav-name"></span><span class="rating-pill" id="nav-rating"></span>
+        </button>
+        <button class="btn btn-small btn-nav btn-icon-only" id="go-settings" type="button" aria-label="Settings" title="Settings" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
         </button>
       </nav>
     </header>
@@ -422,6 +425,20 @@
         <div class="avatar-picker" id="avatar-picker" role="radiogroup" aria-labelledby="avatar-heading"></div>
         <p class="error" id="avatar-error" role="alert"></p>
       </section>
+      <p class="hint">Games are rated when both players are logged in. Everyone starts at 1200. Beating a higher-rated player gains more, and losing to a lower-rated one costs more.</p>
+      <h3 class="lobby-heading history-heading">Game history</h3>
+      <ul class="lobby-list" id="history-list"></ul>
+      <p class="error" id="history-error" role="alert"></p>
+      <button class="btn btn-small history-more" id="history-more" type="button" hidden>Show more</button>
+      <div class="footer-row">
+        <button class="btn btn-small" id="account-settings" type="button">Settings</button>
+        <button class="btn" type="button" data-social-back>Back</button>
+      </div>
+    </section>
+
+    <!-- Settings: how the app looks and notifies you, and your sign-in, email, data and account -->
+    <section class="screen" id="screen-settings" hidden>
+      <h2>Settings</h2>
       <section class="avatar-card theme-card" aria-labelledby="theme-heading">
         <h3 class="lobby-heading" id="theme-heading">Appearance</h3>
         <div class="segmented" role="radiogroup" aria-labelledby="theme-heading">
@@ -436,11 +453,6 @@
         <div class="row"><button class="btn btn-small" id="notify-toggle" type="button" hidden></button></div>
         <p class="error" id="notify-error" role="alert"></p>
       </section>
-      <p class="hint">Games are rated when both players are logged in. Everyone starts at 1200. Beating a higher-rated player gains more, and losing to a lower-rated one costs more.</p>
-      <h3 class="lobby-heading history-heading">Game history</h3>
-      <ul class="lobby-list" id="history-list"></ul>
-      <p class="error" id="history-error" role="alert"></p>
-      <button class="btn btn-small history-more" id="history-more" type="button" hidden>Show more</button>
       <details class="acct-more">
         <summary>Change password</summary>
         <form class="form" id="password-form">
@@ -494,7 +506,7 @@
       </details>
       <div class="footer-row">
         <button class="btn btn-small btn-quiet" id="logout" type="button">Log out</button>
-        <button class="btn" type="button" data-social-back>Back</button>
+        <button class="btn" type="button" id="settings-back">Back</button>
       </div>
     </section>
 

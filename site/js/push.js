@@ -30,7 +30,7 @@ export async function turnOn() {
   const result = await Notification.requestPermission();
   if (result !== 'granted') {
     throw new Error(result === 'denied'
-      ? 'Notifications are blocked for this site. Allow them in your settings, then try again.'
+      ? "Notifications are blocked for this site. Allow them in your browser's or phone's settings, then try again."
       : "Notifications weren't allowed.");
   }
   const reg = await navigator.serviceWorker.ready;

@@ -1127,7 +1127,8 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 }
 .acct-more summary { cursor: pointer; font-weight: 600; }
 .acct-more .form { margin-top: 12px; }
-#screen-account .footer-row { margin-top: 20px; }
+#screen-account .footer-row, #screen-settings .footer-row { margin-top: 20px; }
+#screen-settings > .avatar-card:first-of-type { margin-top: 0; }
 
 /* Top players */
 .leader { justify-content: flex-start; }
