@@ -56,7 +56,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return; // the game server: always straight through
 
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(async () => (await caches.match(OFFLINE_URL)) || Response.error()));
+    event.respondWith(fetch(request).catch(offlinePage));
     return;
   }
   if (isStatic(url)) {
@@ -75,6 +75,15 @@ self.addEventListener('fetch', (event) => {
     })());
   }
 });
+
+// The "no connection" screen. The site sends offline.html on to /offline, and Safari refuses to
+// show a page that came through a redirect, so it's handed over as a fresh copy.
+async function offlinePage() {
+  const kept = await caches.match(OFFLINE_URL);
+  if (!kept) return Response.error();
+  if (!kept.redirected) return kept;
+  return new Response(await kept.blob(), { status: 200, headers: kept.headers });
+}
 
 // A copy kept by this version of the service worker (never one left in an older cache).
 async function keptCopy(request) {

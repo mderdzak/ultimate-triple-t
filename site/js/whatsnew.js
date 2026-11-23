@@ -11,9 +11,12 @@ export const RELEASES = [
   {
     // Everything from 22 and 23 Nov 2026 in one list; "Updated 23 Nov 2026" at the bottom shows all
     // of it. Each update that adds to it gets a new id, so the pop-up shows again once.
-    id: '2026-11-23.16',
+    id: '2026-11-23.17',
     date: '2026-11-23',
     items: [
+      // The app
+      ['Always the latest version', 'If the app ever opens showing an older version (this could happen in the Mac app), it now notices and reloads itself straight away.'],
+      ['"No connection" screen fixed', 'In Safari and the Mac and iPhone apps, opening the app with no connection shows the "No connection" screen again, instead of an error.'],
       // Profile pictures
       ['Your picture shows straight away', 'When you open the app, your profile picture appears at once, instead of briefly showing your letter first.'],
       // Notifications

@@ -3,7 +3,8 @@ import * as api from './api.js?v=21'; // same URL as in social.js, so both share
 import * as social from './social.js?v=21';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
-import { initWhatsNew } from './whatsnew.js?v=19';
+import { initWhatsNew } from './whatsnew.js?v=20';
+import { initUpdateCheck } from './update-check.js?v=1';
 import * as banner from './banner.js?v=4';
 import { avatarEl } from './avatars.js?v=3';
 import { markSvg, strikeSvg } from './marks.js?v=2';
@@ -1991,3 +1992,4 @@ initPwa({
 });
 initInstall();
 initWhatsNew();
+initUpdateCheck(new URL(import.meta.url).searchParams.get('v')); // reload if this copy is out of date
