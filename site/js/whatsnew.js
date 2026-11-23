@@ -9,84 +9,39 @@
 
 export const RELEASES = [
   {
+    // Everything from 22 and 23 Nov 2026 in one list. It keeps the newest id so players who already
+    // saw the last pop-up don't get it again; "Updated 23 Nov 2026" at the bottom shows all of it.
     id: '2026-11-23.7',
     date: '2026-11-23',
     items: [
-      ['Sharp buttons at the top', 'In the app on iPhone and iPad, the buttons at the top of the screen no longer look blurry. They sit a little lower, clear of the blur iOS adds under the clock and battery.'],
-    ],
-  },
-  {
-    id: '2026-11-23.6',
-    date: '2026-11-23',
-    items: [
-      ['Tap again to go home', 'On the Friends screen, your account or Settings, tapping that same button at the top takes you back to the home screen.'],
-    ],
-  },
-  {
-    id: '2026-11-23.5',
-    date: '2026-11-23',
-    items: [
+      // Accounts
       ['Recovery email', 'New accounts need a recovery email. We email you a 6-digit code to check it\'s yours before the account is made, and each email can only be used by one account.'],
       ['Forgot your username or password?', 'Tap it on the login screen and we\'ll email you your username and a code to choose a new password.'],
-      ['Change your recovery email', 'In Settings, under Change password. You\'ll need your password and a code sent to the new address, and your old address is told about the change.'],
-      ['Settings', 'A new gear button at the top (and a Settings button on your account page) opens Appearance, Notifications, Change password, Recovery email, Your data and devices, Delete account and Log out. Your account page keeps your picture, stats and game history.'],
       ['Already have an account?', 'Add a recovery email in Settings, so a forgotten password can be reset. You\'ll get a reminder until you do.'],
-    ],
-  },
-  {
-    id: '2026-11-23.4',
-    date: '2026-11-23',
-    items: [
-      ['Better sideways', 'Turn your phone sideways during a game and the whole board fits on the screen, with the names, buttons, chat and How to play beside it. The home screen is laid out side by side too.'],
-      ['Crisp buttons at the top', 'In the app, the buttons at the top no longer look smudged when you scroll them up under the clock and battery.'],
-      ['Screens open at the top', 'Opening a game or another screen now starts at the top, instead of where the last screen was scrolled to.'],
-    ],
-  },
-  {
-    id: '2026-11-23.3',
-    date: '2026-11-23',
-    items: [
+      ['Settings', 'A new gear button at the top (and a Settings button on your account page) opens Appearance, Notifications, Change password, Recovery email, Your data and devices, Delete account and Log out. Your account page keeps your picture, stats and game history.'],
+      ['Change your recovery email', 'In Settings, under Change password. You\'ll need your password and a code sent to the new address, and your old address is told about the change.'],
+      ['Tap again to go home', 'On the Friends screen, your account or Settings, tapping that same button at the top takes you back to the home screen.'],
+      ['Pick your picture when you sign up', 'Creating an account lets you choose your profile picture straight away. You can still change it on your account page.'],
+      ['Usernames can\'t be copied', 'Nobody can take a username that\'s already taken, whatever the capitals: if there\'s a "Mike", nobody else can be "mike" or "MIKE", but a similar one like "M1ke" is fine. Players who aren\'t logged in can\'t play under someone\'s username either.'],
+      // Playing
+      ['Play several games at once', 'Tap × at the top of a game to go back to the home screen. The game keeps going, and "Your games" on the home screen lists every game you\'re playing, with the ones where it\'s your move first.'],
+      ['Pop-ups for your other games', 'When your opponent moves, joins, offers a draw, sends a message or the game ends while you\'re somewhere else in the app, a pop-up at the top of the screen tells you, with a button to go to that game.'],
+      ['Notifications open the right game', 'Tapping a "your turn" notification opens that game.'],
+      ['Look back through the moves', 'Use the slider under the board to step back through the moves of a game that\'s still going. ← and → work too when it isn\'t your turn.'],
       ['Your opponent names themselves', 'When you start a game you no longer type your opponent\'s name. Whoever joins plays under their username if they\'re logged in, or types their own name if they aren\'t.'],
       ['"Friend" or "Open seat" until they join', 'A game for a friend shows "Friend" in the opponent\'s spot (or the name of the friend you invited), and a game for anyone shows "Open seat", until someone joins.'],
       ['Invite a friend from the start screen', 'Logged in, you can pick one of your friends to invite when you start a game. Only they can join it.'],
       ['Nobody moves before both are in', 'The board stays locked until your opponent has joined.'],
-    ],
-  },
-  {
-    id: '2026-11-23.2',
-    date: '2026-11-23',
-    items: [
       ['No playing against yourself', 'You can\'t join your own game, whether you\'re logged in or not: the join screen tells you before you try.'],
       ['Logged in? You join as yourself', 'The join screen shows "Joining as" with your username, and there\'s no name to type.'],
       ['Guest names are checked as you type', 'Without an account, if the name you type is someone\'s username (in any capitals), you\'re told straight away, so you can pick another or log in.'],
-    ],
-  },
-  {
-    id: '2026-11-23',
-    date: '2026-11-23',
-    items: [
-      ['Similar usernames are allowed', 'Only exact copies of a username are blocked, whatever the capitals: if there\'s a "Mike", nobody else can be "mike" or "MIKE", but "M1ke" is fine.'],
-    ],
-  },
-  {
-    id: '2026-11-22.3',
-    date: '2026-11-22',
-    items: [
-      ['See when someone is typing', 'In your messages with a friend and in a game\'s chat, "… is typing" shows while the other person writes. Your friends list shows "typing…" beside a friend who\'s writing to you.'],
-      ['Pick your picture when you sign up', 'Creating an account now lets you choose your profile picture straight away. You can still change it on your account page.'],
       ['Games are friendly unless you choose rated', 'New games start unrated. Tick "Rated game" when you start one if you want ratings to change.'],
-      ['Rated games are for logged-in players', 'Players who aren\'t logged in can no longer join a rated game. The join screen and the lobby tell them to log in first.'],
-      ['No copying usernames', 'Nobody can take a username that\'s already taken, even with different capitals, and players who aren\'t logged in can\'t play under a player\'s username.'],
-    ],
-  },
-  {
-    id: '2026-11-22.2',
-    date: '2026-11-22',
-    items: [
-      ['Play several games at once', 'Tap × at the top of a game to go back to the home screen. The game keeps going, and "Your games" on the home screen lists every game you\'re playing, with the ones where it\'s your move first.'],
-      ['Pop-ups for your other games', 'When your opponent moves, joins, offers a draw, sends a message or the game ends while you\'re somewhere else in the app, a pop-up at the top of the screen tells you, with a button to go to that game.'],
-      ['Look back through the moves', 'Use the slider under the board to step back through the moves of a game that\'s still going. ← and → work too when it isn\'t your turn.'],
-      ['Notifications open the right game', 'Tapping a "your turn" notification now opens that game.'],
+      ['Rated games are for logged-in players', 'Players who aren\'t logged in can\'t join a rated game. The join screen and the lobby tell them to log in first.'],
+      ['See when someone is typing', 'In your messages with a friend and in a game\'s chat, "… is typing" shows while the other person writes. Your friends list shows "typing…" beside a friend who\'s writing to you.'],
+      // How it looks
+      ['Sharp buttons at the top', 'In the app on iPhone and iPad, the buttons at the top of the screen no longer look blurry. They sit a little lower, clear of the blur iOS adds under the clock and battery.'],
+      ['Better sideways', 'Turn your phone sideways during a game and the whole board fits on the screen, with the names, buttons, chat and How to play beside it. The home screen is laid out side by side too.'],
+      ['Screens open at the top', 'Opening a game or another screen starts at the top, instead of where the last screen was scrolled to.'],
       ['What\'s new', 'This pop-up: after each update it shows what\'s new. Tap "Updated …" at the bottom of the page to see it again.'],
     ],
   },
@@ -144,6 +99,9 @@ function open(releases) {
   if (dialog.open) return;
   if (typeof dialog.showModal === 'function') dialog.showModal();
   else dialog.setAttribute('open', '');
+  // Opening it focuses "Got it" at the bottom, which scrolls a long list to its end: start at the top.
+  dialog.scrollTop = 0;
+  requestAnimationFrame(() => { dialog.scrollTop = 0; });
 }
 
 export function initWhatsNew() {
