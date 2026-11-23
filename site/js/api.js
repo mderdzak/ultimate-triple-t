@@ -33,11 +33,29 @@ async function request(method, path, body) {
   return data;
 }
 
+// A random id this browser keeps (never tied to you), sent when starting and joining games so the
+// server can stop you joining your own game from the same device.
+function deviceId() {
+  try {
+    let id = localStorage.getItem('utt-device');
+    if (!/^[0-9a-f]{32}$/.test(id || '')) {
+      id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('utt-device', id);
+    }
+    return id;
+  } catch {
+    return undefined;
+  }
+}
+
 // options: { open, side: 'X' | 'O' | 'random', watchable, friend } (friend: a friend's username, signed in only)
-export const createGame = (hostName, guestName, options = {}) => request('POST', '/games', { hostName, guestName, ...options });
+export const createGame = (hostName, guestName, options = {}) => request('POST', '/games', { hostName, guestName, ...options, device: deviceId() });
 // Who's playing and the game's options (never the chat).
 export const getGame = (code) => request('GET', `/games/${code}`);
-export const joinGame = (code, name) => request('POST', `/games/${code}/join`, { name });
+// name: only when you're not logged in (logged in, you always play under your username).
+export const joinGame = (code, name) => request('POST', `/games/${code}/join`, { name, device: deviceId() });
+// A player's public profile (404 if there's no such username).
+export const getProfile = (username) => request('GET', `/users/${encodeURIComponent(username)}`);
 export const deleteGame = (code, token) => request('DELETE', `/games/${code}`, { token });
 
 // ---------- accounts (optional: username and password, no email) ----------

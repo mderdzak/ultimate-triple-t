@@ -9,6 +9,15 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-23.2',
+    date: '2026-11-23',
+    items: [
+      ['No playing against yourself', 'You can\'t join your own game, whether you\'re logged in or not: the join screen tells you before you try.'],
+      ['Logged in? You join as yourself', 'The join screen shows "Joining as" with your username, and there\'s no name to type.'],
+      ['Guest names are checked as you type', 'Without an account, if the name you type is someone\'s username (in any capitals), you\'re told straight away, so you can pick another or log in.'],
+    ],
+  },
+  {
     id: '2026-11-23',
     date: '2026-11-23',
     items: [
