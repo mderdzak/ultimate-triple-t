@@ -11,6 +11,14 @@ compatibility_date = "2025-06-01"
 # Sites allowed to use this server (localhost always is). Comma separated; "https://*.x.pages.dev"
 # allows the preview addresses of a Cloudflare Pages project. Add the custom domain here too.
 ALLOWED_ORIGINS = "https://ultimate-ttt.mkoinvent.com,https://ultimate-triple-t.pages.dev,https://*.ultimate-triple-t.pages.dev"
+# Recovery emails go out from the game's own LuxSci mailbox (src/mailer.js). The mailbox password
+# is NOT here: it's a secret, set once in Cloudflare (Worker > Settings > Variables and Secrets,
+# name SMTP_PASSWORD, type Secret) or with `npx wrangler secret put SMTP_PASSWORD`. Without it,
+# emails are only printed in the server's log, which is handy when running on your own computer.
+SMTP_HOST = "email1.luxsci.com"
+SMTP_PORT = "6465"
+SMTP_USER = "ultimate-ttt@mkoinvent.com"
+MAIL_FROM_NAME = "Ultimate Tic Tac Toe"
 
 # One object per game (board, chat, sockets), and one for the lobby. SQLite-backed, which is
 # what the free plan supports.

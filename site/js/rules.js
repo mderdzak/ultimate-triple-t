@@ -1,5 +1,6 @@
-// Username and password rules. The server enforces these (server/src/passwords.js imports this
-// file); the site uses the same code to explain a problem before you even press the button.
+// Username, password and recovery-email rules. The server enforces these (server/src/passwords.js
+// imports this file); the site uses the same code to explain a problem before you even press the
+// button.
 
 export const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
 export const MIN_PASSWORD = 10;
@@ -57,5 +58,24 @@ export function passwordProblem(password, username = '') {
     if (seq.includes(lower) || [...seq].reverse().join('').includes(lower)) return "That's a run of keys in a row. Pick something harder to guess.";
   }
   if (new Set(lower).size < 4) return 'Use a few more different characters';
+  return null;
+}
+
+// Recovery emails: the usual name@example.com shape (the same check browsers use for an email
+// box, plus a dot in the part after @). Quotes, spaces, < > and line breaks can't get through,
+// so an address can never break out of an email's "To:" line. Compared ignoring capitals.
+export const MAX_EMAIL = 254;
+const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+
+// The form an email is stored and compared in: no spaces around it, all lower case.
+export function normalizeEmail(email) {
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
+
+// -> a sentence explaining what's wrong, or null if it looks like an email address.
+export function emailProblem(email) {
+  const e = normalizeEmail(email);
+  if (!e) return 'Enter a recovery email';
+  if (e.length > MAX_EMAIL || !EMAIL_RE.test(e)) return "That doesn't look like an email address";
   return null;
 }

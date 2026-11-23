@@ -1777,3 +1777,11 @@ body::before {
   .app.in-game .rules { grid-area: auto / 2; margin-top: 12px; max-height: none; overflow: visible; }
   .app.in-game.watching .spectators { margin-top: 0; }
 }
+
+/* Recovery emails: the 6-digit code boxes, "Forgot your username or password?" and the reminder. */
+.form input.code-input { font-size: 22px; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; max-width: 12em; }
+.forgot-row { text-align: center; }
+#email-reminder > .hint { margin: 0 0 16px; line-height: 1.45; }
+#email-current { color: var(--ink); }
+.acct-more .form .form { margin-top: 0; }
+
