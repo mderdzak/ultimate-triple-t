@@ -1667,22 +1667,33 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 /* The board and its slider: one block, laid out as before everywhere except a phone held sideways. */
 .board-area { display: contents; }
 
-/* ---------- Behind the status bar ---------- */
+/* ---------- The top of the screen in the installed app ---------- */
 
-/* The installed app reaches up behind the phone's status bar (the time and battery). Without
-   this, buttons scrolled up under it show through iOS's blur there and look smudged. A strip of
-   the page's own colour covers exactly that area; it's 0 tall everywhere else. */
-body::before {
-  content: '';
+/* Since iOS 26, an app added to the Home Screen gets a soft blur along the top of the screen, under
+   the clock and battery and reaching about 30px further down, so anything there looks smudged.
+   Two things keep the buttons sharp:
+   1. A solid strip of the page's colour pinned to the very top (.status-backdrop in index.html).
+      iOS only paints a solid bar instead of the blur when it finds a pinned, opaque, full-width
+      element at least 10px tall at the top edge. The old strip took its height from the status bar,
+      which is 0 in our setup, so iOS never saw it.
+   2. The page starts lower (--app-top), below the blurred band, and so do the pop-up at the top
+      and the chat panel that stays put while you scroll on wide screens.
+   In a browser, none of this applies. */
+.status-backdrop { display: none; }
+.is-app { --app-top: max(44px, calc(env(safe-area-inset-top) + 16px)); }
+.is-app .status-backdrop {
+  display: block;
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: env(safe-area-inset-top);
+  height: max(16px, env(safe-area-inset-top));
   background: var(--bg);
-  z-index: 2147483645;
-  pointer-events: none;
+  z-index: 2147483645; /* above the page, below pop-ups */
 }
+.is-app .app { padding-top: var(--app-top); }
+.is-app .toast.game-notice { top: var(--app-top); }
+.is-app .side, .is-app .app.in-game .side { top: var(--app-top); }
 
 /* ---------- A phone held sideways ---------- */
 
@@ -1693,6 +1704,10 @@ body::before {
     --screen-h: var(--app-height, 100svh);
     padding-top: max(10px, env(safe-area-inset-top));
   }
+  /* No status bar on a phone held sideways, so no blur to keep clear of: the page starts near the
+     top as before (the board is sized to fit the screen's height exactly). */
+  .is-app { --app-top: max(10px, env(safe-area-inset-top)); }
+  .is-app .status-backdrop { display: none; }
   .masthead { margin-bottom: 12px; row-gap: 6px; }
   .masthead h1 { font-size: 24px; }
   body { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }

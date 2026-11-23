@@ -20,9 +20,11 @@
   <script src="js/theme.js?v=6"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=47">
+  <link rel="stylesheet" href="css/style.css?v=48">
 </head>
 <body>
+  <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
+  <div class="status-backdrop" aria-hidden="true"></div>
   <main class="app">
     <header class="masthead">
       <h1><button class="link-home" id="home-link" type="button">Ultimate Tic Tac Toe</button></h1>
@@ -578,6 +580,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=48"></script>
+  <script type="module" src="js/app.js?v=49"></script>
 </body>
 </html>
