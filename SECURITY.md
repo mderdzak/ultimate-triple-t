@@ -79,17 +79,22 @@ its history contains no game data or secrets.
 
 **Website** (`site/`, headers in `site/_headers`)
 - Strict Content-Security-Policy:
-  - scripts, styles, fonts and images only from the site itself
+  - styles and fonts only from the site itself; scripts from the site plus Google's tag script
+    (`www.googletagmanager.com`, for Google Analytics); images from the site and Google Analytics
   - no inline scripts or styles
-  - connections only to the game server
+  - connections only to the game server and Google Analytics
   - `frame-ancestors 'none'`
-  - Trusted Types, so no string can ever become HTML or script. The one policy (`utt-sw`) only
-    allows the address of the app's own service worker, `sw.js`
+  - Trusted Types, so no string can ever become HTML or script. Policies: `utt-sw` only allows
+    the app's own service worker, `sw.js`; `utt-ga` only Google's tag script for this site's ID;
+    `default` (for Google's script loading its own pieces) only `www.googletagmanager.com`.
+    None of them can make HTML or script from text.
 - The code has no `innerHTML` or `eval`. Every name and message is rendered as text.
 - The service worker (`site/sw.js`) never touches requests to the game server. It only keeps the
   site's own versioned files and the offline screen.
-- No third parties at all: fonts are self-hosted (`site/fonts/`, SIL OFL), and there are no
-  analytics, ads, cookies or CDNs.
+- One third party: Google Analytics (`site/js/analytics.js`, GA4). It never gets usernames,
+  emails, messages or game codes: page addresses are sent without their `?` and `#` parts, and
+  each screen is a page like `/home`. It's off on localhost and for browsers sending Global
+  Privacy Control. Fonts are self-hosted (`site/fonts/`, SIL OFL); no ads or CDNs.
 - HSTS, `no-referrer`, `nosniff`, COOP/CORP, and a Permissions-Policy that turns off camera,
   microphone, location, payments and the like.
 

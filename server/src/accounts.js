@@ -46,7 +46,13 @@
 //   { type: 'message', message }                               a new message to or from me
 //   { type: 'history' }                                        one of my games was saved
 //   { type: 'typing', from, typing }                           a friend started or stopped typing to me
-// and sends { type: 'typing', to, typing } while I type a message to a friend.
+// and sends { type: 'typing', to, typing } while I type a message to a friend, and
+// { type: 'presence', visible } whenever the page is shown or hidden.
+//
+// Notifications vs. pop-ups: a page that's open but hidden (another tab, the app in the background,
+// a locked phone) keeps its connection for a while, so "connected" isn't "looking at the app".
+// Each connection remembers whether its page is visible: with no visible page, a notification is
+// sent; open pages always get the live update too (shown as an in-app notification).
 //
 // Ratings are Elo (see rating.js): everyone starts at 1200, and an upset moves more points than an
 // expected result.
@@ -893,8 +899,9 @@ export class Accounts extends DurableObject {
     this.push(me, { type: 'message', message });
     this.push(other, { type: 'message', message });
     this.pushFriends(other); // their unread count
-    // Not in the app right now: a notification on their phone or computer, if they turned them on.
-    if (!this.online(other)) {
+    // Not looking at the app right now: a notification on their phone or computer, if they turned
+    // them on.
+    if (!this.active(other)) {
       const from = message.from;
       this.ctx.waitUntil(this.notify(other, {
         title: from,
@@ -964,8 +971,8 @@ export class Accounts extends DurableObject {
       tag: `lobby-${id}`,
     };
     await Promise.all(this.friendIds(id).map((f) => {
-      if (this.online(f)) { this.push(f, { type: 'friend-game', from: name, code: String(code) }); return null; }
-      return this.notify(f, data);
+      if (this.online(f)) this.push(f, { type: 'friend-game', from: name, code: String(code) });
+      return this.active(f) ? null : this.notify(f, data);
     }));
   }
 
@@ -991,10 +998,8 @@ export class Accounts extends DurableObject {
     const key = `friendnote:${kind}:${fromId}:${to}`;
     if (!this.allowed(key, [1, HOUR])) return;
     this.count(key);
-    if (this.online(to)) {
-      this.push(to, { type: 'friend-event', kind, from });
-      return;
-    }
+    if (this.online(to)) this.push(to, { type: 'friend-event', kind, from });
+    if (this.active(to)) return;
     this.ctx.waitUntil(this.notify(to, kind === 'request'
       ? { title: `${from} wants to be friends`, body: 'Tap to accept or decline.', url: './?friends=1', tag: `friend-${fromId}` }
       : { title: `${from} accepted your friend request`, body: 'You can message them and invite them to games now.', url: `./?dm=${encodeURIComponent(from)}`, tag: `friend-${fromId}` }));
@@ -1053,7 +1058,7 @@ export class Accounts extends DurableObject {
     }
     const wasOnline = this.online(me);
     this.ctx.acceptWebSocket(server, [me]);
-    server.serializeAttachment({ user: me });
+    server.serializeAttachment({ user: me, since: Date.now() });
     server.send(JSON.stringify({ type: 'me', user: this.publicUser(me) }));
     server.send(JSON.stringify({ type: 'friends', ...this.friendList(me) }));
     if (!wasOnline) for (const f of this.friendIds(me)) this.pushFriends(f);
@@ -1066,6 +1071,10 @@ export class Accounts extends DurableObject {
     if (typeof message !== 'string' || message.length > 200) return;
     let msg;
     try { msg = JSON.parse(message); } catch { return; }
+    if (msg && msg.type === 'presence') {
+      ws.serializeAttachment({ ...(ws.deserializeAttachment() || {}), visible: msg.visible !== false, since: Date.now() });
+      return;
+    }
     if (!msg || msg.type !== 'typing' || typeof msg.to !== 'string') return;
     const me = (ws.deserializeAttachment() || {}).user;
     const to = msg.to.toLowerCase();
@@ -1092,6 +1101,12 @@ export class Accounts extends DurableObject {
 
   online(id, leaving = null) {
     return this.ctx.getWebSockets(id).some((ws) => ws !== leaving && ws.readyState === WebSocket.OPEN);
+  }
+
+  // Looking at the app right now: a connection whose page is visible (pages from before pages
+  // said so count as visible) and still alive (see lookingAt).
+  active(id) {
+    return this.ctx.getWebSockets(id).some((ws) => lookingAt(this.ctx, ws));
   }
 
   push(id, message) {
@@ -1189,6 +1204,19 @@ export function upgradeResponse(request, client) {
   const offered = (request.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((s) => s.trim());
   const headers = offered.includes(SOCKET_PROTOCOL) ? { 'Sec-WebSocket-Protocol': SOCKET_PROTOCOL } : {};
   return new Response(null, { status: 101, webSocket: client, headers });
+}
+
+// Is someone looking at the page behind this connection? It must be open, its page must not have
+// said it's hidden, and it must have been heard from in the last ALIVE_MS. Pages send "ping"
+// every 25 seconds (answered without waking the object up, but the time is noted); a phone that
+// froze or closed the app without a word stops pinging, so it stops counting within a minute or so.
+const ALIVE_MS = 70 * 1000;
+export function lookingAt(ctx, ws, now = Date.now()) {
+  if (ws.readyState !== WebSocket.OPEN) return false;
+  const att = ws.deserializeAttachment() || {};
+  if (att.visible === false) return false;
+  const pinged = ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() || 0;
+  return Math.max(pinged, att.since || 0) > now - ALIVE_MS;
 }
 
 export function ipBucket(ip) {

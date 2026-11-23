@@ -18,13 +18,13 @@
 //   openGame(code)           open one of your games, or else the join screen for that game
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=19';
-import * as push from './push.js?v=6';
+import * as api from './api.js?v=20';
+import * as push from './push.js?v=7';
+import * as banner from './banner.js?v=1';
 import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail } from './rules.js?v=4';
 
 const AUTH_KEY = 'utt-auth';
-const TOAST_MS = 6000;
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
 const TYPING_SEND_MS = 3000;  // while you type, "I'm typing" is sent again this often
 
@@ -211,69 +211,40 @@ function sendTyping(on) {
 
 // ---------- toasts: a new message while you're elsewhere ----------
 
-let toastTimer = null;
+// A message (or game invitation) from a friend while you're in the app: an in-app notification
+// at the top (js/banner.js), saying what the phone notification would.
 function toast(m) {
-  const el = $('#toast');
-  el.textContent = '';
-  const text = document.createElement('button');
-  text.type = 'button';
-  text.className = 'toast-text';
-  const who = document.createElement('strong');
-  who.textContent = m.from;
-  text.append(who, m.code ? ' invited you to a game' : `: ${m.text}`);
-  text.addEventListener('click', () => { hideToast(); openDm(m.from); });
-  el.append(text);
-  if (m.code) {
-    const join = document.createElement('button');
-    join.type = 'button';
-    join.className = 'btn btn-small btn-primary';
-    join.textContent = 'Join';
-    join.addEventListener('click', () => {
-      hideToast();
-      hooks.joinInvite(m.code).catch((err) => openDm(m.from, inviteError(err)));
-    });
-    el.append(join);
-  }
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'toast-close';
-  close.setAttribute('aria-label', 'Dismiss');
-  close.textContent = '×';
-  close.addEventListener('click', hideToast);
-  el.append(close);
-  el.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, m.code ? TOAST_MS * 2 : TOAST_MS);
+  const friend = friendNamed(m.from);
+  banner.show({
+    key: `dm-${m.from.toLowerCase()}`,
+    title: m.from,
+    body: m.code ? 'Invited you to a game' : m.text,
+    user: friend || { username: m.from },
+    onOpen: () => openDm(m.from),
+    action: m.code ? { label: 'Join', onClick: () => hooks.joinInvite(m.code).catch((err) => openDm(m.from, inviteError(err))) } : null,
+  });
 }
 
 // A friend request, or a request of yours accepted, while you're in the app.
 function friendEventToast(kind, from) {
-  const el = $('#toast');
-  el.textContent = '';
-  const text = document.createElement('span');
-  text.className = 'toast-text';
-  const who = document.createElement('strong');
-  who.textContent = from;
-  text.append(who, kind === 'request' ? ' wants to be friends' : ' accepted your friend request');
-  const go = document.createElement('button');
-  go.type = 'button';
-  go.className = 'btn btn-small btn-primary';
-  go.textContent = kind === 'request' ? 'View' : 'Message';
-  go.addEventListener('click', () => {
-    hideToast();
-    if (kind === 'request') openFriendsSoon();
-    else openDm(from);
-  });
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'toast-close';
-  close.setAttribute('aria-label', 'Dismiss');
-  close.textContent = '×';
-  close.addEventListener('click', hideToast);
-  el.append(text, go, close);
-  el.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, TOAST_MS * 2);
+  const friend = friendNamed(from);
+  banner.show(kind === 'request'
+    ? {
+      key: `friend-${from.toLowerCase()}`,
+      title: `${from} wants to be friends`,
+      body: 'Tap to accept or decline.',
+      user: { username: from },
+      onOpen: openFriendsSoon,
+      action: { label: 'View', onClick: openFriendsSoon },
+    }
+    : {
+      key: `friend-${from.toLowerCase()}`,
+      title: `${from} accepted your friend request`,
+      body: 'You can message them and invite them to games now.',
+      user: friend || { username: from },
+      onOpen: () => openDm(from),
+      action: { label: 'Message', onClick: () => openDm(from) },
+    });
 }
 
 // The Friends screen (from a friend-request notification or pop-up).
@@ -285,33 +256,14 @@ export function openFriendsSoon() {
 
 // A friend started a game in the lobby while you're in the app.
 function friendGameToast(from, code) {
-  const el = $('#toast');
-  el.textContent = '';
-  const text = document.createElement('span');
-  text.className = 'toast-text';
-  const who = document.createElement('strong');
-  who.textContent = from;
-  text.append(who, ' wants to play');
-  const play = document.createElement('button');
-  play.type = 'button';
-  play.className = 'btn btn-small btn-primary';
-  play.textContent = 'Play';
-  play.addEventListener('click', () => { hideToast(); hooks.openGame(code); });
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'toast-close';
-  close.setAttribute('aria-label', 'Dismiss');
-  close.textContent = '×';
-  close.addEventListener('click', hideToast);
-  el.append(text, play, close);
-  el.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, TOAST_MS * 2);
-}
-
-function hideToast() {
-  clearTimeout(toastTimer);
-  $('#toast').hidden = true;
+  banner.show({
+    key: `lobby-${from.toLowerCase()}`,
+    title: `${from} wants to play`,
+    body: "They're waiting in the lobby for an opponent. Tap to play them.",
+    user: friendNamed(from) || { username: from },
+    onOpen: () => hooks.openGame(code),
+    action: { label: 'Play', onClick: () => hooks.openGame(code) },
+  });
 }
 
 function inviteError(err) {
@@ -447,6 +399,7 @@ async function submitSignupCode(e) {
   button.disabled = true;
   try {
     const { token: t, user: u, email: saved } = await api.register(username, password, email, code, avatar);
+    window.uttAnalytics?.event('sign_up', { method: 'password' });
     $('#login-form').reset();
     showSignupCode(false);
     signedInAs(t, u, saved);
@@ -499,6 +452,7 @@ async function submitLogin(e) {
       return;
     }
     const { token: t, user: u, email } = await api.login(username, password);
+    window.uttAnalytics?.event('login', { method: 'password' });
     form.reset();
     signedInAs(t, u, email);
     hooks.back();

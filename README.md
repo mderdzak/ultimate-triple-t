@@ -22,7 +22,7 @@ After each update, a **What's new** pop-up lists what it added (once per device;
 
 ## Security and privacy
 
-The site only runs its own code (strict Content-Security-Policy with Trusted Types, no third-party scripts or fonts), passwords are hashed with 600,000-round PBKDF2, sign-ins and game codes are rate-limited, and players can block others, download all their data, log out everywhere and delete their account. Details: [`SECURITY.md`](SECURITY.md) (including a checklist of dashboard settings only the owner can change) and, for players, the site's [privacy page](site/privacy.html).
+The site only runs its own code plus Google Analytics (strict Content-Security-Policy with Trusted Types; no other third-party scripts, and self-hosted fonts), passwords are hashed with 600,000-round PBKDF2, sign-ins and game codes are rate-limited, and players can block others, download all their data, log out everywhere and delete their account. Details: [`SECURITY.md`](SECURITY.md) (including a checklist of dashboard settings only the owner can change) and, for players, the site's [privacy page](site/privacy.html).
 
 Setup, running locally and cost: see [`server/README.md`](server/README.md). Both deploy automatically from `main`.
 
@@ -47,6 +47,8 @@ Anyone can still play by typing a name. Logging in adds:
 - **Your account** (your name in the top bar) shows your picture, rating and record, and game history.
 - **Settings** (the gear in the top bar, or **Settings** on your account page): Appearance (light, dark or system), Notifications, Change password, Recovery email, Your data and devices (**download your data**, **log out everywhere**), Delete account (rating, friends and messages go with it), and Log out.
 - Tapping the top-bar button for the screen you're already on (Friends, your name or the gear) takes you back to the home screen.
+- **In-app notifications** (`site/js/banner.js`): while you're using the app or the website (any device, any browser), what would have been a notification drops in from the top of the screen instead, with the same words: a friend's message or game invitation, a friend request or a request accepted, a friend waiting in the lobby, and moves, joins, draw offers, chat and results in your other games. Tap one to go there (or use its button: Join, View, Play, Go to game), swipe it up or tap × to close it. Up to three stack; a newer one from the same friend or game replaces the older. Anything that arrives while the page is hidden waits until you come back, unless notifications are on for that device.
+- **When notifications are sent:** whenever none of your pages is being looked at. Every open page tells the server when it's shown or hidden, so a hidden tab, the app in the background or a locked phone gets the notification at once (before, an open-but-hidden page counted as "in the app" until its connection dropped).
 
 ## Game options
 

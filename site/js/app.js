@@ -1,9 +1,10 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=19'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=15';
+import * as api from './api.js?v=20'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=16';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
-import { initWhatsNew } from './whatsnew.js?v=12';
+import { initWhatsNew } from './whatsnew.js?v=13';
+import * as banner from './banner.js?v=1';
 import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
@@ -14,7 +15,6 @@ const OLD_SESSION_KEY = 'utt-session'; // before several games at once: just the
 const BASE_TITLE = document.title;
 const WIDE_LAYOUT = '(min-width: 1000px)'; // keep in sync with css/style.css
 const RULES_SCREENS = ['home', 'game']; // where "How to play" is shown
-const NOTICE_MS = 8000;
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
 const TYPING_SEND_MS = 3000;  // while you type, "I'm typing" is sent again this often
 
@@ -56,7 +56,12 @@ function gameRecord(session, state = null) {
 
 // ---------- screens ----------
 
+// Google Analytics (js/analytics.js): each screen counts as a page; the first one is the page itself.
+let screensShown = 0;
+const logEvent = (name, params) => window.uttAnalytics?.event(name, params);
+
 function show(name) {
+  if (screensShown++ && $(`#screen-${name}`)?.hidden) window.uttAnalytics?.screen(name);
   // Home and the lobby are away from any game: stop watching, and the game you were playing
   // carries on in the background (it's in the list on the home screen).
   if ((name === 'home' || name === 'lobby') && cur) {
@@ -154,6 +159,7 @@ $('#start-form').addEventListener('submit', async (e) => {
       rated: social.signedIn() ? form.rated.checked : undefined,
       friend: friend ? friend.username : undefined,
     });
+    logEvent('start_game', { opponent: friend ? 'friend_invited' : open ? 'anyone' : 'friend', rated: social.signedIn() && form.rated.checked });
     enterGame({ code, token, role }, s);
     form.reset();
     updateStartForm();
@@ -193,6 +199,7 @@ $('#join-form').addEventListener('submit', async (e) => {
       return;
     }
     const { token, role, state: s } = await api.joinGame(code, nameField.hidden ? undefined : form.name.value);
+    logEvent('join_game', { via: 'code' });
     enterGame({ code, token, role }, s);
     form.reset();
     resetJoinInvite();
@@ -299,6 +306,7 @@ function playFriend(username) {
 async function joinInvite(code) {
   if (games.has(code)) { openGame(games.get(code)); return; }
   const { token, role, state: s } = await api.joinGame(code);
+  logEvent('join_game', { via: 'invitation' });
   enterGame({ code, token, role }, s);
 }
 $('#start-form').addEventListener('input', updateStartForm);
@@ -406,7 +414,7 @@ function openGame(g) {
   cur = g;
   g.unseen = 0;
   g.view = null;
-  if (noticeFor === g) hideNotice();
+  banner.hide(`game-${g.session.code}`);
   saveFocus();
   show('game');
   render(true);
@@ -544,74 +552,50 @@ $('#submit-move').addEventListener('click', submitMove);
 
 // ---------- pop-ups: something happened in a game you're not looking at ----------
 
-let noticeTimer = null;
-let noticeFor = null; // the game the pop-up is about
-
-// What changed, in words (strings, and { bold } for the opponent's name), or null if it's nothing
-// worth interrupting you for.
+// What changed, as an in-app notification ({ title, body }), or null if it's nothing worth
+// interrupting you for.
 function describeChange(g, prev, next) {
   if (g.session.watching) return null;
   const me = g.session.role;
   const them = opponentRole(g);
-  const b = { bold: next.players[them].name || 'Your opponent' }; // their name, in bold
+  const name = next.players[them].name || 'Your opponent';
   if (next.status === 'finished' && prev.status === 'active') {
-    if (next.forfeitedBy) return next.forfeitedBy === me ? null : [b, ' left your game, so you won! 🎉'];
-    if (next.drawAgreed) return [b, ' accepted a draw.'];
-    if (next.winner === 'draw') return ['Your game with ', b, ' is a draw. No moves left.'];
-    return next.winner === me ? ['You beat ', b, '! 🎉'] : [b, ' won your game.'];
+    if (next.forfeitedBy) return next.forfeitedBy === me ? null : { title: `${name} left your game`, body: 'So you won! 🎉' };
+    if (next.drawAgreed) return { title: `${name} accepted a draw`, body: 'The game ended in a draw.' };
+    if (next.winner === 'draw') return { title: `Your game with ${name} is a draw`, body: 'No moves left.' };
+    return next.winner === me
+      ? { title: `You beat ${name}! 🎉`, body: 'Tap to see the final board.' }
+      : { title: `${name} won your game`, body: 'Tap to see the final board.' };
   }
   if (next.status !== 'active') return null;
   const last = next.moves[next.moves.length - 1];
-  if (next.moves.length > prev.moves.length && last && last.player === them) return [b, ' played. Your turn.'];
-  if (!prev.players[them].joined && next.players[them].joined) {
-    return next.turn === me && !next.sidePending ? [b, ' joined your game. Your turn.'] : [b, ' joined your game.'];
+  if (next.moves.length > prev.moves.length && last && last.player === them) {
+    return { title: `${name} played`, body: "It's your turn. Tap to jump back into the game." };
   }
-  if (next.drawOffer === them && prev.drawOffer !== them) return [b, ' offers a draw.'];
+  if (!prev.players[them].joined && next.players[them].joined) {
+    return { title: `${name} joined your game`, body: next.turn === me && !next.sidePending ? "It's your turn." : 'Tap to go to the game.' };
+  }
+  if (next.drawOffer === them && prev.drawOffer !== them) return { title: `${name} offers a draw`, body: 'Tap to accept or decline.' };
   return null;
 }
 
 function announce(g, prev, next) {
-  const words = describeChange(g, prev, next);
-  if (words) showNotice(g, words);
+  const card = describeChange(g, prev, next);
+  if (card) showNotice(g, card);
 }
 
-// A pop-up at the top of the screen, with a button that takes you to that game.
-function showNotice(g, words) {
-  const el = $('#game-notice');
-  el.textContent = '';
-  const text = document.createElement('button');
-  text.type = 'button';
-  text.className = 'notice-text';
-  for (const part of words) {
-    if (typeof part === 'string') { text.append(part); continue; }
-    const strong = document.createElement('strong');
-    strong.textContent = part.bold;
-    text.append(strong);
-  }
-  const go = document.createElement('button');
-  go.type = 'button';
-  go.className = 'btn btn-small btn-primary';
-  go.textContent = 'Go to game';
-  const open = () => { hideNotice(); if (games.has(g.session.code)) openGame(g); };
-  text.addEventListener('click', open);
-  go.addEventListener('click', open);
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'toast-close';
-  close.setAttribute('aria-label', 'Dismiss');
-  close.textContent = '×';
-  close.addEventListener('click', hideNotice);
-  el.append(text, go, close);
-  el.hidden = false;
-  noticeFor = g;
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(hideNotice, NOTICE_MS);
-}
-
-function hideNotice() {
-  clearTimeout(noticeTimer);
-  noticeFor = null;
-  $('#game-notice').hidden = true;
+// An in-app notification at the top of the screen (js/banner.js) that takes you to that game.
+function showNotice(g, { title, body }) {
+  const them = g.state?.players[opponentRole(g)];
+  const open = () => { if (games.has(g.session.code)) openGame(g); };
+  banner.show({
+    key: `game-${g.session.code}`,
+    title,
+    body,
+    user: them?.avatar ? { username: them.name, avatar: them.avatar } : { username: them?.name || '?' },
+    onOpen: open,
+    action: { label: 'Go to game', onClick: open },
+  });
 }
 
 // ---------- the games you're playing, on the home screen ----------
@@ -1455,7 +1439,7 @@ function mergeChat(g, list) {
   if (fresh.length && !first && !onGameScreen(g)) {
     g.unseen += fresh.length;
     const m = fresh[fresh.length - 1];
-    showNotice(g, [{ bold: g.state?.players[m.from].name || 'Your opponent' }, `: ${m.text}`]);
+    showNotice(g, { title: g.state?.players[m.from].name || 'Your opponent', body: m.text });
     renderMyGames();
   }
   if (g === cur) renderChat();

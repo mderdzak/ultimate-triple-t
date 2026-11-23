@@ -1137,44 +1137,6 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 .leader-rating { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .leader.is-me { border-color: var(--play); background: var(--play-soft); }
 
-/* A new message while you're on another screen. */
-.toast {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 60px;
-  z-index: 2147483646;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: fit-content;
-  max-width: calc(100vw - 32px);
-  margin: 0 auto;
-  padding: 10px 10px 10px 16px;
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--card-border);
-  border-radius: 14px;
-  box-shadow: 0 10px 30px -8px rgba(0, 0, 0, .35);
-  animation: screen-in 0.25s ease-out;
-}
-.toast-text {
-  all: unset;
-  cursor: pointer;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.toast-close {
-  all: unset;
-  cursor: pointer;
-  padding: 0 6px;
-  font-size: 20px;
-  line-height: 1;
-  color: var(--muted);
-}
-
 /* Phones: the player boxes are narrow, so names keep the room (your rating is in the top bar). */
 @media (max-width: 420px) {
   .player .rating-pill { display: none; }
@@ -1420,7 +1382,6 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
   padding-right: max(16px, env(safe-area-inset-right));
 }
 body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
-.toast { bottom: calc(16px + env(safe-area-inset-bottom)); }
 .credit { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
 
 /* Opened as the installed app (js/theme.js sets .is-app): the page behaves like an app: no grey
@@ -1580,29 +1541,6 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 .status.reviewing { color: var(--muted); }
 #review-live { white-space: nowrap; }
 
-/* A pop-up at the top of the screen: a move (or a message...) in a game you're not looking at. */
-.toast.game-notice {
-  top: calc(12px + env(safe-area-inset-top));
-  bottom: auto;
-  animation: notice-in 0.3s cubic-bezier(.3, 1.3, .5, 1);
-}
-@keyframes notice-in {
-  from { opacity: 0; transform: translateY(-14px); }
-}
-.notice-text {
-  all: unset;
-  cursor: pointer;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.game-notice .btn { flex: none; white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) {
-  .toast.game-notice { animation: none; }
-}
 /* With games in the list, the little demo board on the home screen is smaller, so your games
    and the buttons fit on a phone screen. */
 #screen-home.has-games .hero-board { width: min(150px, 42vw); }
@@ -1708,7 +1646,7 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   z-index: 2147483645; /* above the page, below pop-ups */
 }
 .is-app .app { padding-top: var(--app-top); }
-.is-app .toast.game-notice { top: var(--app-top); }
+.is-app .banners { top: var(--app-top); }
 .is-app .side, .is-app .app.in-game .side { top: var(--app-top); }
 
 /* ---------- A phone held sideways ---------- */
@@ -1816,4 +1754,86 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 #email-reminder > .hint { margin: 0 0 16px; line-height: 1.45; }
 #email-current { color: var(--ink); }
 .acct-more .form .form { margin-top: 0; }
+
+/* ---------- In-app notifications (js/banner.js) ---------- */
+
+/* Cards that drop in from the top, like a phone's notifications: a message, a friend request, a
+   friend waiting to play, or a move in one of your other games. */
+.banners {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 0;
+  right: 0;
+  z-index: 2147483646;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  pointer-events: none;
+}
+.banner {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(440px, 100%);
+  padding: 10px 8px 10px 12px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--card-border);
+  border-radius: 18px;
+  box-shadow: 0 14px 34px -10px rgba(0, 0, 0, .45);
+  animation: banner-in 0.32s cubic-bezier(.3, 1.25, .5, 1);
+  transition: transform 0.2s ease, opacity 0.2s ease;
+  touch-action: pan-x;
+}
+.banner.leaving { transform: translateY(-140%); opacity: 0; }
+@keyframes banner-in {
+  from { transform: translateY(-140%); opacity: 0; }
+}
+.banner-main {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.banner-main:focus-visible { outline: 2px solid var(--play); outline-offset: 2px; border-radius: 10px; }
+.banner-pic { flex: none; }
+img.banner-pic { border-radius: 9px; }
+.banner-text { min-width: 0; display: grid; gap: 1px; line-height: 1.3; }
+.banner-title {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.banner-body {
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.banner-action { flex: none; white-space: nowrap; }
+.banner-close {
+  all: unset;
+  flex: none;
+  cursor: pointer;
+  padding: 4px 6px;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--muted);
+}
+.banner-close:focus-visible { outline: 2px solid var(--play); border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) {
+  .banner { animation: none; transition: opacity 0.2s ease; }
+  .banner.leaving { transform: none; }
+}
 

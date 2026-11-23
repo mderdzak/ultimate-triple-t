@@ -57,14 +57,25 @@ export async function makeVapidKeys() {
   return { publicKey: b64url(raw), privateJwk: JSON.stringify(jwk) };
 }
 
-// The Authorization header proving the push comes from us (a short-lived signed JWT).
+// The Authorization header proving the push comes from us (a signed JWT, valid 12 hours). It's
+// made once per push service and reused for an hour, so a notification doesn't wait for a new
+// signature each time.
+const vapidCache = new Map(); // push service origin -> { value, until }
+let signingKey = null; // [privateJwk, CryptoKey]
+
 async function vapidHeader(endpoint, vapid, subject) {
   const aud = new URL(endpoint).origin;
+  const cached = vapidCache.get(aud);
+  if (cached && cached.until > Date.now() && cached.k === vapid.publicKey) return cached.value;
   const header = b64url(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
   const claims = b64url(enc.encode(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: subject })));
-  const key = await crypto.subtle.importKey('jwk', JSON.parse(vapid.privateJwk), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(`${header}.${claims}`));
-  return `vapid t=${header}.${claims}.${b64url(sig)}, k=${vapid.publicKey}`;
+  if (!signingKey || signingKey[0] !== vapid.privateJwk) {
+    signingKey = [vapid.privateJwk, await crypto.subtle.importKey('jwk', JSON.parse(vapid.privateJwk), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])];
+  }
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signingKey[1], enc.encode(`${header}.${claims}`));
+  const value = `vapid t=${header}.${claims}.${b64url(sig)}, k=${vapid.publicKey}`;
+  vapidCache.set(aud, { value, until: Date.now() + 3600 * 1000, k: vapid.publicKey });
+  return value;
 }
 
 async function hkdf(salt, ikm, info, bytes) {

@@ -11,9 +11,12 @@ export const RELEASES = [
   {
     // Everything from 22 and 23 Nov 2026 in one list; "Updated 23 Nov 2026" at the bottom shows all
     // of it. Each update that adds to it gets a new id, so the pop-up shows again once.
-    id: '2026-11-23.9',
+    id: '2026-11-23.10',
     date: '2026-11-23',
     items: [
+      // Notifications
+      ['In-app notifications', 'While you\'re using the app or the website, a friend\'s message or game invitation, a friend request, a friend waiting to play, and moves in your other games drop in from the top of the screen, like a notification. Tap one to go there, or swipe it up to close it.'],
+      ['Notifications come straight away', 'With the app in the background, your phone locked or the tab hidden, you now get notified right away, instead of only once the app had fully closed.'],
       // Accounts
       ['Recovery email', 'New accounts need a recovery email. We email you a 6-digit code to check it\'s yours before the account is made, and each email can only be used by one account.'],
       ['Forgot your username or password?', 'Tap it on the login screen and we\'ll email you your username and a code to choose a new password.'],
@@ -44,6 +47,7 @@ export const RELEASES = [
       ['Better sideways', 'Turn your phone sideways during a game and the whole board fits on the screen, with the names, buttons, chat and How to play beside it. The home screen is laid out side by side too.'],
       ['Screens open at the top', 'Opening a game or another screen starts at the top, instead of where the last screen was scrolled to.'],
       ['This list fits the screen', 'In the app on iPhone, this list now fits on the screen, and "Got it" stays at the bottom while you scroll.'],
+      ['Visit statistics', 'The site now counts visits and which screens are used, with Google Analytics. It never sends your username, email, messages or game codes. Details are on the Privacy page.'],
       ['What\'s new', 'This pop-up: after each update it shows what\'s new. Tap "Updated …" at the bottom of the page to see it again.'],
     ],
   },

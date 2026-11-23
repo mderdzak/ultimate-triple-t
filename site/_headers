@@ -2,11 +2,13 @@
 # served itself). What they do:
 #
 #   Content-Security-Policy   the browser only runs this site's own script files (no inline
-#                             scripts, nothing from other servers), only loads its own styles,
-#                             fonts and images, and only talks to its own game server. Trusted
-#                             Types stops any text from ever being turned into HTML or script:
-#                             its only policy, utt-sw (js/pwa.js), lets through one thing, the
-#                             address of the app's own service worker, "sw.js".
+#                             scripts) plus Google's tag script for Google Analytics
+#                             (js/analytics.js), only loads its own styles and fonts, and only
+#                             talks to its own game server and Google Analytics. Trusted Types
+#                             stops any text from ever being turned into HTML or script. Its
+#                             policies: utt-sw (js/pwa.js) lets through one address, the app's own
+#                             service worker "sw.js"; utt-ga and default (js/analytics.js) let
+#                             through Google's tag script and nothing but www.googletagmanager.com.
 #                             The page can't be put inside another site's frame.
 #   Strict-Transport-Security always HTTPS on this address.
 #   Referrer-Policy           links never tell other sites which page you came from.
@@ -16,7 +18,7 @@
 # The game server's address is in js/config.js; keep connect-src in step if it ever changes.
 
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://ultimate-triple-t-server.mderdzak.workers.dev wss://ultimate-triple-t-server.mderdzak.workers.dev; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types utt-sw; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; font-src 'self'; img-src 'self' https://*.google-analytics.com https://*.googletagmanager.com; connect-src 'self' https://ultimate-triple-t-server.mderdzak.workers.dev wss://ultimate-triple-t-server.mderdzak.workers.dev https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types utt-sw utt-ga default; upgrade-insecure-requests
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
