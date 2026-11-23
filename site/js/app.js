@@ -1,9 +1,9 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=16'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=11';
+import * as api from './api.js?v=17'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=12';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=1';
-import { initWhatsNew } from './whatsnew.js?v=3';
+import { initWhatsNew } from './whatsnew.js?v=4';
 import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
@@ -143,6 +143,9 @@ $('#start-form').addEventListener('submit', async (e) => {
   button.disabled = true;
   try {
     const open = form.opponent.value === 'anyone';
+    if (!open && social.signedIn() && form.guestName.value.trim().toLowerCase() === social.user().username.toLowerCase()) {
+      throw new Error("You can't play against yourself. Type your opponent's name.");
+    }
     // Signed in and the opponent is a friend: they get an invitation, and only they can join.
     const friend = !open && social.signedIn() ? social.friendNamed(form.guestName.value) : null;
     const { code, token, role, state: s } = await api.createGame(form.hostName.value, open ? '' : form.guestName.value, {
@@ -184,6 +187,7 @@ $('#join-form').addEventListener('submit', async (e) => {
     // An open game needs the joiner's name: look the game up first if that hasn't happened yet.
     if (inviteCode !== code) await showJoinInvite(code);
     const nameField = $('#join-name-field');
+    if (social.signedIn()) nameField.hidden = true; // logged in: you play under your username
     if (!nameField.hidden && !form.name.value.trim()) {
       $('#join-error').textContent = 'Enter your name to join.';
       form.name.focus();
@@ -207,6 +211,33 @@ $('#join-form').code.addEventListener('input', (e) => {
   if (code.length === 6 && code !== inviteCode) showJoinInvite(code);
   else if (code.length < 6 && inviteCode) resetJoinInvite();
 });
+
+// ---------- names of players who aren't logged in ----------
+
+// A name typed by someone who isn't logged in can't be a player's username (in any capitals):
+// say so as they type, before they press the button. The server checks again either way.
+const NAME_CHECK_MS = 400;
+function watchGuestName(input, errorEl) {
+  let timer = null;
+  let seq = 0;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const mine = ++seq;
+    if (errorEl.dataset.nameTaken) { errorEl.textContent = ''; delete errorEl.dataset.nameTaken; }
+    const name = input.value.trim();
+    if (social.signedIn() || !/^[A-Za-z0-9_]{3,20}$/.test(name)) return; // can't be a username
+    timer = setTimeout(async () => {
+      try {
+        const { user } = await api.getProfile(name);
+        if (mine !== seq || input.value.trim() !== name || !user) return;
+        errorEl.textContent = `${user.username} is the username of a player with an account. Log in, or pick another name.`;
+        errorEl.dataset.nameTaken = '1';
+      } catch {} // 404: nobody has that username, so it's fine
+    }, NAME_CHECK_MS);
+  });
+}
+watchGuestName($('#start-form').hostName, $('#start-error'));
+watchGuestName($('#join-form').name, $('#join-error'));
 
 // ---------- start options ----------
 
@@ -1547,9 +1578,21 @@ $('#chat-form').addEventListener('submit', async (e) => {
 // When the join form is opened from a link, look the game up and show who it's against.
 let inviteCode = null;
 
+// Logged in: "Joining as mike 1200" instead of a name to type.
+function renderJoiningAs() {
+  const el = $('#joining-as');
+  el.hidden = !social.signedIn();
+  if (el.hidden) return;
+  $('#join-name-field').hidden = true;
+  const b = document.createElement('strong');
+  b.textContent = social.user().username;
+  el.replaceChildren('Joining as ', b, ' ', ratingPill(social.user().rating));
+}
+
 function resetJoinInvite() {
   inviteCode = null;
   $('#join-name-field').hidden = true;
+  renderJoiningAs();
   $('#join-title').textContent = 'Join a game';
   $('#join-details').hidden = true;
   $('#join-details').textContent = '';
@@ -1575,7 +1618,11 @@ async function showJoinInvite(code) {
   $('#join-error').textContent = '';
   const reserved = s.players[guestRole].reservedFor;
   const me = social.user();
-  if (s.status !== 'active') $('#join-error').textContent = 'This game is already over.';
+  const hostAccount = s.players[hostRole].account ? host.toLowerCase() : null;
+  renderJoiningAs();
+  if (games.has(code)) $('#join-error').textContent = "You're already playing this game. Press Join to go to it.";
+  else if (social.signedIn() && hostAccount === me.username.toLowerCase()) $('#join-error').textContent = "This is your own game: you can't play against yourself. Send the code to someone else.";
+  else if (s.status !== 'active') $('#join-error').textContent = 'This game is already over.';
   else if (s.players[guestRole].joined) $('#join-error').textContent = 'Someone already joined this game.';
   else if (reserved && (!social.signedIn() || me.username.toLowerCase() !== reserved.toLowerCase())) {
     $('#join-error').textContent = `This game is for ${reserved}. Log in as ${reserved} to join.`;
@@ -1737,7 +1784,7 @@ async function loadLeaderboard() {
     users.forEach((u, i) => {
       const li = document.createElement('li');
       li.className = 'lobby-item leader';
-      if (me && me.username === u.username) li.classList.add('is-me');
+      if (me && me.username.toLowerCase() === u.username.toLowerCase()) li.classList.add('is-me');
       const rank = document.createElement('span');
       rank.className = 'leader-rank';
       rank.textContent = i + 1;
@@ -1886,6 +1933,11 @@ social.init({
   changed() {
     updateTitle();
     updateStartForm();
+    // Logged in or out on the join screen: you join under your username, or type a name.
+    if (!$('#screen-join').hidden) {
+      renderJoiningAs();
+      if (inviteCode) showJoinInvite(inviteCode);
+    }
     if (cur && cur.state) render();
     if (!$('#screen-home').hidden) renderMyGames();
   },

@@ -23,7 +23,10 @@
 //                               rated: true makes it rated (both players must be signed in: players
 //                               who aren't can't join it); anything else is a friendly, unrated game
 //   GET    /games/:code                                -> { state }   (who's playing, options; never the chat)
-//   POST   /games/:code/join   { name }                -> { token, role, state }
+//   POST   /games/:code/join   { name, device }        -> { token, role, state }
+//                               name: only for a player who isn't logged in (a logged-in player always
+//                               plays under their username). device: a random id the page keeps, so a
+//                               game can't be joined from the device that started it (playing yourself)
 //   DELETE /games/:code        { token }               -> { deleted: true }   (a player leaving: a forfeit if both are in)
 //   GET    /lobby                                      -> { open: [...], live: [...] }
 //   POST   /games  with { friend: username } (signed in)   a private game only that friend can join;
@@ -206,7 +209,10 @@ async function route(request, url, parts, env, ip) {
   const stub = game(env, code);
   if (parts.length === 2 && request.method === 'GET') return stub.info();
   if (parts.length === 2 && request.method === 'DELETE') return stub.leave((await readJson(request)).token);
-  if (parts.length === 3 && parts[2] === 'join' && request.method === 'POST') return stub.join((await readJson(request)).name, user);
+  if (parts.length === 3 && parts[2] === 'join' && request.method === 'POST') {
+    const body = await readJson(request);
+    return stub.join(body.name, user, body.device);
+  }
   return fail(404, 'Not found');
 }
 
@@ -315,6 +321,7 @@ export class Game extends DurableObject {
     // An open game's opponent names themselves.
     const guestName = friend ? { name: friend.username } : open ? { name: null } : cleanName(body.guestName);
     if (guestName.error) return guestName;
+    if (user && guestName.name && guestName.name.toLowerCase() === user.username.toLowerCase()) return fail(400, SELF_PLAY);
     // Random sides: nothing is decided yet. The host waits in the X slot, and the coin is tossed
     // when the opponent joins (join() may swap them), so the joiner knows it's random.
     const sidePending = body.side === 'random';
@@ -324,7 +331,7 @@ export class Game extends DurableObject {
     const token = randomToken();
     const now = Date.now();
     const players = {};
-    players[host] = { name: hostName.name, tokenHash: await sha256(token), user: user ? user.username : null, rating: user ? user.rating : null, avatar: user ? user.avatar : null };
+    players[host] = { name: hostName.name, tokenHash: await sha256(token), user: user ? user.username : null, rating: user ? user.rating : null, avatar: user ? user.avatar : null, deviceHash: await deviceHash(body.device) };
     players[guest] = { name: guestName.name, tokenHash: null, user: null, rating: null, reservedFor: friend ? friend.username : null };
     this.game = {
       code,
@@ -355,8 +362,8 @@ export class Game extends DurableObject {
     return { state: publicState(this.game) };
   }
 
-  // user: the joiner's account ({ username, rating }) if signed in.
-  async join(name, user = null) {
+  // user: the joiner's account ({ username, rating }) if signed in. device: see the routes above.
+  async join(name, user = null, device = null) {
     if (!this.game) return fail(404, 'No game with that code');
     const g = this.game;
     const role = otherRole(g.host);
@@ -368,9 +375,10 @@ export class Game extends DurableObject {
     }
     // A rated game is only for players who are logged in.
     if (!user && hostWantsRated(g)) return fail(403, 'This is a rated game, so only players who are logged in can join. Log in to play it.');
-    if (user && g.players[g.host].user && g.players[g.host].user.toLowerCase() === user.username.toLowerCase()) {
-      return fail(409, "That's your own game. Send the code to someone else.");
-    }
+    // You can't play yourself: not with the same account, and not from the device that started it.
+    if (user && g.players[g.host].user && g.players[g.host].user.toLowerCase() === user.username.toLowerCase()) return fail(409, SELF_PLAY);
+    const joinerDevice = await deviceHash(device);
+    if (joinerDevice && joinerDevice === g.players[g.host].deviceHash) return fail(409, SELF_PLAY);
     // Two accounts: players who blocked each other can't play, and a pair's rated games per day
     // are limited (so nobody can farm rating off a friend or a second account).
     if (user && g.players[g.host].user) {
@@ -896,6 +904,12 @@ async function roleForToken(g, token) {
 }
 
 const otherRole = (role) => (role === 'X' ? 'O' : 'X');
+const SELF_PLAY = "You can't play against yourself. Send the code to someone else.";
+
+// The page's device id (a random value it keeps), stored only as a hash, or null if it didn't send one.
+async function deviceHash(device) {
+  return typeof device === 'string' && /^[0-9a-f]{32}$/.test(device) ? sha256(`device:${device}`) : null;
+}
 const fail = (status, error) => ({ error, status });
 
 // Control characters and the invisible right-to-left / override marks (which can make a name or
