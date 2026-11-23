@@ -11,9 +11,11 @@ export const RELEASES = [
   {
     // Everything from 22 and 23 Nov 2026 in one list; "Updated 23 Nov 2026" at the bottom shows all
     // of it. Each update that adds to it gets a new id, so the pop-up shows again once.
-    id: '2026-11-23.14',
+    id: '2026-11-23.15',
     date: '2026-11-23',
     items: [
+      // Profile pictures
+      ['A new profile picture', 'The site owner\'s account now shows the M logo as its picture.'],
       // Notifications
       ['In-app notifications', 'While you\'re using the app or the website, a friend\'s message or game invitation, a friend request, a friend waiting to play, and moves in your other games drop in from the top of the screen, like a notification. Tap one to go there, or swipe it up to close it.'],
       ['Notifications fixed', 'Logging into another account on a device no longer switches its notifications off, and each device gets notified whenever the app isn\'t open on that device. Settings has a "Send a test notification" button that tells you if something\'s wrong.'],

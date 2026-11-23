@@ -17,7 +17,7 @@
 // While the page is hidden (another tab, or the app in the background) nobody would see a card,
 // so they wait. When you come back they show, unless notifications are on for this device: then
 // you've already had them as notifications.
-import { avatarEl } from './avatars.js?v=2';
+import { avatarEl } from './avatars.js?v=3';
 import * as push from './push.js?v=9';
 
 const SHOW_MS = 7000;

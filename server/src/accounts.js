@@ -64,7 +64,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { START_RATING, MIN_RATING, stakes as eloStakes, change as eloChange } from './rating.js';
-import { AVATAR_IDS, DEFAULT_AVATAR } from '../../site/js/avatars.js';
+import { DEFAULT_AVATAR, mayUseAvatar } from '../../site/js/avatars.js';
 import { checkPassword, checkEmail, normalizeEmail, USERNAME_RE, isReservedUsername, MAX_PASSWORD } from './passwords.js';
 import { cleanSubscription, makeVapidKeys, sendPush, pushService } from './webpush.js';
 import { sendMail, emails } from './mailer.js';
@@ -192,6 +192,11 @@ export class Accounts extends DurableObject {
         console.error('dropping skeleton failed', err);
       }
     }
+    // The owner's account gets the M logo as its picture, once (they can change it afterwards).
+    if (!this.row("SELECT value FROM meta WHERE key = 'ownerLogo'") && this.row("SELECT id FROM users WHERE id = 'derdzakistan'")) {
+      this.sql.exec("UPDATE users SET avatar = 'm-logo' WHERE id = 'derdzakistan'");
+      this.sql.exec("INSERT INTO meta (key, value) VALUES ('ownerLogo', '1')");
+    }
     // A secret key for hashing IP addresses in rate limits, made once.
     if (!this.row("SELECT value FROM meta WHERE key = 'ipKey'")) {
       this.sql.exec("INSERT INTO meta (key, value) VALUES ('ipKey', ?)", randomHex(32));
@@ -248,7 +253,7 @@ export class Accounts extends DurableObject {
     const checked = await this.checkSignup(username, password, email, ip);
     if (checked.error) return checked;
     const { name, id, address, ipKey } = checked;
-    const picture = AVATAR_IDS.includes(avatar) ? avatar : DEFAULT_AVATAR;
+    const picture = mayUseAvatar(avatar, id) ? avatar : DEFAULT_AVATAR;
     const used = await this.useCode('signup', `${await this.emailKey(address)}:${id}`, code, ipKey);
     if (used.error) return used;
     // Checked again: someone may have taken the username or email since the code was sent.
@@ -609,11 +614,11 @@ export class Accounts extends DurableObject {
     return u || null;
   }
 
-  // Pick a profile picture (one of AVATAR_IDS).
+  // Pick a profile picture (one of AVATAR_IDS that this account may use).
   async setAvatar(token, avatar) {
     const me = await this.auth(token);
     if (!me) return unauthorized();
-    if (!AVATAR_IDS.includes(avatar)) return fail(400, 'Pick one of the pictures');
+    if (!mayUseAvatar(avatar, me)) return fail(400, 'Pick one of the pictures');
     this.sql.exec('UPDATE users SET avatar = ? WHERE id = ?', avatar, me);
     const user = this.publicUser(me);
     this.push(me, { type: 'me', user });

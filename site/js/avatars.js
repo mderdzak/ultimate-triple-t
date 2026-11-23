@@ -10,8 +10,24 @@ export const AVATAR_IDS = [
   'letter', 'letter-red', 'letter-blue', 'letter-ink',
   'x', 'o', 'board', 'crown', 'star', 'bolt', 'heart', 'moon',
   'trophy', 'flame', 'leaf', 'sun', 'diamond', 'rocket', 'note', 'cat',
+  'm-logo',
 ];
 export const DEFAULT_AVATAR = 'letter';
+
+// Pictures only one account may use (picture -> that account's username, in lower case). Nobody
+// else sees them in the picker, and the server refuses them for anyone else.
+const RESERVED = { 'm-logo': 'derdzakistan' };
+
+// May `username` use picture `id`?
+export function mayUseAvatar(id, username) {
+  if (!AVATAR_IDS.includes(id)) return false;
+  return !RESERVED[id] || RESERVED[id] === String(username || '').trim().toLowerCase();
+}
+
+// The pictures `username` can pick from, in order.
+export function avatarsFor(username) {
+  return AVATAR_IDS.filter((id) => mayUseAvatar(id, username));
+}
 
 export const AVATAR_LABELS = {
   'letter': 'Letter on gold',
@@ -34,6 +50,7 @@ export const AVATAR_LABELS = {
   rocket: 'Rocket',
   note: 'Music note',
   cat: 'Cat',
+  'm-logo': 'M logo',
 };
 
 // Each picture: shapes in a 40 × 40 box, as [tag, attributes]. `class` picks a colour from
@@ -94,6 +111,11 @@ const PICTURES = {
     ['circle', { cx: 16.4, cy: 22.6, r: 1.6, class: 'av-f-play' }],
     ['circle', { cx: 23.6, cy: 22.6, r: 1.6, class: 'av-f-play' }],
     ['path', { d: 'M18.9 26.2h2.2L20 27.5z', class: 'av-f-x', ...round }],
+  ],
+  // The site owner's logo: an M whose right leg stands apart, as a separate bar.
+  'm-logo': [
+    ['path', { d: 'M9.2 10.5h5.9l4.8 6.1h.25l3.35-4.2v7.4l-3.35 4.55h-.25l-4.5-5.8h-.25v10.95H9.2z', class: 'av-f-mlogo' }],
+    ['rect', { x: 25.2, y: 10.5, width: 5.6, height: 19, class: 'av-f-mlogo' }],
   ],
 };
 
