@@ -1403,7 +1403,9 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 
 /* Notifications card on the account page. */
 .notify-card .hint { margin-bottom: 10px; }
-.notify-card .row { justify-content: flex-start; }
+.notify-card .row { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+.notify-result { margin-top: 8px; }
+.notify-result:empty { display: none; }
 
 /* Appearance (account page): Light Mode / Dark Mode / System, the same sliding picker as X / O /
    Random when starting a game (js/theme.js). */

@@ -49,10 +49,13 @@
 // and sends { type: 'typing', to, typing } while I type a message to a friend, and
 // { type: 'presence', visible } whenever the page is shown or hidden.
 //
-// Notifications vs. pop-ups: a page that's open but hidden (another tab, the app in the background,
-// a locked phone) keeps its connection for a while, so "connected" isn't "looking at the app".
-// Each connection remembers whether its page is visible: with no visible page, a notification is
-// sent; open pages always get the live update too (shown as an in-app notification).
+// Notifications vs. pop-ups: decided per device (a device = a sign-in: its pages' live
+// connections and its notification address carry the same sign-in). A device showing the app
+// gets the live update, shown as an in-app notification; every other device that turned
+// notifications on gets a notification. A page that's open but hidden (another tab, the app in
+// the background, a locked phone) keeps its connection for a while, so "connected" isn't
+// "showing the app": each connection remembers whether its page is visible, and one that has
+// stopped pinging no longer counts (lookingAt).
 //
 // Ratings are Elo (see rating.js): everyone starts at 1200, and an upset moves more points than an
 // expected result.
@@ -61,7 +64,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { START_RATING, MIN_RATING, stakes as eloStakes, change as eloChange } from './rating.js';
 import { AVATAR_IDS, DEFAULT_AVATAR } from '../../site/js/avatars.js';
 import { checkPassword, checkEmail, normalizeEmail, USERNAME_RE, isReservedUsername, MAX_PASSWORD } from './passwords.js';
-import { cleanSubscription, makeVapidKeys, sendPush } from './webpush.js';
+import { cleanSubscription, makeVapidKeys, sendPush, pushService } from './webpush.js';
 import { sendMail, emails } from './mailer.js';
 
 const MINUTE = 60 * 1000;
@@ -114,6 +117,7 @@ const BURSTS = {
   search: [30, 10 * 1000],               // searches per player
   export: [5, HOUR],                     // data downloads per player
   typing: [30, 10 * 1000],               // "typing…" signals per player
+  pushTest: [3, MINUTE],                 // test notifications per player
 };
 
 export class Accounts extends DurableObject {
@@ -899,17 +903,15 @@ export class Accounts extends DurableObject {
     this.push(me, { type: 'message', message });
     this.push(other, { type: 'message', message });
     this.pushFriends(other); // their unread count
-    // Not looking at the app right now: a notification on their phone or computer, if they turned
-    // them on.
-    if (!this.active(other)) {
-      const from = message.from;
-      this.ctx.waitUntil(this.notify(other, {
-        title: from,
-        body: code ? 'Invited you to a game' : body.length > 140 ? `${body.slice(0, 139)}…` : body,
-        url: `./?dm=${encodeURIComponent(from)}`,
-        tag: `dm-${from}`,
-      }));
-    }
+    // A notification on each of their devices that isn't showing the app right now (if they
+    // turned them on there).
+    const from = message.from;
+    this.ctx.waitUntil(this.notify(other, {
+      title: from,
+      body: code ? 'Invited you to a game' : body.length > 140 ? `${body.slice(0, 139)}…` : body,
+      url: `./?dm=${encodeURIComponent(from)}`,
+      tag: `dm-${from}`,
+    }));
     return { message };
   }
 
@@ -972,7 +974,7 @@ export class Accounts extends DurableObject {
     };
     await Promise.all(this.friendIds(id).map((f) => {
       if (this.online(f)) this.push(f, { type: 'friend-game', from: name, code: String(code) });
-      return this.active(f) ? null : this.notify(f, data);
+      return this.notify(f, data);
     }));
   }
 
@@ -999,20 +1001,47 @@ export class Accounts extends DurableObject {
     if (!this.allowed(key, [1, HOUR])) return;
     this.count(key);
     if (this.online(to)) this.push(to, { type: 'friend-event', kind, from });
-    if (this.active(to)) return;
     this.ctx.waitUntil(this.notify(to, kind === 'request'
       ? { title: `${from} wants to be friends`, body: 'Tap to accept or decline.', url: './?friends=1', tag: `friend-${fromId}` }
       : { title: `${from} accepted your friend request`, body: 'You can message them and invite them to games now.', url: `./?dm=${encodeURIComponent(from)}`, tag: `friend-${fromId}` }));
   }
 
-  // Send a notification to every device of `id` that asked for them and is still signed in.
-  async notify(id, data) {
-    const subs = this.rows(`SELECT p.endpoint, p.p256dh, p.auth FROM push_subs p
-      JOIN sessions s ON s.hash = p.session WHERE p.user = ?`, id);
-    await Promise.all(subs.map(async (sub) => {
-      const result = await sendPush(sub, data, this.vapid, PUSH_SUBJECT).catch(() => 'failed');
-      if (result === 'gone') this.sql.exec('DELETE FROM push_subs WHERE endpoint = ?', sub.endpoint);
+  // Send a notification to every device of `id` that asked for them and is still signed in,
+  // except devices showing the app right now (they get the in-app notification instead). A device
+  // is its sign-in: the page's live connection and its notification address share it. all: true
+  // sends to every device anyway (the test in Settings). -> [{ service, result, status, reason }]
+  async notify(id, data, { all = false } = {}) {
+    const looking = new Set(all ? [] : this.ctx.getWebSockets(id)
+      .filter((ws) => lookingAt(this.ctx, ws))
+      .map((ws) => (ws.deserializeAttachment() || {}).session || 'unknown'));
+    // A page from before pages said which sign-in they are: can't tell its device, so (as before)
+    // it counts for all of them.
+    if (looking.has('unknown')) return [];
+    const subs = this.rows(`SELECT p.endpoint, p.p256dh, p.auth, p.session FROM push_subs p
+      JOIN sessions s ON s.hash = p.session WHERE p.user = ?`, id).filter((sub) => !looking.has(sub.session));
+    return Promise.all(subs.map(async (sub) => {
+      const out = await sendPush(sub, data, this.vapid, PUSH_SUBJECT)
+        .catch((err) => ({ result: 'failed', status: 0, reason: String(err?.message || err).slice(0, 200) }));
+      const service = pushService(sub.endpoint);
+      if (out.result === 'gone') this.sql.exec('DELETE FROM push_subs WHERE endpoint = ?', sub.endpoint);
+      if (out.result !== 'sent') console.error('push not delivered', service, out.status, out.reason);
+      return { service, ...out };
     }));
+  }
+
+  // Settings, "Send a test notification": one to each of my devices with notifications on, and
+  // what each push service answered.
+  async testPush(token) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    if (!this.burst(`pushtest:${me}`, BURSTS.pushTest)) return fail(429, 'You just sent a test. Wait a minute and try again.');
+    const results = await this.notify(me, {
+      title: 'Test notification',
+      body: "Notifications work on this device. You'll get one like this for messages, friend requests and your turn.",
+      url: './',
+      tag: 'test',
+    }, { all: true });
+    return { results: results.map(({ service, result, status, reason }) => ({ service, result, status, reason })) };
   }
 
   // ---------- your data ----------
@@ -1050,7 +1079,8 @@ export class Accounts extends DurableObject {
 
   async fetch(request) {
     const [client, server] = Object.values(new WebSocketPair());
-    const me = await this.auth(socketToken(request));
+    const token = socketToken(request);
+    const me = await this.auth(token);
     if (!me) {
       server.accept();
       server.close(4401, 'Not signed in');
@@ -1058,7 +1088,9 @@ export class Accounts extends DurableObject {
     }
     const wasOnline = this.online(me);
     this.ctx.acceptWebSocket(server, [me]);
-    server.serializeAttachment({ user: me, since: Date.now() });
+    // session: which sign-in (so which device) this page is, to match it to that device's
+    // notifications (push_subs.session).
+    server.serializeAttachment({ user: me, since: Date.now(), session: await sha256(token) });
     server.send(JSON.stringify({ type: 'me', user: this.publicUser(me) }));
     server.send(JSON.stringify({ type: 'friends', ...this.friendList(me) }));
     if (!wasOnline) for (const f of this.friendIds(me)) this.pushFriends(f);
@@ -1103,11 +1135,6 @@ export class Accounts extends DurableObject {
     return this.ctx.getWebSockets(id).some((ws) => ws !== leaving && ws.readyState === WebSocket.OPEN);
   }
 
-  // Looking at the app right now: a connection whose page is visible (pages from before pages
-  // said so count as visible) and still alive (see lookingAt).
-  active(id) {
-    return this.ctx.getWebSockets(id).some((ws) => lookingAt(this.ctx, ws));
-  }
 
   push(id, message) {
     const text = JSON.stringify(message);

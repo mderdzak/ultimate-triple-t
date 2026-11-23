@@ -18,9 +18,9 @@
 //   openGame(code)           open one of your games, or else the join screen for that game
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=20';
-import * as push from './push.js?v=7';
-import * as banner from './banner.js?v=1';
+import * as api from './api.js?v=21';
+import * as push from './push.js?v=8';
+import * as banner from './banner.js?v=2';
 import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail } from './rules.js?v=4';
 
@@ -81,7 +81,9 @@ function signedInAs(newToken, newUser, email) {
 }
 
 function signOutLocally() {
-  push.turnOff(false); // a shared phone shouldn't keep getting this account's notifications
+  // This device's notifications stay switched on: the server stops sending this account's to it
+  // when it logs out, and whoever logs in next on this device gets their own (push.relink).
+  // Turning them off is only ever done in Settings.
   token = null;
   me = null;
   myEmail = undefined;
@@ -1183,10 +1185,47 @@ async function renderNotifications(keepError = false) {
     return;
   }
   const on = await push.isOn();
-  text.textContent = on ? `On for this device. ${about.replace('Get a notification', "You'll get a notification")}` : about;
+  text.textContent = on ? `On for this device. ${about.replace('Get a notification', "You'll get a notification")} You won't get them on a device while the app is open on it: they show inside the app instead.` : about;
   toggle.hidden = false;
   toggle.textContent = on ? 'Turn off notifications' : 'Turn on notifications';
   toggle.dataset.on = on ? '1' : '';
+  $('#notify-test').hidden = !on;
+}
+
+// "Send a test notification": one to each of this account's devices with notifications on, and
+// what Apple's (or Google's...) server said. Links this device to the account first, in case
+// that link was lost.
+async function testNotification() {
+  const button = $('#notify-test');
+  const out = $('#notify-result');
+  button.disabled = true;
+  out.textContent = 'Sending…';
+  $('#notify-error').textContent = '';
+  try {
+    await push.relink();
+    const { results } = await api.testPush();
+    out.textContent = describePushResults(results);
+  } catch (err) {
+    out.textContent = '';
+    $('#notify-error').textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function describePushResults(results) {
+  if (!results.length) return "No device with notifications on is linked to this account. Turn notifications off and on again on this device.";
+  const ok = results.filter((r) => r.result === 'sent');
+  const bad = results.filter((r) => r.result !== 'sent');
+  const lines = [];
+  if (ok.length) {
+    lines.push(`Sent to ${ok.length} device${ok.length === 1 ? '' : 's'} (${[...new Set(ok.map((r) => r.service))].join(', ')}). It should show up within a few seconds, even with the app open. If it doesn't, check that notifications are allowed for this app in your phone's or computer's settings, and that Focus or Do Not Disturb is off.`);
+  }
+  for (const r of bad) {
+    if (r.result === 'gone') lines.push(`A device's notification address had expired (${r.service}), so it was removed. Turn notifications off and on again on that device.`);
+    else lines.push(`${r.service} didn't accept it (${r.status || 'no answer'}${r.reason ? `: ${r.reason}` : ''}).`);
+  }
+  return lines.join(' ');
 }
 
 async function toggleNotifications() {
@@ -1458,6 +1497,7 @@ export async function init(h) {
   $('#dm-block').addEventListener('click', blockDmFriend);
   $('#export-data').addEventListener('click', downloadData);
   $('#notify-toggle').addEventListener('click', toggleNotifications);
+  $('#notify-test').addEventListener('click', testNotification);
   $('#logout-all').addEventListener('click', logOutEverywhere);
   $('#login-form').password.addEventListener('input', updatePasswordFeedback);
   $('#login-form').username.addEventListener('input', () => {
