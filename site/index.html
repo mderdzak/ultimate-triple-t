@@ -20,7 +20,7 @@
   <script src="js/theme.js?v=5"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=45">
+  <link rel="stylesheet" href="css/style.css?v=46">
 </head>
 <body>
   <main class="app">
@@ -194,6 +194,8 @@
       <p class="rating-change" id="rating-change" hidden></p>
       <div class="draw-offer" id="draw-offer" role="status" hidden></div>
 
+      <!-- The board and its slider stay together: beside everything else on a phone held sideways. -->
+      <div class="board-area">
       <div class="big-board" id="board" role="grid" aria-label="Game board"></div>
 
       <!-- Look back through the moves played so far (the board goes back to now at the right end). -->
@@ -203,6 +205,7 @@
         <input type="range" id="review-slider" min="0" max="0" value="0" aria-label="Move">
         <button class="btn btn-small btn-icon-only" id="review-next" type="button" aria-label="Forward one move" title="Forward one move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="btn btn-small btn-icon-only" id="review-last" type="button" aria-label="Current move" title="Current move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l6 6-6 6M17 6v12"/></svg></button>
+      </div>
       </div>
 
       <div class="row actions">
@@ -474,6 +477,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=45"></script>
+  <script type="module" src="js/app.js?v=46"></script>
 </body>
 </html>
