@@ -11,7 +11,7 @@ export const RELEASES = [
   {
     // Everything from 22 and 23 Nov 2026 in one list; "Updated 23 Nov 2026" at the bottom shows all
     // of it. Each update that adds to it gets a new id, so the pop-up shows again once.
-    id: '2026-11-23.13',
+    id: '2026-11-23.14',
     date: '2026-11-23',
     items: [
       // Notifications
@@ -50,6 +50,7 @@ export const RELEASES = [
       ['Screens open at the top', 'Opening a game or another screen starts at the top, instead of where the last screen was scrolled to.'],
       ['This list fits the screen', 'In the app on iPhone, this list now fits on the screen, and "Got it" stays at the bottom while you scroll.'],
       ['Visit statistics', 'The site now counts visits and which screens are used, with Google Analytics. It never sends your username, email, messages or game codes. Details are on the Privacy page.'],
+      ['Updates show up properly', 'Right after an update, the app could keep an older copy of a file, so a screen looked broken (the friend cards on the start screen). It now checks its saved files each time it opens and fixes them by itself.'],
       ['What\'s new', 'This pop-up: after each update it shows what\'s new. Tap "Updated …" at the bottom of the page to see it again.'],
     ],
   },
