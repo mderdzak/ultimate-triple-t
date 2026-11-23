@@ -1478,9 +1478,15 @@ async function logOut() {
 export async function init(h) {
   hooks = h;
   $('#go-login').addEventListener('click', () => openLogin());
-  $('#go-friends').addEventListener('click', () => { showScreen('friends'); refreshFriends().then(() => screen === 'friends' && renderFriends()); });
-  $('#go-account').addEventListener('click', () => showScreen('account'));
-  $('#go-settings').addEventListener('click', openSettings);
+  // Tapping the button for the screen you're already on (Friends, your account or Settings)
+  // takes you home.
+  $('#go-friends').addEventListener('click', () => {
+    if (screen === 'friends') return hooks.show('home');
+    showScreen('friends');
+    refreshFriends().then(() => screen === 'friends' && renderFriends());
+  });
+  $('#go-account').addEventListener('click', () => (screen === 'account' ? hooks.show('home') : showScreen('account')));
+  $('#go-settings').addEventListener('click', () => (screen === 'settings' ? hooks.show('home') : openSettings()));
   $('#account-settings').addEventListener('click', openSettings);
   $('#settings-back').addEventListener('click', leaveSettings);
   for (const b of document.querySelectorAll('[data-social-back]')) b.addEventListener('click', () => hooks.back());

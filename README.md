@@ -46,6 +46,7 @@ Anyone can still play by typing a name. Logging in adds:
 - **Blocking:** block a player from your conversation with them. They can't send you requests, message you, find you in search or join your games. Unblock them from the Friends screen.
 - **Your account** (your name in the top bar) shows your picture, rating and record, and game history.
 - **Settings** (the gear in the top bar, or **Settings** on your account page): Appearance (light, dark or system), Notifications, Change password, Recovery email, Your data and devices (**download your data**, **log out everywhere**), Delete account (rating, friends and messages go with it), and Log out.
+- Tapping the top-bar button for the screen you're already on (Friends, your name or the gear) takes you back to the home screen.
 
 ## Game options
 
