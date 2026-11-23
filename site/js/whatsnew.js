@@ -9,6 +9,13 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-23.6',
+    date: '2026-11-23',
+    items: [
+      ['Tap again to go home', 'On the Friends screen, your account or Settings, tapping that same button at the top takes you back to the home screen.'],
+    ],
+  },
+  {
     id: '2026-11-23.5',
     date: '2026-11-23',
     items: [
