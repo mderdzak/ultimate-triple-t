@@ -31,6 +31,14 @@
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
 
+# The app's page is never saved by the browser, so reopening the app (Safari restores windows from
+# its saved copy without checking it's current) always loads the latest version.
+/
+  Cache-Control: no-store
+
+/index.html
+  Cache-Control: no-store
+
 # The service worker must always be checked for a new version.
 /sw.js
   Cache-Control: no-cache
