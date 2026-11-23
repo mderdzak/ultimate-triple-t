@@ -1,7 +1,8 @@
 // Service worker: what makes the installed app (Home Screen / Dock) start fast, show a proper
 // screen when there's no connection, and show notifications.
 //
-//   - Pages always come from the network, so the app is never out of date. With no connection,
+//   - Pages always come from the network (never the browser's saved copy), so the app is never out
+//     of date. With no connection,
 //     offline.html is shown instead of an error.
 //   - Versioned files (anything with ?v= in its address), the fonts and the icons are kept after
 //     their first download and reused, so the app opens almost instantly. A new version of a file
@@ -56,7 +57,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return; // the game server: always straight through
 
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(offlinePage));
+    event.respondWith(freshPage(request).catch(offlinePage));
     return;
   }
   if (isStatic(url)) {
@@ -75,6 +76,17 @@ self.addEventListener('fetch', (event) => {
     })());
   }
 });
+
+// A page, always straight from the site. Never the browser's own saved copy: when Safari (the Mac
+// app especially) reopens a window, it asks for whatever copy it saved earlier without checking
+// it's current, which brought back an old version of the app.
+async function freshPage(request) {
+  try {
+    return await fetch(request.url, { cache: 'no-store', credentials: 'same-origin', redirect: 'manual' });
+  } catch {
+    return fetch(request); // a browser that won't take those options (or offline: then it fails too)
+  }
+}
 
 // The "no connection" screen. The site sends offline.html on to /offline, and Safari refuses to
 // show a page that came through a redirect, so it's handed over as a fresh copy.
