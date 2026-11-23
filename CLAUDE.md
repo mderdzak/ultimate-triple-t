@@ -18,6 +18,11 @@ player can see or use, in the same pull request:
 
 Changes players can't see (server-only refactors, docs, tests) don't need an entry.
 
+## Always merge
+
+The owner wants every pull request merged as soon as it's ready: open it, then merge it right
+away (after testing), without waiting to be asked. Tell the owner it's merged and what to check.
+
 ## Other conventions
 
 - Every versioned file (`?v=`) that changes needs its number bumped wherever it's imported.
