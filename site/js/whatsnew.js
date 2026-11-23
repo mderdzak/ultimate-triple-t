@@ -9,9 +9,9 @@
 
 export const RELEASES = [
   {
-    // Everything from 22 and 23 Nov 2026 in one list. It keeps the newest id so players who already
-    // saw the last pop-up don't get it again; "Updated 23 Nov 2026" at the bottom shows all of it.
-    id: '2026-11-23.7',
+    // Everything from 22 and 23 Nov 2026 in one list; "Updated 23 Nov 2026" at the bottom shows all
+    // of it. Each update that adds to it gets a new id, so the pop-up shows again once.
+    id: '2026-11-23.8',
     date: '2026-11-23',
     items: [
       // Accounts
@@ -42,6 +42,7 @@ export const RELEASES = [
       ['Sharp buttons at the top', 'In the app on iPhone and iPad, the buttons at the top of the screen no longer look blurry. They sit a little lower, clear of the blur iOS adds under the clock and battery.'],
       ['Better sideways', 'Turn your phone sideways during a game and the whole board fits on the screen, with the names, buttons, chat and How to play beside it. The home screen is laid out side by side too.'],
       ['Screens open at the top', 'Opening a game or another screen starts at the top, instead of where the last screen was scrolled to.'],
+      ['This list fits the screen', 'In the app on iPhone, this list now fits on the screen, and "Got it" stays at the bottom while you scroll.'],
       ['What\'s new', 'This pop-up: after each update it shows what\'s new. Tap "Updated …" at the bottom of the page to see it again.'],
     ],
   },
