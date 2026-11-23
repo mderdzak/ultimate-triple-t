@@ -1275,7 +1275,7 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 .avatar-trophy, .avatar-sun, .avatar-note { background: var(--o-soft); }
 .avatar-flame, .avatar-diamond, .avatar-cat { background: var(--play-soft); }
 .avatar-leaf { background: color-mix(in srgb, var(--ok) 16%, var(--surface)); }
-.avatar-m-logo { background: var(--o-soft); }
+.avatar-m-logo { background: var(--o-soft); box-shadow: none; } /* no thin ring round this one: it looks better plain */
 .avatar-star, .avatar-moon, .avatar-rocket { background: #24211b; } /* night sky in both themes, so the gold shows */
 /* The pictures' colours (js/avatars.js): classes, not inline styles, so the page's security
    policy can forbid inline styles. */
