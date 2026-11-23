@@ -1619,6 +1619,15 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 }
 .link-button:focus-visible { outline: 2px solid var(--play); border-radius: 3px; }
 .whatsnew-dialog .install-head .hint { margin: 0; }
+/* "Got it" stays in view at the bottom while the list scrolls. */
+.whatsnew-dialog .row {
+  position: sticky;
+  bottom: -20px;
+  margin: 0 -20px -20px;
+  padding: 12px 20px 20px;
+  background: var(--surface);
+  border-top: 1px solid var(--card-border);
+}
 .whatsnew-date { margin: 14px 0 6px; font-size: 14px; color: var(--muted); }
 .whatsnew-date:first-child { margin-top: 0; }
 .whatsnew-items { margin: 0 0 16px; padding-left: 20px; display: grid; gap: 10px; line-height: 1.45; }
@@ -1666,6 +1675,13 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 
 /* The board and its slider: one block, laid out as before everywhere except a phone held sideways. */
 .board-area { display: contents; }
+
+/* Pop-ups in the installed app fit the part of the screen you can actually see. In the iPhone app,
+   CSS's screen-height units can come out taller than that, which pushed long pop-ups (What's new)
+   off the top and bottom. --app-height is the real visible height (js/theme.js). */
+.is-app .install-dialog {
+  max-height: calc(var(--app-height, 100svh) - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
 
 /* ---------- The top of the screen in the installed app ---------- */
 
