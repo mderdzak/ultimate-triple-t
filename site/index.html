@@ -21,7 +21,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=51">
+  <link rel="stylesheet" href="css/style.css?v=52">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -98,12 +98,20 @@
           </div>
         </fieldset>
         <!-- You never name your opponent: they name themselves when they join. Logged in, you can
-             send one of your friends an invitation (then only they can join). -->
-        <label id="invite-field" hidden>Send an invitation to
-          <select name="invite" id="invite-select">
-            <option value="">Nobody: I'll send the code myself</option>
-          </select>
-        </label>
+             send one of your friends an invitation (then only they can join): one card per friend
+             (js/social.js, renderFriendOptions). -->
+        <fieldset class="options" id="invite-field" hidden>
+          <legend id="invite-heading">Send an invitation to</legend>
+          <div class="invite-list" id="invite-list" role="radiogroup" aria-labelledby="invite-heading">
+            <label class="invite-option">
+              <input type="radio" name="invite" value="" checked>
+              <span class="invite-card">
+                <span class="invite-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-6z"/><path d="M12 14l8-10"/></svg></span>
+                <span class="invite-text"><span class="invite-name">Nobody</span><small>I'll send the code myself</small></span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
         <fieldset class="options">
           <legend>Your side</legend>
           <div class="segmented">
@@ -585,6 +593,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=54"></script>
+  <script type="module" src="js/app.js?v=56"></script>
 </body>
 </html>

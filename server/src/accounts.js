@@ -18,6 +18,8 @@
 //             the rating changes and all the moves, for the game history and replays
 //   push_subs devices that asked for notifications (a push-service address and that device's
 //             public keys), each tied to the sign-in that asked: logging out stops them
+//   push_gone hashes of notification addresses the push service said had stopped working, so a
+//             device still holding one is told to make a new one (kept 60 days)
 //   limits    rate-limit counters that survive restarts (keys use a keyed hash of an IP address,
 //             never the address itself)
 //   meta      this object's own secrets (the key for those IP hashes, the push signing key)
@@ -167,6 +169,7 @@ export class Accounts extends DurableObject {
         p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs (user);
+      CREATE TABLE IF NOT EXISTS push_gone (hash TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS codes (
         purpose TEXT NOT NULL, key TEXT NOT NULL, hash TEXT NOT NULL, data TEXT,
         tries INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL, PRIMARY KEY (purpose, key)
@@ -213,6 +216,7 @@ export class Accounts extends DurableObject {
     this.sql.exec('DELETE FROM limits WHERE at < ?', now - DAY);
     this.sql.exec('DELETE FROM push_subs WHERE session NOT IN (SELECT hash FROM sessions)');
     this.sql.exec('DELETE FROM codes WHERE expires < ?', now);
+    this.sql.exec('DELETE FROM push_gone WHERE at < ?', now - 60 * DAY);
     await this.ctx.storage.setAlarm(now + CLEANUP_EVERY_MS);
   }
 
@@ -942,6 +946,8 @@ export class Accounts extends DurableObject {
     if (!me) return unauthorized();
     const sub = cleanSubscription(subscription);
     if (!sub) return fail(400, "That browser's notification address isn't one we can use");
+    // An address the push service said had stopped working: the device should make a new one.
+    if (this.row('SELECT 1 AS yes FROM push_gone WHERE hash = ?', await sha256(sub.endpoint))) return { ok: true, renew: true };
     const session = await sha256(token);
     this.sql.exec(`INSERT OR REPLACE INTO push_subs (endpoint, user, session, p256dh, auth, created) VALUES (?, ?, ?, ?, ?, ?)`,
       sub.endpoint, me, session, sub.p256dh, sub.auth, Date.now());
@@ -1023,7 +1029,12 @@ export class Accounts extends DurableObject {
       const out = await sendPush(sub, data, this.vapid, PUSH_SUBJECT)
         .catch((err) => ({ result: 'failed', status: 0, reason: String(err?.message || err).slice(0, 200) }));
       const service = pushService(sub.endpoint);
-      if (out.result === 'gone') this.sql.exec('DELETE FROM push_subs WHERE endpoint = ?', sub.endpoint);
+      if (out.result === 'gone') {
+        // The push service says this address has stopped working. Remember it (as a hash), so the
+        // device is told to get a new one the next time it opens the app (subscribePush).
+        this.sql.exec('DELETE FROM push_subs WHERE endpoint = ?', sub.endpoint);
+        this.sql.exec('INSERT OR REPLACE INTO push_gone (hash, at) VALUES (?, ?)', await sha256(sub.endpoint), Date.now());
+      }
       if (out.result !== 'sent') console.error('push not delivered', service, out.status, out.reason);
       return { service, ...out };
     }));

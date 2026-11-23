@@ -19,8 +19,8 @@
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
 import * as api from './api.js?v=21';
-import * as push from './push.js?v=8';
-import * as banner from './banner.js?v=2';
+import * as push from './push.js?v=9';
+import * as banner from './banner.js?v=3';
 import { avatarEl, AVATAR_IDS, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=2';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail } from './rules.js?v=4';
 
@@ -313,17 +313,41 @@ function renderNav() {
 }
 
 // The start form's "Send an invitation to": nobody (you send the code), or one of your friends.
+// One card per friend, under "Nobody: I'll send the code myself" (radio buttons, styled as cards).
 function renderFriendOptions() {
-  const select = $('#invite-select');
-  const chosen = select.value;
-  select.replaceChildren(select.options[0]);
+  const list = $('#invite-list');
+  const chosen = list.querySelector('input:checked')?.value || '';
+  list.replaceChildren(list.firstElementChild);
   for (const f of friendData.friends) {
-    const opt = document.createElement('option');
-    opt.value = f.username;
-    opt.textContent = f.username;
-    select.append(opt);
+    const label = document.createElement('label');
+    label.className = 'invite-option';
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'invite';
+    input.value = f.username;
+    const card = document.createElement('span');
+    card.className = 'invite-card';
+    const pic = avatarEl(f, '32px');
+    if (f.online) pic.classList.add('is-online');
+    const text = document.createElement('span');
+    text.className = 'invite-text';
+    const name = document.createElement('span');
+    name.className = 'invite-name';
+    name.textContent = f.username;
+    const sub = document.createElement('small');
+    sub.textContent = f.online ? 'Online now' : 'Gets the invitation in their messages';
+    text.append(name, sub);
+    card.append(pic, text);
+    label.append(input, card);
+    list.append(label);
   }
-  select.value = friendNamed(chosen) ? friendNamed(chosen).username : '';
+  setInvite(friendNamed(chosen) ? friendNamed(chosen).username : '');
+}
+
+// The friend picked to invite ('' for nobody), and picking one.
+export const invitePick = () => $('#invite-list input:checked')?.value || '';
+export function setInvite(username) {
+  for (const r of document.querySelectorAll('#invite-list input')) r.checked = r.value === username;
 }
 
 // ---------- log in / create account ----------
@@ -1185,7 +1209,7 @@ async function renderNotifications(keepError = false) {
     return;
   }
   const on = await push.isOn();
-  text.textContent = on ? `On for this device. ${about.replace('Get a notification', "You'll get a notification")} You won't get them on a device while the app is open on it: they show inside the app instead.` : about;
+  text.textContent = on ? `On for this device, and they stay on until you turn them off here, whoever logs in. ${about.replace('Get a notification', "You'll get a notification")} You won't get them on a device while the app is open on it: they show inside the app instead.` : about;
   toggle.hidden = false;
   toggle.textContent = on ? 'Turn off notifications' : 'Turn on notifications';
   toggle.dataset.on = on ? '1' : '';
