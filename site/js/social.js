@@ -58,7 +58,8 @@ export const unreadTotal = () => friendData.friends.reduce((n, f) => n + f.unrea
 
 function saveAuth() {
   try {
-    if (token) localStorage.setItem(AUTH_KEY, JSON.stringify({ token, username: me?.username }));
+    // The picture too, so it shows straight away next time the app opens (not the default first).
+    if (token) localStorage.setItem(AUTH_KEY, JSON.stringify({ token, username: me?.username, avatar: me?.avatar }));
     else localStorage.removeItem(AUTH_KEY);
   } catch {}
 }
@@ -1558,7 +1559,7 @@ export async function init(h) {
   if (!saved?.token) return renderNav();
   token = saved.token;
   api.setAuthToken(token);
-  me = saved.username ? { username: saved.username, rating: '…', games: 0, wins: 0, losses: 0, draws: 0 } : null;
+  me = saved.username ? { username: saved.username, avatar: saved.avatar, rating: '…', games: 0, wins: 0, losses: 0, draws: 0 } : null;
   renderNav();
   try {
     const { user: u, email } = await api.getMe();
