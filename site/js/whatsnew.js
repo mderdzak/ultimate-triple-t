@@ -11,7 +11,7 @@ export const RELEASES = [
   {
     // Everything from 22 and 23 Nov 2026 in one list; "Updated 23 Nov 2026" at the bottom shows all
     // of it. Each update that adds to it gets a new id, so the pop-up shows again once.
-    id: '2026-11-23.12',
+    id: '2026-11-23.13',
     date: '2026-11-23',
     items: [
       // Notifications
@@ -36,7 +36,7 @@ export const RELEASES = [
       ['Look back through the moves', 'Use the slider under the board to step back through the moves of a game that\'s still going. ← and → work too when it isn\'t your turn.'],
       ['Your opponent names themselves', 'When you start a game you no longer type your opponent\'s name. Whoever joins plays under their username if they\'re logged in, or types their own name if they aren\'t.'],
       ['"Friend" or "Open seat" until they join', 'A game for a friend shows "Friend" in the opponent\'s spot (or the name of the friend you invited), and a game for anyone shows "Open seat", until someone joins.'],
-      ['Invite a friend from the start screen', 'Logged in, you can pick one of your friends to invite when you start a game. Only they can join it.'],
+      ['Invite a friend from the start screen', 'Logged in, you can pick one of your friends to invite when you start a game: tap their card (with their picture and whether they\'re online). Only they can join it.'],
       ['Nobody moves before both are in', 'The board stays locked until your opponent has joined.'],
       ['No playing against yourself', 'You can\'t join your own game, whether you\'re logged in or not: the join screen tells you before you try.'],
       ['Logged in? You join as yourself', 'The join screen shows "Joining as" with your username, and there\'s no name to type.'],

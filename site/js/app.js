@@ -1,9 +1,9 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=21'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=18';
+import * as social from './social.js?v=19';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
-import { initWhatsNew } from './whatsnew.js?v=15';
+import { initWhatsNew } from './whatsnew.js?v=16';
 import * as banner from './banner.js?v=3';
 import { avatarEl } from './avatars.js?v=2';
 import { markSvg, strikeSvg } from './marks.js?v=2';
@@ -151,7 +151,7 @@ $('#start-form').addEventListener('submit', async (e) => {
   try {
     const open = form.opponent.value === 'anyone';
     // Signed in and inviting a friend: they get an invitation, and only they can join.
-    const friend = !open && social.signedIn() && form.invite.value ? social.friendNamed(form.invite.value) : null;
+    const friend = !open && social.signedIn() && social.invitePick() ? social.friendNamed(social.invitePick()) : null;
     const { code, token, role, state: s } = await api.createGame(form.hostName.value, {
       open,
       side: form.side.value,
@@ -265,7 +265,7 @@ function updateStartForm() {
     b.textContent = me.username;
     $('#playing-as').append('Playing as ', b, ' ', ratingPill(me.rating));
   }
-  const friend = !anyone && signedIn && form.invite.value ? social.friendNamed(form.invite.value) : null;
+  const friend = !anyone && signedIn && social.invitePick() ? social.friendNamed(social.invitePick()) : null;
   const side = form.side.value;
   const who = anyone ? 'your opponent' : (friend?.username || 'your friend');
   const sideText = side === 'X' ? 'You play X and go first.'
@@ -296,7 +296,7 @@ function playFriend(username) {
   form.reset();
   form.opponent.value = 'friend';
   const friend = social.friendNamed(username);
-  if (friend) form.invite.value = friend.username;
+  if (friend) social.setInvite(friend.username);
   cameFrom = 'friends';
   updateStartForm();
   show('start');

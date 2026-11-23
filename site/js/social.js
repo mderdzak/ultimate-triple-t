@@ -313,17 +313,41 @@ function renderNav() {
 }
 
 // The start form's "Send an invitation to": nobody (you send the code), or one of your friends.
+// One card per friend, under "Nobody: I'll send the code myself" (radio buttons, styled as cards).
 function renderFriendOptions() {
-  const select = $('#invite-select');
-  const chosen = select.value;
-  select.replaceChildren(select.options[0]);
+  const list = $('#invite-list');
+  const chosen = list.querySelector('input:checked')?.value || '';
+  list.replaceChildren(list.firstElementChild);
   for (const f of friendData.friends) {
-    const opt = document.createElement('option');
-    opt.value = f.username;
-    opt.textContent = f.username;
-    select.append(opt);
+    const label = document.createElement('label');
+    label.className = 'invite-option';
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'invite';
+    input.value = f.username;
+    const card = document.createElement('span');
+    card.className = 'invite-card';
+    const pic = avatarEl(f, '32px');
+    if (f.online) pic.classList.add('is-online');
+    const text = document.createElement('span');
+    text.className = 'invite-text';
+    const name = document.createElement('span');
+    name.className = 'invite-name';
+    name.textContent = f.username;
+    const sub = document.createElement('small');
+    sub.textContent = f.online ? 'Online now' : 'Gets the invitation in their messages';
+    text.append(name, sub);
+    card.append(pic, text);
+    label.append(input, card);
+    list.append(label);
   }
-  select.value = friendNamed(chosen) ? friendNamed(chosen).username : '';
+  setInvite(friendNamed(chosen) ? friendNamed(chosen).username : '');
+}
+
+// The friend picked to invite ('' for nobody), and picking one.
+export const invitePick = () => $('#invite-list input:checked')?.value || '';
+export function setInvite(username) {
+  for (const r of document.querySelectorAll('#invite-list input')) r.checked = r.value === username;
 }
 
 // ---------- log in / create account ----------
