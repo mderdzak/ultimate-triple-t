@@ -1659,3 +1659,6 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 
 /* Creating an account: pick a profile picture. */
 .signup-avatar .avatar-picker { margin-top: 6px; }
+
+/* An empty seat ("Open seat", "Friend") until the opponent joins. */
+.player.empty-seat .pname { color: var(--muted); font-style: italic; font-weight: 600; }

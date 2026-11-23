@@ -91,10 +91,13 @@
             <label><input type="radio" name="opponent" value="anyone"><span>Anyone</span></label>
           </div>
         </fieldset>
-        <label id="guest-name-field">Opponent's name
-          <input name="guestName" maxlength="20" list="friend-options" autocomplete="off" required>
+        <!-- You never name your opponent: they name themselves when they join. Logged in, you can
+             send one of your friends an invitation (then only they can join). -->
+        <label id="invite-field" hidden>Send an invitation to
+          <select name="invite" id="invite-select">
+            <option value="">Nobody: I'll send the code myself</option>
+          </select>
         </label>
-        <datalist id="friend-options"></datalist>
         <fieldset class="options">
           <legend>Your side</legend>
           <div class="segmented">
@@ -471,6 +474,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=44"></script>
+  <script type="module" src="js/app.js?v=45"></script>
 </body>
 </html>

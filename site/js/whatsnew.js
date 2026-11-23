@@ -9,6 +9,16 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-23.3',
+    date: '2026-11-23',
+    items: [
+      ['Your opponent names themselves', 'When you start a game you no longer type your opponent\'s name. Whoever joins plays under their username if they\'re logged in, or types their own name if they aren\'t.'],
+      ['"Friend" or "Open seat" until they join', 'A game for a friend shows "Friend" in the opponent\'s spot (or the name of the friend you invited), and a game for anyone shows "Open seat", until someone joins.'],
+      ['Invite a friend from the start screen', 'Logged in, you can pick one of your friends to invite when you start a game. Only they can join it.'],
+      ['Nobody moves before both are in', 'The board stays locked until your opponent has joined.'],
+    ],
+  },
+  {
     id: '2026-11-23.2',
     date: '2026-11-23',
     items: [

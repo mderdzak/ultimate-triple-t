@@ -19,13 +19,15 @@
 // under their username; a game where both players are signed in is rated.
 //
 // HTTP routes (each answers JSON):
-//   POST   /games              { hostName, guestName, open, side, watchable, rated }  -> { code, token, role, state }
+//   POST   /games              { hostName, open, side, watchable, rated, device }  -> { code, token, role, state }
+//                               The host never names the opponent: whoever joins does (a logged-in player
+//                               plays under their username, anyone else types a name when joining).
 //                               rated: true makes it rated (both players must be signed in: players
 //                               who aren't can't join it); anything else is a friendly, unrated game
 //   GET    /games/:code                                -> { state }   (who's playing, options; never the chat)
 //   POST   /games/:code/join   { name, device }        -> { token, role, state }
-//                               name: only for a player who isn't logged in (a logged-in player always
-//                               plays under their username). device: a random id the page keeps, so a
+//                               name: required from a player who isn't logged in (a logged-in player
+//                               always plays under their username, and anything sent is ignored). device: a random id the page keeps, so a
 //                               game can't be joined from the device that started it (playing yourself)
 //   DELETE /games/:code        { token }               -> { deleted: true }   (a player leaving: a forfeit if both are in)
 //   GET    /lobby                                      -> { open: [...], live: [...] }
@@ -318,10 +320,8 @@ export class Game extends DurableObject {
       const owner = await accounts(this.env).usernameOwner(hostName.name);
       if (owner) return fail(409, `${owner} is the username of a player with an account. Log in, or pick another name.`);
     }
-    // An open game's opponent names themselves.
-    const guestName = friend ? { name: friend.username } : open ? { name: null } : cleanName(body.guestName);
-    if (guestName.error) return guestName;
-    if (user && guestName.name && guestName.name.toLowerCase() === user.username.toLowerCase()) return fail(400, SELF_PLAY);
+    // The opponent's seat has no name until someone joins: they name themselves (or play under
+    // their username). An invitation to a friend is reserved for that friend's account.
     // Random sides: nothing is decided yet. The host waits in the X slot, and the coin is tossed
     // when the opponent joins (join() may swap them), so the joiner knows it's random.
     const sidePending = body.side === 'random';
@@ -332,7 +332,7 @@ export class Game extends DurableObject {
     const now = Date.now();
     const players = {};
     players[host] = { name: hostName.name, tokenHash: await sha256(token), user: user ? user.username : null, rating: user ? user.rating : null, avatar: user ? user.avatar : null, deviceHash: await deviceHash(body.device) };
-    players[guest] = { name: guestName.name, tokenHash: null, user: null, rating: null, reservedFor: friend ? friend.username : null };
+    players[guest] = { name: null, tokenHash: null, user: null, rating: null, reservedFor: friend ? friend.username : null };
     this.game = {
       code,
       createdAt: new Date(now).toISOString(),
@@ -392,7 +392,8 @@ export class Game extends DurableObject {
       g.players[role].user = user.username;
       g.players[role].rating = user.rating;
       g.players[role].avatar = user.avatar;
-    } else if (g.open) {
+    } else {
+      // Not logged in: you name yourself, and it can't be someone's username.
       if (typeof name !== 'string' || !name.trim()) return fail(400, 'Enter your name to join');
       const clean = cleanName(name);
       if (clean.error) return clean;
@@ -400,11 +401,6 @@ export class Game extends DurableObject {
       if (owner) return fail(409, `${owner} is the username of a player with an account. Log in, or pick another name.`);
       if (g.players[role].tokenHash) return fail(409, 'Someone already joined this game'); // joined while we checked
       g.players[role].name = clean.name;
-    } else if (g.players[role].name && await accounts(this.env).usernameOwner(g.players[role].name)) {
-      // The host typed someone's username as the opponent's name, and whoever joins isn't logged in
-      // as them: they show as a guest, so nobody takes them for that player.
-      if (g.players[role].tokenHash) return fail(409, 'Someone already joined this game');
-      g.players[role].name = `${g.players[role].name.slice(0, MAX_NAME_LENGTH)} (guest)`;
     }
     const token = randomToken();
     g.players[role].tokenHash = await sha256(token);
