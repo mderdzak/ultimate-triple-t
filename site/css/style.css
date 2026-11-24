@@ -1312,6 +1312,36 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 .account-head h2 { margin: 0; overflow-wrap: anywhere; }
 .account-title { min-width: 0; }
 
+/* Bios, and the profile screen */
+.bio { margin: 4px 0 0; font-size: 15px; overflow-wrap: anywhere; }
+.link-button.bio-edit { display: inline-block; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.bio-form { margin: -4px 0 16px; }
+.bio-form input {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+.bio-form input:focus { outline: none; border-color: var(--line-strong); }
+.bio-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.bio-count { margin-right: auto; color: var(--muted); font-size: 12px; }
+.bio-form .error:empty { display: none; }
+.profile-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+.profile-actions:empty { display: none; }
+.profile-note { margin: 0 auto 0 0; align-self: center; color: var(--muted); font-size: 14px; }
+#screen-profile .footer-row { margin-top: 20px; }
+#screen-profile .error:empty { display: none; }
+.pic-open { cursor: pointer; }
+.dm-profile { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.dm-profile:focus-visible, .leader-open:focus-visible { outline: 2px solid var(--play); outline-offset: 2px; border-radius: 6px; }
+.leader { cursor: pointer; }
+.leader-open { all: unset; cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+button.search-action { font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; background: none; color: inherit; }
+
 /* The quiet "site creator" label next to or under the creator's name. */
 .creator-note { margin: 2px 0 0; color: var(--muted); font-size: 13px; font-style: italic; }
 .creator-tag { color: var(--muted); font-size: 11px; font-weight: 500; font-style: italic; letter-spacing: .01em; }
