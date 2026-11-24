@@ -1310,6 +1310,12 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 
 .account-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
 .account-head h2 { margin: 0; overflow-wrap: anywhere; }
+.account-title { min-width: 0; }
+
+/* The quiet "site creator" label next to or under the creator's name. */
+.creator-note { margin: 2px 0 0; color: var(--muted); font-size: 13px; font-style: italic; }
+.creator-tag { color: var(--muted); font-size: 11px; font-weight: 500; font-style: italic; letter-spacing: .01em; }
+.search-name .creator-tag { font-weight: 500; }
 .avatar-card {
   margin-bottom: 14px;
   padding: 12px 14px 14px;

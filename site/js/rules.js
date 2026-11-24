@@ -6,6 +6,11 @@ export const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
 export const MIN_PASSWORD = 10;
 export const MAX_PASSWORD = 200;
 
+// The account of the person who made the site. Every new account gets a friend request from it,
+// and it's quietly labelled "site creator" wherever players see it.
+export const CREATOR = 'derdzakistan';
+export const isCreator = (name) => String(name || '').trim().toLowerCase() === CREATOR;
+
 // Names that could be mistaken for the site itself.
 const RESERVED = new Set([
   'admin', 'administrator', 'root', 'system', 'sysadmin', 'support', 'help', 'helpdesk', 'staff',
