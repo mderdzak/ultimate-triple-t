@@ -1399,7 +1399,18 @@ button.search-action { font: inherit; font-size: 13px; font-weight: 600; cursor:
 .search-action.relation-friend, .search-action.relation-requested { border-color: var(--line); color: var(--muted); }
 .search-empty { padding: 8px 10px; color: var(--muted); font-size: 14px; }
 /* Every player (nothing typed yet): a scrolling list, names in full colour. */
-.search-results.all-players { max-height: min(340px, 50vh); overflow-y: auto; overscroll-behavior: contain; }
+/* A drop-down under the search box, over whatever is below it. */
+.search-results {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  margin-top: 4px;
+  max-height: min(340px, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .search-results.all-players .search-name { color: var(--ink); font-weight: 600; }
 .search-heading { padding: 4px 10px 2px; color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
 
