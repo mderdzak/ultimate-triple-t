@@ -21,7 +21,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=61">
+  <link rel="stylesheet" href="css/style.css?v=62">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -580,7 +580,7 @@
     </details>
   </main>
 
-  <p class="credit">Made by Michael Derdzakyan · <a href="privacy.html">Privacy &amp; security</a> · <a href="https://forms.gle/Hr88gu3oVYAp1Anb8" target="_blank" rel="noopener noreferrer">Feedback</a> · <button class="link-button" id="version-link" type="button">What's new</button></p>
+  <p class="credit">Made by Michael Derdzakyan · <a href="privacy.html">Privacy &amp; security</a> · <a href="https://forms.gle/Hr88gu3oVYAp1Anb8" target="_blank" rel="noopener noreferrer">Feedback</a></p>
 
   <!-- In-app notifications that drop in from the top: messages, friend requests, a friend waiting
        to play, and what happened in your other games (js/banner.js). -->
@@ -634,21 +634,6 @@
     </div>
   </dialog>
 
-  <!-- What's new in the latest update: shown once after each update (js/whatsnew.js). -->
-  <dialog class="install-dialog whatsnew-dialog" id="whatsnew" aria-labelledby="whatsnew-title">
-    <div class="install-head">
-      <img src="icons/icon-192.png" width="56" height="56" alt="">
-      <div>
-        <h2 id="whatsnew-title">What's new</h2>
-        <p class="hint" id="whatsnew-version"></p>
-      </div>
-    </div>
-    <div id="whatsnew-list"></div>
-    <div class="row">
-      <button class="btn btn-primary" id="whatsnew-close" type="button">Got it</button>
-    </div>
-  </dialog>
-
-  <script type="module" src="js/app.js?v=69"></script>
+  <script type="module" src="js/app.js?v=70"></script>
 </body>
 </html>

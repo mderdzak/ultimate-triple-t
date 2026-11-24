@@ -672,7 +672,7 @@ async function submitEmailCode(e) {
 }
 
 // Accounts without a recovery email: a pop-up once each time the app opens (after any other
-// pop-up, such as What's new, has been closed).
+// pop-up has been closed).
 let emailReminded = false;
 
 function remindEmail() {
