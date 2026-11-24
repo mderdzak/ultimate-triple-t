@@ -79,6 +79,7 @@ function signedInAs(newToken, newUser, email) {
   renderNav();
   hooks.changed();
   if (email === null) remindEmail();
+  askForNotifications();
 }
 
 function signOutLocally() {
@@ -684,6 +685,70 @@ function addEmailNow() {
   $('#email-details').open = true;
   $('#email-details').scrollIntoView({ block: 'center' });
   $('#email-form').email.focus();
+}
+
+// ---------- asking to turn notifications on (the installed app) ----------
+
+// The first time someone opens the installed app (from their Home Screen, Dock or app list), a
+// pop-up encourages them to turn notifications on. Once per device: "Not now" or "Turn on" and it
+// never comes back (Settings still has the switch). Notifications need an account, so if they
+// aren't logged in it offers "Log in" instead, and asks again (with "Turn on") right after they
+// log in or create an account. Not shown if notifications are already on or blocked, or the
+// device can't show them.
+const NOTIFY_ASK_KEY = 'utt-notify-asked'; // unset: not asked yet; 'login': ask after logging in; 'done'
+const notifyAskState = () => { try { return localStorage.getItem(NOTIFY_ASK_KEY); } catch { return 'done'; } };
+const setNotifyAskState = (v) => { try { localStorage.setItem(NOTIFY_ASK_KEY, v); } catch {} };
+let notifyAskQueued = false;
+
+function askForNotifications() {
+  if (notifyAskQueued || !push.isInstalledApp() || !push.supported()) return;
+  if (notifyAskState() === 'done' || (notifyAskState() === 'login' && !signedIn())) return;
+  notifyAskQueued = true;
+  const tryShow = async () => {
+    // After any other pop-up (a recovery-email reminder, say) has been closed.
+    const other = document.querySelector('dialog[open]');
+    if (other) { other.addEventListener('close', () => setTimeout(tryShow, 400), { once: true }); return; }
+    notifyAskQueued = false;
+    if (push.permission() === 'denied' || await push.isOn()) { setNotifyAskState('done'); return; }
+    if (notifyAskState() === 'done' || (notifyAskState() === 'login' && !signedIn())) return;
+    const inn = signedIn();
+    const what = "Find out straight away when a friend messages you, invites you to a game or sends a friend request, and when it's your turn, even when the app is closed.";
+    $('#notify-ask-text').textContent = inn
+      ? `${what} You can turn them off any time in Settings.`
+      : `${what} Notifications need an account: log in or create one (it's free), and we'll ask again.`;
+    $('#notify-ask-yes').textContent = inn ? 'Turn on' : 'Log in';
+    $('#notify-ask-error').textContent = '';
+    const d = $('#notify-ask');
+    if (typeof d.showModal === 'function') d.showModal();
+    else d.setAttribute('open', '');
+  };
+  setTimeout(tryShow, 2500);
+}
+
+async function answerNotifyAsk() {
+  const d = $('#notify-ask');
+  if (!signedIn()) {
+    setNotifyAskState('login');
+    d.close();
+    openLogin();
+    return;
+  }
+  const yes = $('#notify-ask-yes');
+  yes.disabled = true;
+  setNotifyAskState('done');
+  try {
+    await push.turnOn(); // asks the phone for permission: must run straight from the tap
+    d.close();
+    if (screen === 'settings') renderNotifications();
+  } catch (err) {
+    $('#notify-ask-error').textContent = err instanceof DOMException || !err?.message
+      ? "Couldn't turn on notifications on this device. You can try again in Settings."
+      : err.message;
+    yes.hidden = true;
+    $('#notify-ask-later').textContent = 'OK';
+  } finally {
+    yes.disabled = false;
+  }
 }
 
 // ---------- the site's creator ----------
@@ -1807,6 +1872,14 @@ export async function init(h) {
   $('#email-code-form').addEventListener('submit', submitEmailCode);
   $('#email-code-back').addEventListener('click', resetEmailForms);
   $('#email-reminder-later').addEventListener('click', () => $('#email-reminder').close());
+  $('#notify-ask-yes').addEventListener('click', answerNotifyAsk);
+  $('#notify-ask-later').addEventListener('click', () => { setNotifyAskState('done'); $('#notify-ask').close(); });
+  // Closed with Esc: same as "Not now". Put the buttons back for next time.
+  $('#notify-ask').addEventListener('close', () => {
+    if (notifyAskState() !== 'login') setNotifyAskState('done');
+    $('#notify-ask-yes').hidden = false;
+    $('#notify-ask-later').textContent = 'Not now';
+  });
   $('#email-reminder-add').addEventListener('click', addEmailNow);
   $('#delete-form').addEventListener('submit', submitDelete);
   $('#logout').addEventListener('click', logOut);
@@ -1815,7 +1888,7 @@ export async function init(h) {
 
   // Signed in on this device before? Check the token is still good.
   const saved = loadAuth();
-  if (!saved?.token) return renderNav();
+  if (!saved?.token) { askForNotifications(); return renderNav(); }
   token = saved.token;
   api.setAuthToken(token);
   me = saved.username ? { username: saved.username, avatar: saved.avatar, rating: '…', games: 0, wins: 0, losses: 0, draws: 0 } : null;

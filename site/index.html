@@ -612,6 +612,22 @@
     </div>
   </dialog>
 
+  <!-- The installed app, opened for the first time: a nudge to turn notifications on (js/social.js). -->
+  <dialog class="install-dialog" id="notify-ask" aria-labelledby="notify-ask-title" aria-describedby="notify-ask-text">
+    <div class="install-head">
+      <img src="icons/icon-192.png" width="56" height="56" alt="">
+      <div>
+        <h2 id="notify-ask-title">Turn on notifications?</h2>
+      </div>
+    </div>
+    <p class="hint" id="notify-ask-text"></p>
+    <p class="error" id="notify-ask-error" role="alert"></p>
+    <div class="row">
+      <button class="btn" id="notify-ask-later" type="button">Not now</button>
+      <button class="btn btn-primary" id="notify-ask-yes" type="button">Turn on</button>
+    </div>
+  </dialog>
+
   <!-- What's new in the latest update: shown once after each update (js/whatsnew.js). -->
   <dialog class="install-dialog whatsnew-dialog" id="whatsnew" aria-labelledby="whatsnew-title">
     <div class="install-head">
@@ -627,6 +643,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=64"></script>
+  <script type="module" src="js/app.js?v=65"></script>
 </body>
 </html>

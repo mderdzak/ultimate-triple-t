@@ -9,6 +9,13 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-24.4',
+    date: '2026-11-24',
+    items: [
+      ['Notifications reminder', 'The first time you open the app from your Home Screen, Dock or app list, it offers to turn on notifications, so you hear about messages, friend requests and your turn even when the app is closed. If you\'re not logged in yet, it asks again once you are.'],
+    ],
+  },
+  {
     id: '2026-11-24.3',
     date: '2026-11-24',
     items: [
