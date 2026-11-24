@@ -196,6 +196,7 @@ export class Accounts extends DurableObject {
     if (!messageColumns.includes('invite')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite TEXT');
     if (!messageColumns.includes('invite_game')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite_game INTEGER');
     if (!messageColumns.includes('invite_winner')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite_winner TEXT');
+    if (!this.row("SELECT value FROM meta WHERE key = 'inviteBackfill'")) this.backfillFinishedInvites();
     // No two accounts with the same email (older accounts with none don't count).
     this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email) WHERE email IS NOT NULL');
     // A column briefly used to block look-alike names (m1ke when mike exists), which are allowed
@@ -221,7 +222,8 @@ export class Accounts extends DurableObject {
     this.bursts = new Map(); // short rate limits, in memory: key -> times
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
-      if (!(await ctx.storage.getAlarm())) await ctx.storage.setAlarm(Date.now() + CLEANUP_EVERY_MS);
+      if (this.checkInvitesSoon) await ctx.storage.setAlarm(Date.now() + 1000);
+      else if (!(await ctx.storage.getAlarm())) await ctx.storage.setAlarm(Date.now() + CLEANUP_EVERY_MS);
       // The key that signs our notifications, made once. Its private half never leaves here.
       if (!this.row("SELECT value FROM meta WHERE key = 'vapid'")) {
         this.sql.exec("INSERT INTO meta (key, value) VALUES ('vapid', ?)", JSON.stringify(await makeVapidKeys()));
@@ -238,7 +240,8 @@ export class Accounts extends DurableObject {
     this.sql.exec('DELETE FROM push_subs WHERE session NOT IN (SELECT hash FROM sessions)');
     this.sql.exec('DELETE FROM codes WHERE expires < ?', now);
     this.sql.exec('DELETE FROM push_gone WHERE at < ?', now - 60 * DAY);
-    await this.ctx.storage.setAlarm(now + CLEANUP_EVERY_MS);
+    const more = await this.checkOldInvites();
+    await this.ctx.storage.setAlarm(more ? now + 1000 : now + CLEANUP_EVERY_MS);
   }
 
   // ---------- signing up, in and out ----------
@@ -1043,6 +1046,48 @@ export class Accounts extends DurableObject {
       change.status, change.gameId ?? null, change.winner ?? null, m.id);
     this.inviteChanged(m.id);
     return { ok: true };
+  }
+
+  // Invitations sent before they kept a state (all 'waiting'), once: each whose game finished gets
+  // its result. The game is the one in the history with the invitation's code and the same two
+  // players, started within a minute before it was sent (the game is made just before).
+  // checkOldInvites() then looks up the rest.
+  backfillFinishedInvites() {
+    const old = this.rows("SELECT id, sender, recipient, code, at FROM messages WHERE code IS NOT NULL AND invite IS NULL");
+    for (const m of old) {
+      const g = this.row(`SELECT id, x_id, o_id, winner FROM games WHERE code = ? AND started BETWEEN ? AND ?
+        AND ((x_id = ? AND o_id = ?) OR (x_id = ? AND o_id = ?)) ORDER BY id LIMIT 1`,
+      m.code, m.at - 60 * 1000, m.at + 1000, m.sender, m.recipient, m.recipient, m.sender);
+      if (!g) continue;
+      const winner = g.winner === 'X' ? g.x_id : g.winner === 'O' ? g.o_id : 'draw';
+      this.sql.exec("UPDATE messages SET invite = 'finished', invite_game = ?, invite_winner = ? WHERE id = ?", g.id, winner, m.id);
+    }
+    this.sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('inviteBackfill', '1')");
+    this.checkInvitesSoon = true; // the rest are checked against their games straight after (alarm)
+  }
+
+  // Older invitations with no finished game: if the game still exists it's linked to the
+  // invitation (so it updates from now on, and says 'playing' if the friend joined); if it's gone,
+  // it was closed or abandoned without an end: 'cancelled'.
+  async checkOldInvites() {
+    const old = this.rows('SELECT id, sender, recipient, code, at FROM messages WHERE code IS NOT NULL AND invite IS NULL LIMIT 50');
+    for (const m of old) {
+      let state = null;
+      try { state = (await this.env.GAMES.get(this.env.GAMES.idFromName(m.code)).info()).state || null; } catch (err) { console.error('invitation check failed', err); continue; }
+      const created = state ? Date.parse(state.createdAt) : NaN;
+      const guest = state ? Object.values(state.players).find((p) => p.reservedFor) : null;
+      const same = state && guest && guest.reservedFor.toLowerCase() === m.recipient && created > m.at - 60 * 1000 && created <= m.at + 1000;
+      if (same && state.status === 'active') {
+        this.sql.exec("UPDATE messages SET invite = 'waiting' WHERE id = ?", m.id);
+        await this.env.GAMES.get(this.env.GAMES.idFromName(m.code)).linkInvite(m.id);
+      } else if (!same || state.status !== 'active') {
+        // Gone, or its code now belongs to another game. (A finished one still showing for a few
+        // seconds is recorded by backfillFinishedInvites, but anything missed ends up here.)
+        this.sql.exec("UPDATE messages SET invite = 'cancelled' WHERE id = ? AND invite IS NULL", m.id);
+      }
+      this.inviteChanged(m.id);
+    }
+    return old.length === 50; // more to do
   }
 
   // Tell both players' open pages how an invitation now stands.

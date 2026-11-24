@@ -1,10 +1,10 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=24'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=30';
+import * as api from './api.js?v=25'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=31';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
-import * as banner from './banner.js?v=7';
+import * as banner from './banner.js?v=8';
 import { avatarEl } from './avatars.js?v=3';
 import { isCreator } from './rules.js?v=7';
 import { markSvg, strikeSvg } from './marks.js?v=2';
@@ -1964,7 +1964,8 @@ if (joinParam && /^\d{6}$/.test(joinParam)) {
   resumed = resume();
 }
 
-// A game from a notification or a pop-up: one of yours opens; otherwise its join screen.
+// A game from a notification, a pop-up or an invitation's Continue: one of yours opens (also one
+// you're playing on another device, if you're logged in); otherwise its join screen.
 function openGameFromFriend(code) {
   resumed.then(async () => {
     const mine = games.get(code);
@@ -1972,6 +1973,14 @@ function openGameFromFriend(code) {
       await Promise.race([mine.ready, new Promise((r) => setTimeout(r, 6000))]);
       if (mine.state) openGame(mine);
       return;
+    }
+    if (social.signedIn()) {
+      try {
+        const { token, role, state: s } = await api.resumeGame(code);
+        if (games.has(code)) openGame(games.get(code));
+        else enterGame({ code, token, role }, s);
+        return;
+      } catch {} // not one of yours (or it's over): the join screen says what's what
     }
     cameFrom = null;
     resetJoinInvite();
@@ -1988,7 +1997,7 @@ function openMyGame(code) {
   wantGame = code;
   resumed.then(async () => {
     const g = games.get(code);
-    if (!g) return;
+    if (!g) { openGameFromFriend(code); return; } // playing it on another device
     await Promise.race([g.ready, new Promise((r) => setTimeout(r, 6000))]);
     if (g.state && games.get(code) === g) openGame(g);
   });

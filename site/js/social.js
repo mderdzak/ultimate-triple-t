@@ -18,9 +18,9 @@
 //   openGame(code)           open one of your games, or else the join screen for that game
 //   openReplay(id, from) -> Promise   open a game from your history (from: where Back returns to)
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=24';
-import * as push from './push.js?v=12';
-import * as banner from './banner.js?v=7';
+import * as api from './api.js?v=25';
+import * as push from './push.js?v=13';
+import * as banner from './banner.js?v=8';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=7';
 
