@@ -283,7 +283,6 @@ export function onShow(name) {
   screen = name;
   if (name !== 'dm') { dmWith = null; dmMessages = []; dmOutbox = []; }
   if (name !== 'friends') { hideSearch(); $('#friend-search-input').value = ''; }
-  else if (signedIn() && !$('#friend-search-input').value.trim()) showAllPlayers();
   if (name !== 'account') $('#bio-form').hidden = true;
   document.querySelectorAll('.account-bar .btn').forEach((b) => b.classList.remove('current'));
   if (name === 'friends' || name === 'dm') $('#go-friends').classList.add('current');
@@ -900,11 +899,11 @@ async function friendAction(fn) {
 
 // ---------- finding players to add ----------
 
-// As you type, players whose username starts with what you've typed show under the box: type
-// "j" and see john and josh, "jo" and both stay, "joh" and only john is left. Each shows whether
-// you're already friends; pick one to add them (or accept their request).
-// With nothing typed, the same list shows every player but you, A to Z: 50 at first, and more as
-// you scroll down it.
+// The search box on the Friends screen opens a list of players you can add, right under it, when
+// you tap it: everyone with nothing typed (A to Z, 50 at first and more as you scroll), and as you
+// type, players whose username starts with what you've typed ("j": john and josh; "joh": only
+// john). Your friends and anyone in a request with you (either way) aren't in it. Tap a player
+// for their profile, or their Add button to send a request. Tapping anywhere else closes it.
 const SEARCH_DELAY_MS = 120;
 let searchTimer = null;
 let searchSeq = 0;
@@ -932,7 +931,7 @@ async function runSearch(q) {
   const seq = ++searchSeq;
   try {
     const { users } = await api.searchUsers(q);
-    if (seq !== searchSeq) return; // a newer search is on its way
+    if (seq !== searchSeq || !searchOpen()) return; // a newer search is on its way, or the box was left
     searchQuery = q;
     searchResults = users;
     searchActive = users.length ? 0 : -1;
@@ -954,7 +953,7 @@ async function showAllPlayers(more = false) {
   try {
     const after = more && searchResults.length ? searchResults[searchResults.length - 1].username : '';
     const { users, more: hasMore } = await api.searchUsers('', after);
-    if (seq !== searchSeq) return; // something newer is on its way
+    if (seq !== searchSeq || !searchOpen()) return; // something newer is on its way, or the box was left
     searchQuery = '';
     searchResults = more ? searchResults.concat(users) : users;
     if (!more) searchActive = -1;
@@ -993,6 +992,12 @@ function relationOf(u) {
   return null;
 }
 
+// The list only shows while you're in the search box.
+const searchOpen = () => document.activeElement === $('#friend-search-input');
+
+// Players you're now friends with or in a request with (added from this list, say) drop out of it.
+const linked = (u) => ['friend', 'requested', 'incoming'].includes(relationOf(u));
+
 function hideSearch() {
   searchSeq++;
   searchResults = [];
@@ -1011,6 +1016,10 @@ function renderSearch(message = '', toTop = false) {
   const input = $('#friend-search-input');
   const scrolled = list.scrollTop;
   const browsing = !searchQuery;
+  const active = searchResults[searchActive];
+  searchResults = searchResults.filter((u) => !linked(u));
+  searchActive = active ? searchResults.indexOf(active) : -1;
+  if (searchActive < 0 && active && searchResults.length) searchActive = 0;
   list.textContent = '';
   list.hidden = false;
   list.classList.toggle('all-players', browsing);
@@ -1018,7 +1027,7 @@ function renderSearch(message = '', toTop = false) {
   if (!searchResults.length) {
     const li = document.createElement('li');
     li.className = 'search-empty';
-    li.textContent = message || (browsing ? 'No other players yet.' : `No players start with “${searchQuery}”.`);
+    li.textContent = message || (browsing ? 'Nobody else to add right now.' : `No players to add start with “${searchQuery}”.`);
     list.append(li);
     input.removeAttribute('aria-activedescendant');
     return;
@@ -1027,7 +1036,7 @@ function renderSearch(message = '', toTop = false) {
     const head = document.createElement('li');
     head.className = 'search-heading';
     head.setAttribute('role', 'presentation');
-    head.textContent = 'All players';
+    head.textContent = 'Players to add';
     list.append(head);
   }
   searchResults.forEach((u, i) => {
@@ -1829,10 +1838,11 @@ export async function init(h) {
   $('#friend-search-input').addEventListener('input', onSearchInput);
   $('#friend-search-input').addEventListener('keydown', onSearchKey);
   $('#friend-search-results').addEventListener('scroll', onResultsScroll, { passive: true });
-  // Closed with Esc: clicking back in the empty box shows every player again.
-  $('#friend-search-input').addEventListener('focus', () => {
-    if (!$('#friend-search-input').value.trim() && $('#friend-search-results').hidden) showAllPlayers();
-  });
+  // Tapping the box opens the list (everyone, or the matches for what's already typed); leaving
+  // it closes the list. Pressing on the list doesn't take you out of the box.
+  $('#friend-search-input').addEventListener('focus', onSearchInput);
+  $('#friend-search-input').addEventListener('blur', hideSearch);
+  $('#friend-search-results').addEventListener('mousedown', (e) => e.preventDefault());
   $('#avatar-picker').addEventListener('keydown', pickerKeys(() => me?.avatar, chooseAvatar, () => me?.username));
   $('#dm-form').addEventListener('submit', submitDm);
   $('#dm-input').addEventListener('input', (e) => sendTyping(Boolean(e.target.value.trim())));

@@ -9,6 +9,14 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-24.5',
+    date: '2026-11-24',
+    items: [
+      ['Tidier player search', 'On the Friends screen, the list of players now only opens when you tap the search box, right under it, and closes when you tap anywhere else. With nothing typed it shows everyone you can add; type to narrow it down.'],
+      ['Only players you can add', 'The search list no longer shows your friends, players you\'ve sent a request to, or players who sent you one (they\'re in your requests).'],
+    ],
+  },
+  {
     id: '2026-11-24.4',
     date: '2026-11-24',
     items: [
