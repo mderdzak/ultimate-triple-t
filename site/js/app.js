@@ -1868,15 +1868,16 @@ function emptyItem(text) {
   return li;
 }
 
-// ---------- how to play: smooth open and close ----------
+// ---------- drop-downs: smooth open and close ----------
 
-// The box grows and shrinks to its new height instead of snapping. The easing speeds up at
+// How to play, and the drop-downs on the settings screen (change password and so on), all move
+// the same way. The box grows and shrinks to its new height instead of snapping. The easing speeds up at
 // the start and slows down at the end, so it feels like a real drawer. Clicking again while it
 // moves turns it around from wherever it is.
-const RULES_MS = 600;
-const RULES_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)'; // keep in sync with the arrow in css/style.css
+const DROPDOWN_MS = 600;
+const DROPDOWN_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)'; // keep in sync with the arrow in css/style.css
 
-function smoothRules(details) {
+function smoothDetails(details) {
   const summary = details.querySelector('summary');
   let anim = null;
   summary.addEventListener('click', (e) => {
@@ -1898,7 +1899,7 @@ function smoothRules(details) {
       details.open = true;
       to = details.getBoundingClientRect().height;
     }
-    anim = details.animate({ height: [`${from}px`, `${to}px`] }, { duration: RULES_MS, easing: RULES_EASE });
+    anim = details.animate({ height: [`${from}px`, `${to}px`] }, { duration: DROPDOWN_MS, easing: DROPDOWN_EASE });
     anim.onfinish = () => {
       anim = null;
       if (closing) details.open = false;
@@ -1907,7 +1908,7 @@ function smoothRules(details) {
     };
   });
 }
-smoothRules(document.querySelector('.rules'));
+document.querySelectorAll('.rules, .acct-more').forEach(smoothDetails);
 
 // ---------- startup ----------
 
