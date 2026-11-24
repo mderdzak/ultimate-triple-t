@@ -559,7 +559,8 @@ function describeChange(g, prev, next) {
   if (g.session.watching) return null;
   const me = g.session.role;
   const them = opponentRole(g);
-  const name = next.players[them].name || 'Your opponent';
+  const name = next.players[them].name || next.players[them].reservedFor || 'Your opponent';
+  if (next.declined && !prev.declined) return { title: `${name} declined your invitation`, body: 'Tap to see the game.' };
   if (next.status === 'finished' && prev.status === 'active') {
     if (next.forfeitedBy) return next.forfeitedBy === me ? null : { title: `${name} left your game`, body: 'So you won! 🎉' };
     if (next.drawAgreed) return { title: `${name} accepted a draw`, body: 'The game ended in a draw.' };
@@ -574,7 +575,7 @@ function describeChange(g, prev, next) {
     return { title: `${name} played`, body: "It's your turn. Tap to jump back into the game." };
   }
   if (!prev.players[them].joined && next.players[them].joined) {
-    return { title: `${name} joined your game`, body: next.turn === me && !next.sidePending ? "It's your turn." : 'Tap to go to the game.' };
+    return { title: next.players[them].reservedFor ? `${name} accepted your invitation` : `${name} joined your game`, body: next.turn === me && !next.sidePending ? "It's your turn." : 'Tap to go to the game.' };
   }
   if (next.drawOffer === them && prev.drawOffer !== them) return { title: `${name} offers a draw`, body: 'Tap to accept or decline.' };
   return null;
