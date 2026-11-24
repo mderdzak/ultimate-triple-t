@@ -21,7 +21,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=60">
+  <link rel="stylesheet" href="css/style.css?v=61">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -301,6 +301,12 @@
         <!-- Creating an account: a recovery email, checked with a code before the account is made. -->
         <label id="email-field" hidden>Recovery email
           <input name="email" type="email" maxlength="254" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </label>
+        <!-- Creating an account: an optional bio, the line other players see on your profile (it can be
+             added or changed later on your account page). -->
+        <label class="signup-bio" id="signup-bio-field" hidden>
+          <span class="signup-bio-head">Bio <span class="optional">(optional)</span><span class="signup-bio-count" id="signup-bio-count" aria-live="polite">0/100</span></span>
+          <input name="bio" maxlength="100" placeholder="A line about you" autocomplete="off" aria-describedby="signup-bio-count">
         </label>
         <!-- Creating an account: pick a profile picture now (it can be changed later). -->
         <fieldset class="options signup-avatar" id="signup-avatar-field" hidden>
@@ -643,6 +649,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=68"></script>
+  <script type="module" src="js/app.js?v=69"></script>
 </body>
 </html>

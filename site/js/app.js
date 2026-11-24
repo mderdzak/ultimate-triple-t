@@ -1,9 +1,9 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=23'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=27';
+import * as social from './social.js?v=28';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
-import { initWhatsNew } from './whatsnew.js?v=28';
+import { initWhatsNew } from './whatsnew.js?v=29';
 import { initUpdateCheck } from './update-check.js?v=1';
 import * as banner from './banner.js?v=6';
 import { avatarEl } from './avatars.js?v=3';

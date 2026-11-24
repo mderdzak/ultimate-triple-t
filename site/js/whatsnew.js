@@ -9,6 +9,13 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-24.8',
+    date: '2026-11-24',
+    items: [
+      ['Add a bio when you sign up', 'Creating an account now has a box for your bio, above the profile pictures, so other players can see a line about you straight away. It\'s optional, and you can change it later on your account page.'],
+    ],
+  },
+  {
     id: '2026-11-24.7',
     date: '2026-11-24',
     items: [
