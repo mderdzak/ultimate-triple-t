@@ -1662,6 +1662,11 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 /* In the friends list: "typing…" instead of online. */
 .meta.is-typing { color: var(--ok); font-style: italic; }
 
+/* Creating an account: the optional bio, with how many characters are left on the right. */
+.signup-bio-head { display: flex; align-items: baseline; gap: 6px; }
+.signup-bio .optional { color: var(--muted); font-weight: 500; font-size: 14px; }
+.signup-bio-count { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+
 /* Creating an account: pick a profile picture. */
 .signup-avatar .avatar-picker { margin-top: 6px; }
 

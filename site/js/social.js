@@ -377,6 +377,8 @@ function updateLoginForm() {
   const form = $('#login-form');
   const register = loginMode() === 'register';
   $('#signup-avatar-field').hidden = !register;
+  $('#signup-bio-field').hidden = !register;
+  updateSignupBioCount();
   if (register) renderSignupPicker();
   $('#login-title').textContent = register ? 'Create an account' : 'Log in';
   $('#login-submit').textContent = register ? 'Create account' : 'Log in';
@@ -418,6 +420,10 @@ function showSignupCode(on) {
   }
 }
 
+function updateSignupBioCount() {
+  $('#signup-bio-count').textContent = `${$('#login-form').bio.value.length}/${MAX_BIO}`;
+}
+
 async function submitSignupCode(e) {
   e.preventDefault();
   const form = e.currentTarget;
@@ -425,7 +431,7 @@ async function submitSignupCode(e) {
   const code = form.code.value.replace(/\s/g, '');
   error.textContent = '';
   if (!/^\d{6}$/.test(code)) { error.textContent = 'Enter the 6-digit code from the email.'; return; }
-  const { username, password, email, avatar } = pendingSignup;
+  const { username, password, email, avatar, bio } = pendingSignup;
   const button = $('#signup-code-submit');
   button.disabled = true;
   try {
@@ -434,6 +440,11 @@ async function submitSignupCode(e) {
     $('#login-form').reset();
     showSignupCode(false);
     signedInAs(t, u, saved);
+    // The bio typed in step 1, saved now the account exists. If that fails, the account is still
+    // made, and the bio can be added on the account page.
+    if (bio) {
+      try { me = (await api.setBio(bio)).user || me; } catch { /* add it later on the account page */ }
+    }
     hooks.back();
   } catch (err) {
     error.textContent = err.message;
@@ -471,6 +482,7 @@ async function submitLogin(e) {
     if (password !== form.confirm.value) { error.textContent = "The passwords don't match."; return; }
     const emailBad = emailProblem(form.email.value);
     if (emailBad) { error.textContent = `${emailBad}.`; return; }
+    if (cleanBio(form.bio.value).length > MAX_BIO) { error.textContent = `Bios are at most ${MAX_BIO} characters.`; return; }
   }
   const button = $('#login-submit');
   button.disabled = true;
@@ -478,7 +490,7 @@ async function submitLogin(e) {
     if (register) {
       const email = normalizeEmail(form.email.value);
       await api.signupCode(username, password, email);
-      pendingSignup = { username, password, email, avatar: signupAvatar };
+      pendingSignup = { username, password, email, avatar: signupAvatar, bio: cleanBio(form.bio.value) };
       showSignupCode(true);
       return;
     }
@@ -1869,6 +1881,7 @@ export async function init(h) {
   $('#dm-invite').addEventListener('click', () => dmWith && hooks.playFriend(dmWith));
   $('#password-form').addEventListener('submit', submitPassword);
   $('#signup-code-form').addEventListener('submit', submitSignupCode);
+  $('#login-form').bio.addEventListener('input', updateSignupBioCount);
   $('#signup-code-back').addEventListener('click', () => { showSignupCode(false); $('#login-form').email.focus(); });
   $('#signup-code-resend').addEventListener('click', resendSignupCode);
   $('#go-forgot').addEventListener('click', openForgot);
