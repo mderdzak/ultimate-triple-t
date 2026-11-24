@@ -98,6 +98,8 @@ export const getMessages = (username, before) =>
   request('GET', `/messages/${encodeURIComponent(username)}${before ? `?before=${before}` : ''}`);
 export const sendMessage = (username, text) => request('POST', `/messages/${encodeURIComponent(username)}`, { text });
 export const markRead = (username) => request('POST', `/messages/${encodeURIComponent(username)}/read`, {});
+// Turn down a friend's game invitation (the invitation message's id).
+export const rejectInvite = (username, id) => request('POST', `/messages/${encodeURIComponent(username)}/reject`, { id });
 
 // ---------- live connections ----------
 

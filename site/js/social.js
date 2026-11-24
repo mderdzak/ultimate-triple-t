@@ -16,11 +16,11 @@
 //   joinInvite(code) -> Promise   join a game a friend invited you to
 //   isMyGame(code) -> bool    you're playing that game on this device
 //   openGame(code)           open one of your games, or else the join screen for that game
-//   openReplay(id) -> Promise     open a game from your history
+//   openReplay(id, from) -> Promise   open a game from your history (from: where Back returns to)
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=23';
-import * as push from './push.js?v=11';
-import * as banner from './banner.js?v=6';
+import * as api from './api.js?v=24';
+import * as push from './push.js?v=12';
+import * as banner from './banner.js?v=7';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=7';
 
@@ -136,6 +136,8 @@ function onLive(msg) {
     hooks.changed();
   } else if (msg.type === 'message' && msg.message) {
     onMessage(msg.message);
+  } else if (msg.type === 'message-update' && msg.message) {
+    updateMessage(msg.message); // a game invitation was accepted, turned down or finished
   } else if (msg.type === 'friend-event' && (msg.kind === 'request' || msg.kind === 'accepted')) {
     friendEventToast(msg.kind, String(msg.from));
   } else if (msg.type === 'friend-game' && /^\d{6}$/.test(String(msg.code))) {
@@ -159,6 +161,14 @@ function onMessage(m) {
     return;
   }
   if (!mine) toast(m);
+}
+
+// A message already shown changed (how a game invitation stands): redraw it if it's on screen.
+function updateMessage(m) {
+  const i = dmMessages.findIndex((x) => x.id === m.id);
+  if (screen !== 'dm' || i < 0) return;
+  dmMessages[i] = { ...dmMessages[i], invite: m.invite };
+  renderDm();
 }
 
 // Back to the tab: catch up on messages read meanwhile, and reconnect at once.
@@ -226,7 +236,7 @@ function toast(m) {
     body: m.code ? 'Invited you to a game' : m.text,
     user: friend || { username: m.from },
     onOpen: () => openDm(m.from),
-    action: m.code ? { label: 'Join', onClick: () => hooks.joinInvite(m.code).catch((err) => openDm(m.from, inviteError(err))) } : null,
+    action: m.code ? { label: 'Accept', onClick: () => hooks.joinInvite(m.code).catch((err) => openDm(m.from, inviteError(err))) } : null,
   });
 }
 
@@ -1251,15 +1261,7 @@ function renderDm(scrollToEnd = false) {
     text.title = at.toLocaleString();
     if (m.code) {
       text.textContent = mine ? `You invited ${dmWith} to a game` : `${m.from} invited you to a game`;
-      if (hooks.isMyGame(m.code)) {
-        text.append(button('Open', false, () => hooks.openGame(m.code)));
-      } else if (!mine) {
-        const join = button('Join', true, async () => {
-          $('#dm-error').textContent = '';
-          try { await hooks.joinInvite(m.code); } catch (err) { $('#dm-error').textContent = inviteError(err); }
-        });
-        text.append(join);
-      }
+      text.append(inviteActions(m, mine));
     } else {
       text.textContent = m.text;
     }
@@ -1267,6 +1269,64 @@ function renderDm(scrollToEnd = false) {
     log.append(li);
   });
   if (scrollToEnd || nearBottom || waiting.length) log.scrollTop = log.scrollHeight;
+}
+
+// The buttons on a game invitation, from where it stands (m.invite.status, kept by the server):
+//   waiting     the invited friend gets a green Accept and a red Reject; whoever sent it gets
+//               Open (if the game is on this device), or "Waiting"
+//   rejected    "Rejected", in red
+//   playing     a black Continue, back to the game
+//   finished    "You won!" in green, "You lost!" in red, or "Draw": opens the finished game
+//   cancelled   closed before the friend joined; unfinished: deleted before it ended
+function inviteActions(m, mine) {
+  const invite = m.invite || { status: 'waiting' };
+  const box = document.createElement('span');
+  box.className = 'invite-actions';
+  const tag = (label, kind) => {
+    const s = document.createElement('span');
+    s.className = `invite-tag${kind ? ` invite-tag-${kind}` : ''}`;
+    s.textContent = label;
+    return s;
+  };
+  const coloured = (b, kind) => { b.classList.remove('btn-primary'); b.classList.add(`btn-${kind}`); return b; };
+  const showError = (err) => { $('#dm-error').textContent = inviteError(err); };
+  const myName = me ? me.username.toLowerCase() : '';
+
+  if (invite.status === 'waiting' && !mine) {
+    box.append(
+      coloured(button('Accept', false, async () => {
+        $('#dm-error').textContent = '';
+        try { await hooks.joinInvite(m.code); } catch (err) { showError(err); }
+      }), 'ok'),
+      coloured(button('Reject', false, async () => {
+        $('#dm-error').textContent = '';
+        const name = dmWith;
+        try {
+          const { message } = await api.rejectInvite(name, m.id);
+          if (dmWith === name) updateMessage(message);
+        } catch (err) { showError(err); }
+      }), 'bad'),
+    );
+  } else if (invite.status === 'waiting') {
+    box.append(hooks.isMyGame(m.code) ? button('Open', false, () => hooks.openGame(m.code)) : tag('Waiting'));
+  } else if (invite.status === 'rejected') {
+    box.append(tag('Rejected', 'bad'));
+  } else if (invite.status === 'playing') {
+    box.append(button('Continue', true, () => hooks.openGame(m.code)));
+  } else if (invite.status === 'finished') {
+    const won = invite.winner && invite.winner !== 'draw' && invite.winner.toLowerCase() === myName;
+    const label = invite.winner === 'draw' ? 'Draw' : won ? 'You won!' : 'You lost!';
+    const kind = invite.winner === 'draw' ? null : won ? 'ok' : 'bad';
+    if (invite.gameId) {
+      const b = button(label, false, () => hooks.openReplay(invite.gameId, `dm:${dmWith}`).catch(showError));
+      box.append(kind ? coloured(b, kind) : b);
+    } else {
+      box.append(tag(label, kind));
+    }
+  } else {
+    box.append(tag(invite.status === 'unfinished' ? 'Not finished' : 'Cancelled'));
+  }
+  return box;
 }
 
 function dayLabel(d) {

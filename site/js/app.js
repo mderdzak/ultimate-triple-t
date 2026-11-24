@@ -1,10 +1,10 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=23'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=29';
+import * as api from './api.js?v=24'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=30';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
-import * as banner from './banner.js?v=6';
+import * as banner from './banner.js?v=7';
 import { avatarEl } from './avatars.js?v=3';
 import { isCreator } from './rules.js?v=7';
 import { markSvg, strikeSvg } from './marks.js?v=2';
@@ -616,6 +616,7 @@ function gameSummary(g) {
   const me = g.session.role;
   const them = opponentRole(g);
   const name = s.players[them].name || s.players[them].reservedFor || 'your friend';
+  if (s.status === 'gone' && s.declined) return { text: `${name} declined your invitation`, kind: 'over' };
   if (s.status === 'gone') return { text: s.players[them].joined ? `${name} left, so you won` : 'This game was closed', kind: 'over' };
   if (s.status === 'finished') {
     if (s.forfeitedBy) return { text: s.forfeitedBy === me ? 'You left, so you lost' : `${name} left, so you won`, kind: 'over' };
@@ -981,6 +982,7 @@ function statusText(me, them, myTurn) {
   const { session, state, pending } = cur;
   if (session.watching) return watchStatusText();
   const themName = state.players[them].name || state.players[them].reservedFor || 'your friend';
+  if (state.status === 'gone' && state.declined) return `${themName} declined your invitation.`;
   if (state.status === 'gone' && !state.players[them].joined) return 'This game was closed.';
   if (state.status === 'gone') return `${themName} left the game, so you won. The game and chat were deleted.`;
   if (state.status === 'finished') {
@@ -1403,6 +1405,8 @@ $('#replay-slider').addEventListener('input', (e) => stepReplay(Number(e.target.
 $('#replay-back').addEventListener('click', () => {
   const from = replay?.from || 'account';
   replay = null;
+  // 'dm:<username>': opened from a game invitation in that conversation.
+  if (from.startsWith('dm:')) { social.openDmSoon(from.slice(3)); return; }
   show(from === 'game' && cur ? 'game' : from === 'game' ? 'home' : from);
 });
 

@@ -70,6 +70,8 @@
 //   GET    /messages/:name?before=<id>             -> { messages, hasMore }
 //   POST   /messages/:name { text }                -> { message }
 //   POST   /messages/:name/read
+//   POST   /messages/:name/reject { id }           turn down their game invitation (message id): the
+//                                                   game is closed, and its host's page says so
 // WebSockets (tokens go in the Sec-WebSocket-Protocol header as "utt.v1, utt.token.<token>", never in
 // the URL; older pages' ?token= still works):
 //   /games/:code/live                 a player (game token). Gets { type: 'sync', state, chat, spectators } on connecting, then
@@ -208,6 +210,8 @@ async function route(request, url, parts, env, ip) {
           await game(env, code).leave(result.token);
           return sent;
         }
+        // The game keeps the invitation's id, to tell it when the friend joins and how it ended.
+        await game(env, code).linkInvite(sent.message.id);
       }
       return result;
     }
@@ -296,6 +300,12 @@ async function accountRoute(request, url, parts, env, ip) {
     if (parts.length === 2 && method === 'GET') return a.messages(token, name, url.searchParams.get('before'));
     if (parts.length === 2 && method === 'POST') return a.sendMessage(token, name, (await readJson(request)).text);
     if (parts.length === 3 && third === 'read' && method === 'POST') return a.markRead(token, name);
+    if (parts.length === 3 && third === 'reject' && method === 'POST') {
+      const result = await a.rejectInvite(token, name, (await readJson(request)).id);
+      if (result.error) return result;
+      await game(env, result.code).declined(result.by);
+      return { message: result.message };
+    }
   }
   return fail(404, 'Not found');
 }
@@ -385,6 +395,32 @@ export class Game extends DurableObject {
     return { state: publicState(this.game) };
   }
 
+  // A game for a friend: the invitation message it belongs to (accounts.js), told as it goes.
+  async linkInvite(id) {
+    if (!this.game) return;
+    this.game.inviteId = id;
+    await this.save();
+    if (this.game.status !== 'active') return; // over already (recordResult missed the id): leave it
+    if (this.game.players[otherRole(this.game.host)].tokenHash) this.tellInvite({ status: 'playing' }); // joined already
+  }
+
+  tellInvite(change) {
+    const id = this.game?.inviteId;
+    if (!id) return;
+    this.ctx.waitUntil(accounts(this.env).inviteUpdate(id, change).catch((err) => console.error('invitation update failed', err)));
+  }
+
+  // The invited friend turned the invitation down: the host's page is told, then the game goes.
+  async declined(username) {
+    const g = this.game;
+    if (!g || g.status !== 'active') return;
+    const guest = g.players[otherRole(g.host)];
+    if (guest.tokenHash || String(guest.reservedFor || '').toLowerCase() !== String(username).toLowerCase()) return;
+    g.declined = true;
+    this.broadcast({ type: 'state', state: publicState(g) });
+    await this.purge();
+  }
+
   // user: the joiner's account ({ username, rating }) if signed in. device: see the routes above.
   async join(name, user = null, device = null) {
     if (!this.game) return fail(404, 'No game with that code');
@@ -438,6 +474,7 @@ export class Game extends DurableObject {
     if (isRated(g) && g.players.X.user && g.players.O.user) g.stakes = eloStakes(g.players.X.rating, g.players.O.rating);
     this.touch();
     await this.save();
+    this.tellInvite({ status: 'playing' });
     this.broadcast({ type: 'state', state: publicState(g) });
     await this.afterChange();
     return { token, role: joinedAs, state: publicState(g) };
@@ -659,6 +696,7 @@ export class Game extends DurableObject {
         stakes: g.stakes || null,
         moves: g.moves,
         startedAt: g.createdAt,
+        inviteId: g.inviteId || null,
       });
       g.ratingChange = result.ratingChange;
       g.historyId = result.id;
@@ -733,6 +771,10 @@ export class Game extends DurableObject {
 
   // Delete everything this game stored and close every socket.
   async purge() {
+    // Deleted without an end (a finished game's invitation already says how it went).
+    if (this.game && this.game.status === 'active' && !this.game.declined) {
+      this.tellInvite({ status: this.game.players[otherRole(this.game.host)].tokenHash ? 'unfinished' : 'cancelled' });
+    }
     this.lastCode = this.game && this.game.code;
     for (const ws of this.ctx.getWebSockets()) {
       try { ws.close(GONE, 'This game has ended'); } catch {}
@@ -902,12 +944,13 @@ function publicState(g) {
   copy.unratedReason = g.unratedReason || null; // 'short': ended before minRatedMoves, so not rated
   copy.minRatedMoves = MIN_RATED_MOVES;
   copy.ratingChange = g.ratingChange || null;
+  copy.declined = Boolean(g.declined); // the invited friend turned it down (the game is then closed)
   return copy;
 }
 
 function stripServerFields(g) {
   const { lastActivity, hostSeenAt, ratingRecorded, resultRecorded, ratingChange, stakes, drawOffer, drawOfferedAt, historyId,
-    ratedCapped, unratedReason, ...rest } = structuredClone(g);
+    ratedCapped, unratedReason, inviteId, ...rest } = structuredClone(g);
   return rest;
 }
 
