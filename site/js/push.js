@@ -3,7 +3,7 @@
 //
 // On iPhone and iPad, web pages can only show notifications once they're added to the Home Screen
 // and opened from there (iOS 16.4 or later).
-import * as api from './api.js?v=24';
+import * as api from './api.js?v=25';
 
 export const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 export const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

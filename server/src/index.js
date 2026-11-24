@@ -29,6 +29,9 @@
 //                               name: required from a player who isn't logged in (a logged-in player
 //                               always plays under their username, and anything sent is ignored). device: a random id the page keeps, so a
 //                               game can't be joined from the device that started it (playing yourself)
+//   POST   /games/:code/resume (signed in)            -> { token, role, state }   a player's own game on another
+//                               device: the account playing it gets a new token for this device (the
+//                               old devices keep theirs)
 //   DELETE /games/:code        { token }               -> { deleted: true }   (a player leaving: a forfeit if both are in)
 //   GET    /lobby                                      -> { open: [...], live: [...] }
 //   POST   /games  with { friend: username } (signed in)   a private game only that friend can join;
@@ -117,6 +120,7 @@ const MAX_BODY_BYTES = 16 * 1024;
 const MAX_SOCKET_MESSAGE = 2048;      // a move, a chat line or a draw answer is far smaller
 const MIN_RATED_MOVES = 4;            // a game left or drawn by agreement before this isn't rated
 
+const MAX_DEVICE_TOKENS = 8;          // other devices a signed-in player has opened their game on (resume)
 const FINISHED_KEEP_MS = 30 * 1000;
 const OPEN_GAME_TTL_MS = 30 * 60 * 1000;
 const IDLE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -222,7 +226,7 @@ async function route(request, url, parts, env, ip) {
   if (!/^\d{6}$/.test(code || '')) return fail(400, 'Game codes are 6 digits');
   // Looking games up by code is limited per address, so nobody can try codes until they find
   // someone's private game.
-  if (method === 'GET' || (parts.length === 3 && parts[2] === 'join')) {
+  if (method === 'GET' || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'resume'))) {
     if (!(await guard(env).hit('game-lookup', ip))) return tooMany();
   }
   const stub = game(env, code);
@@ -231,6 +235,10 @@ async function route(request, url, parts, env, ip) {
   if (parts.length === 3 && parts[2] === 'join' && request.method === 'POST') {
     const body = await readJson(request);
     return stub.join(body.name, user, body.device);
+  }
+  if (parts.length === 3 && parts[2] === 'resume' && request.method === 'POST') {
+    if (!user) return fail(401, 'Log in to open your game here');
+    return stub.resume(user);
   }
   return fail(404, 'Not found');
 }
@@ -478,6 +486,21 @@ export class Game extends DurableObject {
     this.broadcast({ type: 'state', state: publicState(g) });
     await this.afterChange();
     return { token, role: joinedAs, state: publicState(g) };
+  }
+
+  // A signed-in player opening their game on another device (a phone and a computer, say): a new
+  // token for this device. Each device keeps its own; up to MAX_DEVICE_TOKENS per player.
+  async resume(user) {
+    if (!this.game) return fail(404, 'This game has ended');
+    const g = this.game;
+    const role = ['X', 'O'].find((r) => g.players[r].tokenHash && g.players[r].user
+      && g.players[r].user.toLowerCase() === String(user.username).toLowerCase());
+    if (!role) return fail(403, "You aren't playing in this game");
+    const token = randomToken();
+    const p = g.players[role];
+    p.moreTokens = [...(p.moreTokens || []), await sha256(token)].slice(-MAX_DEVICE_TOKENS);
+    await this.save();
+    return { token, role, state: publicState(g) };
   }
 
   // Random sides came out the other way: the host becomes O and the joiner X. Only possible before
@@ -971,8 +994,10 @@ function isRated(g) {
 async function roleForToken(g, token) {
   if (typeof token !== 'string' || !token) return null;
   const hash = await sha256(token);
-  if (hash === g.players.X.tokenHash) return 'X';
-  if (hash === g.players.O.tokenHash) return 'O';
+  for (const role of ['X', 'O']) {
+    const p = g.players[role];
+    if (p.tokenHash && (hash === p.tokenHash || (p.moreTokens || []).includes(hash))) return role;
+  }
   return null;
 }
 
