@@ -59,6 +59,8 @@
 // the background, a locked phone) keeps its connection for a while, so "connected" isn't
 // "showing the app": each connection remembers whether its page is visible, and one that has
 // stopped pinging no longer counts (lookingAt).
+// The same goes for "online" in friends lists: a friend is online while they're looking at the
+// app on some device (presenceChanged), not just while a page of theirs is connected.
 //
 // Ratings are Elo (see rating.js): everyone starts at 1200, and an upset moves more points than an
 // expected result.
@@ -96,6 +98,7 @@ const MAX_BLOCKS = 500;
 const LEADERBOARD_SIZE = 25;
 const RATED_PER_PAIR_PER_DAY = 5;        // more rated games than this between two players: unrated
 const CLEANUP_EVERY_MS = 6 * HOUR;
+const PRESENCE_CHECK_MS = 60 * 1000;  // while anyone is online, how often it's checked again
 const MAX_PUSH_DEVICES = 10;             // per player; the oldest are dropped
 const PUSH_SUBJECT = 'https://ultimate-ttt.mkoinvent.com'; // who push services can contact about our pushes
 const CODE_TTL_MS = 15 * MINUTE;         // an emailed code works this long...
@@ -220,6 +223,7 @@ export class Accounts extends DurableObject {
     }
     this.ipKey = this.row("SELECT value FROM meta WHERE key = 'ipKey'").value;
     this.bursts = new Map(); // short rate limits, in memory: key -> times
+    this.shownOnline = new Map(); // id -> true: friends were last told they're online (presenceChanged)
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
       if (this.checkInvitesSoon) await ctx.storage.setAlarm(Date.now() + 1000);
@@ -233,15 +237,22 @@ export class Accounts extends DurableObject {
   }
 
   // Housekeeping every few hours: forget expired sign-ins and old rate-limit counters.
+  // The same alarm also checks who's online every minute while anyone is (checkPresence).
   async alarm() {
     const now = Date.now();
-    this.sql.exec('DELETE FROM sessions WHERE used < ? OR created < ?', now - SESSION_IDLE_MS, now - SESSION_MAX_MS);
-    this.sql.exec('DELETE FROM limits WHERE at < ?', now - DAY);
-    this.sql.exec('DELETE FROM push_subs WHERE session NOT IN (SELECT hash FROM sessions)');
-    this.sql.exec('DELETE FROM codes WHERE expires < ?', now);
-    this.sql.exec('DELETE FROM push_gone WHERE at < ?', now - 60 * DAY);
-    const more = await this.checkOldInvites();
-    await this.ctx.storage.setAlarm(more ? now + 1000 : now + CLEANUP_EVERY_MS);
+    let cleanupAt = Number(this.row("SELECT value FROM meta WHERE key = 'cleanupAt'")?.value) || 0;
+    if (now >= cleanupAt) {
+      this.sql.exec('DELETE FROM sessions WHERE used < ? OR created < ?', now - SESSION_IDLE_MS, now - SESSION_MAX_MS);
+      this.sql.exec('DELETE FROM limits WHERE at < ?', now - DAY);
+      this.sql.exec('DELETE FROM push_subs WHERE session NOT IN (SELECT hash FROM sessions)');
+      this.sql.exec('DELETE FROM codes WHERE expires < ?', now);
+      this.sql.exec('DELETE FROM push_gone WHERE at < ?', now - 60 * DAY);
+      const more = await this.checkOldInvites();
+      cleanupAt = more ? now + 1000 : now + CLEANUP_EVERY_MS;
+      this.sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('cleanupAt', ?)", String(cleanupAt));
+    }
+    const anyoneOnline = this.checkPresence();
+    await this.ctx.storage.setAlarm(anyoneOnline ? Math.min(cleanupAt, now + PRESENCE_CHECK_MS) : cleanupAt);
   }
 
   // ---------- signing up, in and out ----------
@@ -1145,7 +1156,7 @@ export class Accounts extends DurableObject {
       tag: `lobby-${id}`,
     };
     await Promise.all(this.friendIds(id).map((f) => {
-      if (this.online(f)) this.push(f, { type: 'friend-game', from: name, code: String(code) });
+      if (this.connected(f)) this.push(f, { type: 'friend-game', from: name, code: String(code) });
       return this.notify(f, data);
     }));
   }
@@ -1172,7 +1183,7 @@ export class Accounts extends DurableObject {
     const key = `friendnote:${kind}:${fromId}:${to}`;
     if (!this.allowed(key, [1, HOUR])) return;
     this.count(key);
-    if (this.online(to)) this.push(to, { type: 'friend-event', kind, from });
+    if (this.connected(to)) this.push(to, { type: 'friend-event', kind, from });
     this.ctx.waitUntil(this.notify(to, kind === 'request'
       ? { title: `${from} wants to be friends`, body: 'Tap to accept or decline.', url: './?friends=1', tag: `friend-${fromId}` }
       : { title: `${from} accepted your friend request`, body: 'You can message them and invite them to games now.', url: `./?dm=${encodeURIComponent(from)}`, tag: `friend-${fromId}` }));
@@ -1263,14 +1274,13 @@ export class Accounts extends DurableObject {
       server.close(4401, 'Not signed in');
       return upgradeResponse(request, client);
     }
-    const wasOnline = this.online(me);
     this.ctx.acceptWebSocket(server, [me]);
     // session: which sign-in (so which device) this page is, to match it to that device's
     // notifications (push_subs.session).
     server.serializeAttachment({ user: me, since: Date.now(), session: await sha256(token) });
     server.send(JSON.stringify({ type: 'me', user: this.profileUser(me) }));
     server.send(JSON.stringify({ type: 'friends', ...this.friendList(me) }));
-    if (!wasOnline) for (const f of this.friendIds(me)) this.pushFriends(f);
+    this.presenceChanged(me); // (the page says straight away if it's hidden, which is checked again)
     return upgradeResponse(request, client);
   }
 
@@ -1281,13 +1291,15 @@ export class Accounts extends DurableObject {
     let msg;
     try { msg = JSON.parse(message); } catch { return; }
     if (msg && msg.type === 'presence') {
-      ws.serializeAttachment({ ...(ws.deserializeAttachment() || {}), visible: msg.visible !== false, since: Date.now() });
+      const att = ws.deserializeAttachment() || {};
+      ws.serializeAttachment({ ...att, visible: msg.visible !== false, since: Date.now() });
+      if (att.user) this.presenceChanged(att.user);
       return;
     }
     if (!msg || msg.type !== 'typing' || typeof msg.to !== 'string') return;
     const me = (ws.deserializeAttachment() || {}).user;
     const to = msg.to.toLowerCase();
-    if (!me || to === me || !this.online(to) || !this.burst(`typing:${me}`, BURSTS.typing)) return;
+    if (!me || to === me || !this.connected(to) || !this.burst(`typing:${me}`, BURSTS.typing)) return;
     if (!this.areFriends(me, to) || this.blockedBetween(me, to)) return;
     const from = this.publicUser(me)?.username;
     if (from) this.push(to, { type: 'typing', from, typing: msg.typing !== false });
@@ -1304,12 +1316,50 @@ export class Accounts extends DurableObject {
 
   socketGone(ws) {
     const me = (ws.deserializeAttachment() || {}).user;
-    if (!me || this.online(me, ws)) return;
-    for (const f of this.friendIds(me)) this.pushFriends(f);
+    if (me) this.presenceChanged(me, ws);
   }
 
+  // Online, as friends see it: looking at the app right now on some device. A page that's open
+  // but hidden (another tab, the app in the background, a locked phone) doesn't count, nor one
+  // that has stopped pinging (a phone or computer that went to sleep): see lookingAt.
   online(id, leaving = null) {
+    return this.ctx.getWebSockets(id).some((ws) => ws !== leaving && lookingAt(this.ctx, ws));
+  }
+
+  // Has any page open with a live connection (shown or not): it can be sent updates.
+  connected(id, leaving = null) {
     return this.ctx.getWebSockets(id).some((ws) => ws !== leaving && ws.readyState === WebSocket.OPEN);
+  }
+
+  // Someone opened or closed the app, or it was shown or hidden: if that changed whether they're
+  // online, their friends' lists are updated. (shownOnline: what friends were last told; it's
+  // forgotten when this object sleeps, so the first check after that tells them again.)
+  presenceChanged(id, leaving = null) {
+    const on = this.online(id, leaving);
+    if (this.shownOnline.get(id) === on) return;
+    if (on) this.shownOnline.set(id, true);
+    else this.shownOnline.delete(id);
+    for (const f of this.friendIds(id)) this.pushFriends(f);
+    if (on) this.ctx.waitUntil(this.checkPresenceSoon());
+  }
+
+  // A device that goes to sleep without a word stops pinging, and stops counting as online a
+  // minute or so later, but nothing happens then to tell its friends. So while anyone is online,
+  // their status is checked again every PRESENCE_CHECK_MS (the alarm).
+  async checkPresenceSoon() {
+    const due = Date.now() + PRESENCE_CHECK_MS;
+    const set = await this.ctx.storage.getAlarm();
+    if (!set || set > due) await this.ctx.storage.setAlarm(due);
+  }
+
+  checkPresence() {
+    const ids = new Set(this.shownOnline.keys());
+    for (const ws of this.ctx.getWebSockets()) {
+      const id = (ws.deserializeAttachment() || {}).user;
+      if (id) ids.add(id);
+    }
+    for (const id of ids) this.presenceChanged(id);
+    return this.shownOnline.size > 0;
   }
 
 
@@ -1321,7 +1371,7 @@ export class Accounts extends DurableObject {
   }
 
   pushFriends(id) {
-    if (!this.online(id) || !this.publicUser(id)) return;
+    if (!this.connected(id) || !this.publicUser(id)) return;
     this.push(id, { type: 'friends', ...this.friendList(id) });
   }
 
