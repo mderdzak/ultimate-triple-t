@@ -1,22 +1,9 @@
 # Notes for Claude
 
-## Every update gets a "What's new" entry
+## No "What's new" pop-up
 
-The owner wants a pop-up after every update listing what it added, so players (and the owner)
-know they're on the latest version. Whenever you open a pull request that changes anything a
-player can see or use, in the same pull request:
-
-1. Add an entry at the **top** of `RELEASES` in `site/js/whatsnew.js`:
-   - `id`: today's date, `'YYYY-MM-DD'`; if an entry with that date already exists, add `.2`,
-     `.3`... (`'2026-11-22.2'`). Never reuse an id: the id is what makes the pop-up show again.
-   - `date`: today's date, `'YYYY-MM-DD'`.
-   - `items`: one `[title, description]` pair per new feature or visible fix, in plain words a
-     player understands (no file names, no code). Short title, one or two sentences.
-2. Bump the `?v=` on the `whatsnew.js` import in `site/js/app.js`, and the `?v=` on
-   `js/app.js` in `site/index.html` (and on any other file you changed), so installed apps
-   fetch the new version instead of a cached one.
-
-Changes players can't see (server-only refactors, docs, tests) don't need an entry.
+The owner removed the "What's new" pop-up and the "What's new" link in the footer. Don't add
+them back, or any other update notes players see, unless the owner asks.
 
 ## Always merge
 
