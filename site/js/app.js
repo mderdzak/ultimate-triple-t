@@ -1,12 +1,13 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=21'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=21';
+import * as social from './social.js?v=22';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
-import { initWhatsNew } from './whatsnew.js?v=21';
+import { initWhatsNew } from './whatsnew.js?v=22';
 import { initUpdateCheck } from './update-check.js?v=1';
 import * as banner from './banner.js?v=4';
 import { avatarEl } from './avatars.js?v=3';
+import { isCreator } from './rules.js?v=5';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
 
@@ -866,6 +867,7 @@ function render(still = false) {
     el.querySelector('.pname').replaceChildren();
     if (state.players[role].account) el.querySelector('.pname').append(avatarEl({ username: state.players[role].name, avatar: state.players[role].avatar }, '22px'), ' ');
     el.querySelector('.pname').append(seatName(state, role));
+    if (state.players[role].account && isCreator(state.players[role].name)) el.querySelector('.pname').append(' ', social.creatorTag());
     el.classList.toggle('empty-seat', !state.players[role].joined);
     if (state.players[role].rating != null) el.querySelector('.pname').append(' ', ratingPill(state.players[role].rating));
     if (role === me) {
@@ -1350,6 +1352,7 @@ function renderReplay(still = false) {
     const el = $(`#replay-${role}`);
     const name = el.querySelector('.pname');
     name.textContent = game[role].name;
+    if (game[role].rating != null && isCreator(game[role].name)) name.append(' ', social.creatorTag());
     if (game[role].rating != null) name.append(' ', ratingPill(game[role].rating));
     if (role === me) {
       const you = document.createElement('span');
@@ -1788,7 +1791,7 @@ async function loadLeaderboard() {
       name.textContent = u.username;
       const meta = document.createElement('div');
       meta.className = 'meta';
-      meta.textContent = `${u.wins} W · ${u.losses} L · ${u.draws} D`;
+      meta.textContent = `${social.creatorPrefix(u.username)}${u.wins} W · ${u.losses} L · ${u.draws} D`;
       info.append(name, meta);
       const rating = document.createElement('span');
       rating.className = 'leader-rating';

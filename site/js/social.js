@@ -22,7 +22,7 @@ import * as api from './api.js?v=21';
 import * as push from './push.js?v=9';
 import * as banner from './banner.js?v=4';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
-import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail } from './rules.js?v=4';
+import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator } from './rules.js?v=5';
 
 const AUTH_KEY = 'utt-auth';
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
@@ -682,6 +682,19 @@ function addEmailNow() {
   $('#email-form').email.focus();
 }
 
+// ---------- the site's creator ----------
+
+// A small, quiet "site creator" label shown next to the creator's name (search, games).
+export function creatorTag() {
+  const s = document.createElement('span');
+  s.className = 'creator-tag';
+  s.textContent = 'site creator';
+  return s;
+}
+
+// "site creator · " at the start of a line under the creator's name, else nothing.
+export const creatorPrefix = (name) => (isCreator(name) ? 'site creator · ' : '');
+
 // ---------- friends ----------
 
 function friendsItem({ user: u, name, online, meta, buttons, onOpen, typing = false }) {
@@ -742,7 +755,7 @@ function renderFriends() {
     reqs.append(friendsItem({
       user: u,
       name: u.username,
-      meta: `${u.rating} · wants to be friends`,
+      meta: `${creatorPrefix(u.username)}${u.rating} · wants to be friends`,
       buttons: [
         button('Decline', false, () => friendAction(() => api.removeFriend(u.username))),
         button('Accept', true, () => friendAction(() => api.addFriend(u.username))),
@@ -753,7 +766,7 @@ function renderFriends() {
     reqs.append(friendsItem({
       user: u,
       name: u.username,
-      meta: 'Waiting for them to accept',
+      meta: `${creatorPrefix(u.username)}Waiting for them to accept`,
       buttons: [button('Cancel', false, () => friendAction(() => api.removeFriend(u.username)))],
     }));
   }
@@ -766,7 +779,7 @@ function renderFriends() {
       user: f,
       name: f.username,
       online: f.online,
-      meta: isTyping(f.username) ? `${f.rating} · typing…` : `${f.rating} · ${f.online ? 'online' : 'offline'}`,
+      meta: creatorPrefix(f.username) + (isTyping(f.username) ? `${f.rating} · typing…` : `${f.rating} · ${f.online ? 'online' : 'offline'}`),
       typing: isTyping(f.username),
       onOpen: () => openDm(f.username),
       buttons: [
@@ -787,7 +800,7 @@ function renderFriends() {
     blockedList.append(friendsItem({
       user: u,
       name: u.username,
-      meta: 'Blocked',
+      meta: `${creatorPrefix(u.username)}Blocked`,
       buttons: [button('Unblock', false, () => friendAction(() => api.unblockUser(u.username)))],
     }));
   }
@@ -891,6 +904,7 @@ function renderSearch(message = '') {
     const typed = document.createElement('strong');
     typed.textContent = u.username.slice(0, searchQuery.length);
     name.append(typed, u.username.slice(searchQuery.length));
+    if (isCreator(u.username)) name.append(' ', creatorTag());
     const rating = document.createElement('span');
     rating.className = 'rating-pill';
     rating.textContent = u.rating;
@@ -1011,7 +1025,7 @@ function renderDmHead() {
   meta.textContent = '';
   const dot = document.createElement('span');
   dot.className = `presence${f.online ? ' online' : ''}`;
-  meta.append(dot, `${f.online ? 'Online' : 'Offline'} · rating ${f.rating} · ${record(f)}`);
+  meta.append(dot, `${isCreator(f.username) ? 'Site creator · ' : ''}${f.online ? 'Online' : 'Offline'} · rating ${f.rating} · ${record(f)}`);
 }
 
 function renderDm(scrollToEnd = false) {
@@ -1142,6 +1156,7 @@ async function removeDmFriend() {
 function renderAccount() {
   if (!me) return;
   $('#account-name').textContent = me.username;
+  $('#account-creator').hidden = !isCreator(me.username);
   $('#account-avatar').replaceChildren(avatarEl(me, '64px'));
   renderAvatarPicker();
   const box = $('#account-stats');

@@ -21,7 +21,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=55">
+  <link rel="stylesheet" href="css/style.css?v=56">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -428,7 +428,10 @@
     <section class="screen" id="screen-account" hidden>
       <div class="account-head">
         <span id="account-avatar"></span>
-        <h2 id="account-name"></h2>
+        <div class="account-title">
+          <h2 id="account-name"></h2>
+          <p class="creator-note" id="account-creator" hidden>You made this site</p>
+        </div>
       </div>
       <div class="stats" id="account-stats"></div>
       <section class="avatar-card" aria-labelledby="avatar-heading">
@@ -593,6 +596,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=61"></script>
+  <script type="module" src="js/app.js?v=62"></script>
 </body>
 </html>

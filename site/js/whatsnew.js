@@ -9,6 +9,14 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-24',
+    date: '2026-11-24',
+    items: [
+      ['A hello from the creator', 'New accounts get a friend request from derdzakistan, who made this site. Accept it to play or message them, or decline it like any other request.'],
+      ['Site creator label', 'derdzakistan now has a small "site creator" note by their name in friends, search, messages, games and Top players.'],
+    ],
+  },
+  {
     // Everything from 22 and 23 Nov 2026 in one list; "Updated 23 Nov 2026" at the bottom shows all
     // of it. Each update that adds to it gets a new id, so the pop-up shows again once.
     id: '2026-11-23.18',
