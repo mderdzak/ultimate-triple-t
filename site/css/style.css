@@ -126,7 +126,12 @@ h2 { margin: 0 0 16px; font-size: 22px; }
   color: var(--ink);
   cursor: pointer;
 }
-.btn:hover:not(:disabled) { transform: translateY(-1px); }
+/* Buttons lift slightly under a mouse. Only with a real mouse: on a touchscreen the last button
+   tapped keeps its "hover" look, and the lift pushed the top buttons up into the strip at the top
+   of the installed app. */
+@media (hover: hover) {
+  .btn:hover:not(:disabled) { transform: translateY(-1px); }
+}
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .btn-primary { background: var(--primary); color: var(--primary-ink); }
 .btn-big { padding: 18px; font-size: 18px; flex: 1; }
@@ -1365,7 +1370,7 @@ button.search-action { font: inherit; font-size: 13px; font-weight: 600; cursor:
   cursor: pointer;
   transition: transform 0.15s;
 }
-.avatar-choice:hover { transform: translateY(-1px); }
+@media (hover: hover) { .avatar-choice:hover { transform: translateY(-1px); } }
 .avatar-choice[aria-checked="true"] { box-shadow: 0 0 0 2.5px var(--ink); }
 .avatar-choice:focus-visible { outline: 2px solid var(--play); outline-offset: 3px; }
 
@@ -1557,7 +1562,7 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 .my-game-open:focus-visible { outline: 2px solid var(--play); outline-offset: 2px; }
 .my-game-open:disabled { cursor: default; opacity: .6; }
 .my-game-open .btn { flex: none; white-space: nowrap; }
-.my-game-open:hover:not(:disabled) .btn { transform: translateY(-1px); }
+@media (hover: hover) { .my-game-open:hover:not(:disabled) .btn { transform: translateY(-1px); } }
 .my-game-info { display: grid; flex: 1; min-width: 0; }
 .my-game-info .lobby-names { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .my-game-info .lobby-names .avatar { vertical-align: middle; margin: -3px 0 -2px; }
@@ -1677,13 +1682,15 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
       The strip reaches all the way down to where the page starts, so anything scrolled up goes
       behind solid colour rather than into the blur, even if iOS blurs anyway.
    2. The page starts lower (--app-top), below the blurred band, and so do the pop-up at the top
-      and the chat panel that stays put while you scroll on wide screens.
+      and the chat panel that stays put while you scroll on wide screens. A clear gap
+      (--app-gap) is left between the strip and the page, so nothing at the top of the page can
+      ever touch the strip, even if it moves a little.
    3. Nothing else invisible sits across the top of the screen: the in-app notifications' holder is
       only as wide as a notification and disappears when there's none (iOS was mistaking that
       empty, see-through layer for the bar, which most likely brought the blur back).
    In a browser, none of this applies. */
 .status-backdrop { display: none; }
-.is-app { --app-top: max(44px, calc(env(safe-area-inset-top) + 16px)); }
+.is-app { --app-top: max(44px, calc(env(safe-area-inset-top) + 16px)); --app-gap: 12px; }
 .is-app .status-backdrop {
   display: block;
   position: fixed;
@@ -1694,9 +1701,9 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   background: var(--bg);
   z-index: 2147483645; /* above the page, below pop-ups */
 }
-.is-app .app { padding-top: var(--app-top); }
+.is-app .app { padding-top: calc(var(--app-top) + var(--app-gap)); }
 .is-app .banners { top: var(--app-top); }
-.is-app .side, .is-app .app.in-game .side { top: var(--app-top); }
+.is-app .side, .is-app .app.in-game .side { top: calc(var(--app-top) + var(--app-gap)); }
 
 /* ---------- A phone held sideways ---------- */
 
@@ -1709,7 +1716,7 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   }
   /* No status bar on a phone held sideways, so no blur to keep clear of: the page starts near the
      top as before (the board is sized to fit the screen's height exactly). */
-  .is-app { --app-top: max(10px, env(safe-area-inset-top)); }
+  .is-app { --app-top: max(10px, env(safe-area-inset-top)); --app-gap: 0px; }
   .is-app .status-backdrop { display: none; }
   .masthead { margin-bottom: 12px; row-gap: 6px; }
   .masthead h1 { font-size: 24px; }
