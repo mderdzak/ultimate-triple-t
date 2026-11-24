@@ -55,6 +55,8 @@ export const createGame = (hostName, options = {}) => request('POST', '/games', 
 export const getGame = (code) => request('GET', `/games/${code}`);
 // name: only when you're not logged in (logged in, you always play under your username).
 export const joinGame = (code, name) => request('POST', `/games/${code}/join`, { name, device: deviceId() });
+// Appearance ('light' | 'dark' | 'system'), saved to the account for all my devices.
+export const setTheme = (theme) => request('POST', '/me/theme', { theme });
 // Signed in: carry on one of my games that was started or joined on another device.
 export const resumeGame = (code) => request('POST', `/games/${code}/resume`, {});
 // A player's public profile (404 if there's no such username).

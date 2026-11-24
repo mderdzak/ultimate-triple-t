@@ -1,10 +1,10 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=25'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=32';
+import * as api from './api.js?v=26'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=33';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
-import * as banner from './banner.js?v=8';
+import * as banner from './banner.js?v=9';
 import { avatarEl } from './avatars.js?v=3';
 import { isCreator } from './rules.js?v=7';
 import { markSvg, strikeSvg } from './marks.js?v=2';
@@ -1937,6 +1937,7 @@ social.init({
   isMyGame: (code) => games.has(code),
   openReplay,
   openGame: (code) => openGameFromFriend(code),
+  syncGames,
   changed() {
     updateTitle();
     updateStartForm();
@@ -1988,6 +1989,38 @@ function openGameFromFriend(code) {
     show('join');
     $('#join-form').code.value = code;
     showJoinInvite(code);
+  });
+}
+
+// Every device I'm logged in on has all the games I'm playing. The server sends the list of my
+// games whenever it changes (js/social.js); any this device doesn't have yet are picked up with a
+// key of their own (api.resumeGame) and join the list on the home screen, without changing the
+// screen. Games of mine this device has that the server doesn't list (started before the list
+// existed) are reported once, the same way, so my other devices get them too.
+const syncing = new Set();
+const reported = new Set();
+function syncGames(codes) {
+  resumed.then(async () => {
+    for (const code of codes) {
+      if (games.has(code) || syncing.has(code)) continue;
+      syncing.add(code);
+      try {
+        const { token, role, state: s } = await api.resumeGame(code);
+        if (!games.has(code) && s.status === 'active') track(gameRecord({ code, token, role }, s));
+      } catch {} finally {
+        syncing.delete(code);
+      }
+    }
+    for (const g of [...games.values()]) {
+      const code = g.session.code;
+      if (g.session.watching || codes.includes(code) || reported.has(code)) continue;
+      await Promise.race([g.ready, new Promise((r) => setTimeout(r, 6000))]);
+      const me = social.user()?.username.toLowerCase();
+      const p = g.state?.players?.[g.session.role];
+      if (!me || g.state?.status !== 'active' || !p?.account || String(p.name).toLowerCase() !== me) continue;
+      reported.add(code);
+      api.resumeGame(code).catch(() => {});
+    }
   });
 }
 

@@ -18,9 +18,10 @@
 //   openGame(code)           open one of your games, or else the join screen for that game
 //   openReplay(id, from) -> Promise   open a game from your history (from: where Back returns to)
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=25';
-import * as push from './push.js?v=13';
-import * as banner from './banner.js?v=8';
+//   syncGames(codes)         the games my account is playing on any device: pick up the missing ones
+import * as api from './api.js?v=26';
+import * as push from './push.js?v=14';
+import * as banner from './banner.js?v=9';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=7';
 
@@ -147,8 +148,27 @@ function onLive(msg) {
     setTyping(msg.from, msg.typing !== false);
   } else if (msg.type === 'history') {
     if (screen === 'account') loadHistory(); // a game just finished
+  } else if (msg.type === 'games' && Array.isArray(msg.codes)) {
+    hooks.syncGames(msg.codes.filter((c) => /^\d{6}$/.test(String(c))).map(String));
+  } else if (msg.type === 'settings') {
+    syncTheme(msg.theme);
+  } else if (msg.type === 'email' && typeof msg.email === 'string') {
+    myEmail = msg.email; // changed on another of my devices
+    if (screen === 'settings') renderEmail();
   }
 }
+
+// Appearance, the same on all my devices: another device's choice is applied here. If the
+// account has none saved yet, this device's choice becomes the account's.
+function syncTheme(theme) {
+  const local = window.uttTheme?.mode();
+  if (!local) return;
+  if (theme === 'light' || theme === 'dark' || theme === 'system') window.uttTheme.set(theme);
+  else if (local !== 'system') api.setTheme(local).catch(() => {});
+}
+document.addEventListener('utt-theme-change', (e) => {
+  if (signedIn()) api.setTheme(e.detail).catch(() => {});
+});
 
 function onMessage(m) {
   const mine = m.from.toLowerCase() === me?.username.toLowerCase();

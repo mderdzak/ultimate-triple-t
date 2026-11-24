@@ -59,6 +59,7 @@
 //   GET    /users?search=&after=<username>         -> { users, more } every player A to Z, a page at a time
 //   POST   /me/avatar      { avatar }              -> { user }      (one of site/js/avatars.js)
 //   POST   /me/bio         { bio }                 -> { user }      (up to 100 characters; '' removes it)
+//   POST   /me/theme       { theme }               -> { theme }     ('light' | 'dark' | 'system': on all my devices)
 //   GET    /leaderboard                            -> { users }
 //   GET    /friends                                -> { friends, incoming, outgoing }
 //   POST   /friends        { username }            ask, or accept their request
@@ -238,7 +239,10 @@ async function route(request, url, parts, env, ip) {
   }
   if (parts.length === 3 && parts[2] === 'resume' && request.method === 'POST') {
     if (!user) return fail(401, 'Log in to open your game here');
-    return stub.resume(user);
+    const result = await stub.resume(user);
+    // Gone (or not theirs after all): take it off the list of games their devices pick up.
+    if (result.error) await accounts(env).stoppedPlaying(code, user.username);
+    return result;
   }
   return fail(404, 'Not found');
 }
@@ -298,6 +302,7 @@ async function accountRoute(request, url, parts, env, ip) {
   if (first === 'users' && parts.length === 1 && method === 'GET') return a.search(token, String(url.searchParams.get('search') || '').slice(0, 40), String(url.searchParams.get('after') || '').slice(0, 40));
   if (first === 'me' && second === 'avatar' && method === 'POST' && parts.length === 2) return a.setAvatar(token, (await readJson(request)).avatar);
   if (first === 'me' && second === 'bio' && method === 'POST' && parts.length === 2) return a.setBio(token, (await readJson(request)).bio);
+  if (first === 'me' && second === 'theme' && method === 'POST' && parts.length === 2) return a.setTheme(token, (await readJson(request)).theme);
   if (first === 'leaderboard' && parts.length === 1 && method === 'GET') return a.leaderboard();
   if (first === 'friends') {
     if (parts.length === 1 && method === 'GET') return a.friends(token);
@@ -391,6 +396,7 @@ export class Game extends DurableObject {
     this.chat = [];
     await this.save();
     await this.afterChange();
+    if (user) this.tellPlaying(user.username);
     // A logged-in player waiting in the lobby for anyone: their friends hear about it.
     if (open && user) {
       this.ctx.waitUntil(accounts(this.env).friendWaiting(user.username, code).catch((err) => console.error('lobby notification failed', err)));
@@ -410,6 +416,15 @@ export class Game extends DurableObject {
     await this.save();
     if (this.game.status !== 'active') return; // over already (recordResult missed the id): leave it
     if (this.game.players[otherRole(this.game.host)].tokenHash) this.tellInvite({ status: 'playing' }); // joined already
+  }
+
+  // The account's list of games it's playing (accounts.js), so all its devices have this one.
+  tellPlaying(username) {
+    this.ctx.waitUntil(accounts(this.env).nowPlaying(username, this.game.code).catch((err) => console.error('games list update failed', err)));
+  }
+
+  tellStopped(code) {
+    this.ctx.waitUntil(accounts(this.env).stoppedPlaying(code).catch((err) => console.error('games list update failed', err)));
   }
 
   tellInvite(change) {
@@ -483,6 +498,7 @@ export class Game extends DurableObject {
     this.touch();
     await this.save();
     this.tellInvite({ status: 'playing' });
+    if (user) this.tellPlaying(user.username);
     this.broadcast({ type: 'state', state: publicState(g) });
     await this.afterChange();
     return { token, role: joinedAs, state: publicState(g) };
@@ -500,6 +516,7 @@ export class Game extends DurableObject {
     const p = g.players[role];
     p.moreTokens = [...(p.moreTokens || []), await sha256(token)].slice(-MAX_DEVICE_TOKENS);
     await this.save();
+    this.tellPlaying(p.user); // (games from before the list existed get on it this way)
     return { token, role, state: publicState(g) };
   }
 
@@ -703,6 +720,7 @@ export class Game extends DurableObject {
     const g = this.game;
     if (g.resultRecorded || g.ratingRecorded) return;
     g.resultRecorded = true;
+    if (g.players.X.user || g.players.O.user) this.tellStopped(g.code); // over: off the players' lists
     if (!g.players.X.user && !g.players.O.user) return;
     const p = (role) => ({ user: g.players[role].user, name: g.players[role].name, rating: g.players[role].rating ?? null });
     // Left or agreed a draw before MIN_RATED_MOVES moves: not rated (so two accounts can't trade
@@ -798,6 +816,7 @@ export class Game extends DurableObject {
     if (this.game && this.game.status === 'active' && !this.game.declined) {
       this.tellInvite({ status: this.game.players[otherRole(this.game.host)].tokenHash ? 'unfinished' : 'cancelled' });
     }
+    if (this.game && (this.game.players.X.user || this.game.players.O.user)) this.tellStopped(this.game.code);
     this.lastCode = this.game && this.game.code;
     for (const ws of this.ctx.getWebSockets()) {
       try { ws.close(GONE, 'This game has ended'); } catch {}
