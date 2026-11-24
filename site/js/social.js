@@ -27,6 +27,7 @@ import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailPr
 const AUTH_KEY = 'utt-auth';
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
 const TYPING_SEND_MS = 3000;  // while you type, "I'm typing" is sent again this often
+const SEARCH_VISIBLE = 5;     // players shown at once in the search list (scroll for more)
 
 let hooks = null;
 let token = null;
@@ -1092,6 +1093,18 @@ function renderSearch(message = '', toTop = false) {
     li.addEventListener('click', () => openProfile(u));
     list.append(li);
   });
+  // At most five players show at once; scroll the box for the rest. The height is measured from
+  // the rows themselves, so it stays exactly five whatever the font or screen. (On a short screen
+  // it's still no taller than half of it.)
+  const rows = list.querySelectorAll('.search-result');
+  if (rows.length > SEARCH_VISIBLE) {
+    const last = rows[SEARCH_VISIBLE - 1];
+    const box = getComputedStyle(list);
+    const height = parseFloat(box.borderTopWidth) + last.offsetTop + last.offsetHeight + parseFloat(box.paddingBottom) + parseFloat(box.borderBottomWidth);
+    list.style.maxHeight = `min(${Math.ceil(height)}px, 50vh)`;
+  } else {
+    list.style.maxHeight = '';
+  }
   list.scrollTop = toTop ? 0 : scrolled;
   if (searchActive >= 0) {
     input.setAttribute('aria-activedescendant', `search-result-${searchActive}`);
