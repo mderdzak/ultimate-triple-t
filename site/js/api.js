@@ -82,7 +82,8 @@ export const logoutEverywhere = () => request('POST', '/auth/logout-all', {});
 export const exportData = () => request('GET', '/me/export');
 export const blockUser = (username) => request('POST', '/blocks', { username });
 export const unblockUser = (username) => request('DELETE', `/blocks/${encodeURIComponent(username)}`);
-export const searchUsers = (query) => request('GET', `/users?search=${encodeURIComponent(query)}`);
+// An empty query lists every player A to Z, a page at a time (after: the last username so far).
+export const searchUsers = (query, after = '') => request('GET', `/users?search=${encodeURIComponent(query)}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
 export const setAvatar = (avatar) => request('POST', '/me/avatar', { avatar });
 export const getHistory = (before) => request('GET', `/me/games${before ? `?before=${before}` : ''}`);
 export const getHistoryGame = (id) => request('GET', `/me/games/${id}`);

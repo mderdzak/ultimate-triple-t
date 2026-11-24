@@ -75,6 +75,7 @@ const DAY = 24 * HOUR;
 
 const HISTORY_PAGE = 20;
 const SEARCH_RESULTS = 8;
+const BROWSE_PAGE = 50;                  // players per page in the list shown before anything is typed
 const PBKDF2_ROUNDS = 100000;            // the most Workers allow per call
 const PBKDF2_CHAIN = 6;                  // algo 2: 6 × 100,000 = 600,000 rounds
 const CURRENT_ALGO = 2;
@@ -640,28 +641,43 @@ export class Accounts extends DurableObject {
   // Players whose username starts with `query` (as you type in "Add a friend"), with how each is
   // related to me: 'friend', 'requested' (I asked), 'incoming' (they asked), 'blocked' (I blocked
   // them) or null. Players who blocked me don't show up.
-  async search(token, query) {
+  //
+  // With nothing typed, it's every player but me, A to Z, BROWSE_PAGE at a time (the list the
+  // Friends screen shows before you type). after: the last username of the page before, for the
+  // next page. -> { users, more } (more: there's another page).
+  async search(token, query, after) {
     const me = await this.auth(token);
     if (!me) return unauthorized();
     const q = String(query || '').trim().toLowerCase();
-    if (!q) return { users: [] };
+    if (!q) return this.browse(me, after);
     if (!/^[a-z0-9_]{1,20}$/.test(q)) return { users: [] }; // can't match any username
     if (!this.burst(`search:${me}`, BURSTS.search)) return fail(429, 'Slow down a little');
     // Usernames are a-z, 0-9 and _ in lower case, all below '~' (0x7e): a range scan on the key.
     const rows = this.rows(`SELECT id FROM users WHERE id >= ? AND id < ? AND id != ?
       AND id NOT IN (SELECT blocker FROM blocks WHERE blocked = ?) ORDER BY id LIMIT ?`,
     q, `${q}~`, me, me, SEARCH_RESULTS);
-    const users = rows.map(({ id }) => {
-      let relation = null;
-      if (this.row('SELECT 1 AS yes FROM blocks WHERE blocker = ? AND blocked = ?', me, id)) relation = 'blocked';
-      else {
-        const [a, b] = pair(me, id);
-        const link = this.row('SELECT status, requester FROM friends WHERE a = ? AND b = ?', a, b);
-        if (link) relation = link.status === 'accepted' ? 'friend' : link.requester === me ? 'requested' : 'incoming';
-      }
-      return { ...this.publicUser(id), relation };
-    });
-    return { users };
+    return { users: rows.map(({ id }) => this.searchResult(me, id)) };
+  }
+
+  browse(me, after) {
+    if (!this.burst(`search:${me}`, BURSTS.search)) return fail(429, 'Slow down a little');
+    const from = String(after || '').trim().toLowerCase().slice(0, 20);
+    const rows = this.rows(`SELECT id FROM users WHERE id > ? AND id != ?
+      AND id NOT IN (SELECT blocker FROM blocks WHERE blocked = ?) ORDER BY id LIMIT ?`,
+    from, me, me, BROWSE_PAGE + 1);
+    return { users: rows.slice(0, BROWSE_PAGE).map(({ id }) => this.searchResult(me, id)), more: rows.length > BROWSE_PAGE };
+  }
+
+  // A player in search results, with how they're related to me (see search).
+  searchResult(me, id) {
+    let relation = null;
+    if (this.row('SELECT 1 AS yes FROM blocks WHERE blocker = ? AND blocked = ?', me, id)) relation = 'blocked';
+    else {
+      const [a, b] = pair(me, id);
+      const link = this.row('SELECT status, requester FROM friends WHERE a = ? AND b = ?', a, b);
+      if (link) relation = link.status === 'accepted' ? 'friend' : link.requester === me ? 'requested' : 'incoming';
+    }
+    return { ...this.publicUser(id), relation };
   }
 
   // ---------- finished games: ratings and history ----------
