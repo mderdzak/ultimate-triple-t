@@ -18,11 +18,11 @@
 //   openGame(code)           open one of your games, or else the join screen for that game
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=22';
-import * as push from './push.js?v=10';
-import * as banner from './banner.js?v=5';
+import * as api from './api.js?v=23';
+import * as push from './push.js?v=11';
+import * as banner from './banner.js?v=6';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
-import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator } from './rules.js?v=5';
+import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=6';
 
 const AUTH_KEY = 'utt-auth';
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
@@ -127,6 +127,7 @@ function onLive(msg) {
     renderNav();
     renderFriendOptions();
     if (screen === 'friends') { renderFriends(); refreshSearch(); }
+    if (screen === 'profile') renderProfileActions();
     if (screen === 'dm') {
       if (!friendNamed(dmWith)) { showScreen('friends'); return; } // they removed you
       renderDmHead();
@@ -282,6 +283,7 @@ export function onShow(name) {
   if (name !== 'dm') { dmWith = null; dmMessages = []; dmOutbox = []; }
   if (name !== 'friends') { hideSearch(); $('#friend-search-input').value = ''; }
   else if (signedIn() && !$('#friend-search-input').value.trim()) showAllPlayers();
+  if (name !== 'account') $('#bio-form').hidden = true;
   document.querySelectorAll('.account-bar .btn').forEach((b) => b.classList.remove('current'));
   if (name === 'friends' || name === 'dm') $('#go-friends').classList.add('current');
   if (name === 'account' || name === 'replay') $('#go-account').classList.add('current');
@@ -295,6 +297,7 @@ function showScreen(name) {
   hooks.show(name);
   if (name === 'friends') renderFriends();
   if (name === 'account') renderAccount();
+  if (name === 'profile') renderProfile();
 }
 
 function renderNav() {
@@ -703,6 +706,7 @@ function friendsItem({ user: u, name, online, meta, buttons, onOpen, typing = fa
   li.className = 'lobby-item friend-item';
   const pic = avatarEl(u, '36px');
   if (online) pic.classList.add('is-online');
+  if (onOpen) { pic.classList.add('pic-open'); pic.addEventListener('click', onOpen); }
   li.append(pic);
   const info = document.createElement('div');
   info.className = 'friend-info';
@@ -757,6 +761,7 @@ function renderFriends() {
       user: u,
       name: u.username,
       meta: `${creatorPrefix(u.username)}${u.rating} · wants to be friends`,
+      onOpen: () => openProfile(u),
       buttons: [
         button('Decline', false, () => friendAction(() => api.removeFriend(u.username))),
         button('Accept', true, () => friendAction(() => api.addFriend(u.username))),
@@ -768,6 +773,7 @@ function renderFriends() {
       user: u,
       name: u.username,
       meta: `${creatorPrefix(u.username)}Waiting for them to accept`,
+      onOpen: () => openProfile(u),
       buttons: [button('Cancel', false, () => friendAction(() => api.removeFriend(u.username)))],
     }));
   }
@@ -782,7 +788,7 @@ function renderFriends() {
       online: f.online,
       meta: creatorPrefix(f.username) + (isTyping(f.username) ? `${f.rating} · typing…` : `${f.rating} · ${f.online ? 'online' : 'offline'}`),
       typing: isTyping(f.username),
-      onOpen: () => openDm(f.username),
+      onOpen: () => openProfile(f),
       buttons: [
         button('Play', false, () => hooks.playFriend(f.username)),
         button('Message', true, () => openDm(f.username), f.unread),
@@ -802,6 +808,7 @@ function renderFriends() {
       user: u,
       name: u.username,
       meta: `${creatorPrefix(u.username)}Blocked`,
+      onOpen: () => openProfile(u),
       buttons: [button('Unblock', false, () => friendAction(() => api.unblockUser(u.username)))],
     }));
   }
@@ -816,11 +823,13 @@ async function friendAction(fn) {
     friendData = toFriendData(data);
     renderFriends();
     refreshSearch();
+    if (screen === 'profile') renderProfileActions();
     renderNav();
     renderFriendOptions();
     hooks.changed();
   } catch (err) {
     $('#friends-error').textContent = err.message;
+    if (screen === 'profile') $('#profile-error').textContent = err.message;
   }
 }
 
@@ -973,13 +982,18 @@ function renderSearch(message = '', toTop = false) {
     const rating = document.createElement('span');
     rating.className = 'rating-pill';
     rating.textContent = u.rating;
-    const action = document.createElement('span');
     const relation = relationOf(u);
+    // Tapping the player opens their profile; the button on the right adds them (or accepts,
+    // or opens your messages if you're already friends).
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.tabIndex = -1; // the arrow keys and Enter in the box do this from the keyboard
     action.className = `search-action relation-${relation || 'none'}`;
     action.textContent = RELATION_TEXT[relation] || 'Add';
+    action.addEventListener('click', (e) => { e.stopPropagation(); pickSearchResult(i); });
     li.append(avatarEl(u, '30px'), name, rating, action);
     li.addEventListener('mousedown', (e) => e.preventDefault()); // keep the focus in the box
-    li.addEventListener('click', () => pickSearchResult(i));
+    li.addEventListener('click', () => openProfile(u));
     list.append(li);
   });
   list.scrollTop = toTop ? 0 : scrolled;
@@ -1096,7 +1110,13 @@ async function loadOlder() {
 function renderDmHead() {
   const f = friendNamed(dmWith);
   if (!f) return;
-  $('#dm-name').replaceChildren(avatarEl(f, '34px'), f.username);
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'dm-profile';
+  open.setAttribute('aria-label', `${f.username}'s profile`);
+  open.append(avatarEl(f, '34px'), f.username);
+  open.addEventListener('click', () => openProfile(f));
+  $('#dm-name').replaceChildren(open);
   const meta = $('#dm-meta');
   meta.textContent = '';
   const dot = document.createElement('span');
@@ -1234,8 +1254,13 @@ function renderAccount() {
   $('#account-name').textContent = me.username;
   $('#account-creator').hidden = !isCreator(me.username);
   $('#account-avatar').replaceChildren(avatarEl(me, '64px'));
+  renderBio();
   renderAvatarPicker();
-  const box = $('#account-stats');
+  renderStats($('#account-stats'), me);
+}
+
+// A player's rating and record, as on Your account and their profile.
+function renderStats(box, u) {
   box.textContent = '';
   const stat = (value, label, big) => {
     const el = document.createElement('div');
@@ -1249,11 +1274,143 @@ function renderAccount() {
     el.append(v, l);
     box.append(el);
   };
-  stat(me.rating, 'Rating', true);
-  stat(me.games, me.games === 1 ? 'Rated game' : 'Rated games');
-  stat(me.wins, me.wins === 1 ? 'Win' : 'Wins');
-  stat(me.losses, me.losses === 1 ? 'Loss' : 'Losses');
-  stat(me.draws, me.draws === 1 ? 'Draw' : 'Draws');
+  const n = (v) => (v == null ? '…' : v);
+  stat(n(u.rating), 'Rating', true);
+  stat(n(u.games), u.games === 1 ? 'Rated game' : 'Rated games');
+  stat(n(u.wins), u.wins === 1 ? 'Win' : 'Wins');
+  stat(n(u.losses), u.losses === 1 ? 'Loss' : 'Losses');
+  stat(n(u.draws), u.draws === 1 ? 'Draw' : 'Draws');
+}
+
+// ---------- your bio ----------
+
+// One line under your name (up to MAX_BIO characters) that other players see on your profile.
+function renderBio() {
+  const editing = !$('#bio-form').hidden;
+  const bio = me?.bio || '';
+  $('#account-bio').textContent = bio;
+  $('#account-bio').hidden = !bio || editing;
+  $('#bio-edit').textContent = bio ? 'Edit bio' : 'Add a bio';
+  $('#bio-edit').hidden = editing;
+}
+
+function openBioEditor() {
+  $('#bio-form').hidden = false;
+  $('#bio-error').textContent = '';
+  $('#bio-input').value = me?.bio || '';
+  updateBioCount();
+  renderBio();
+  $('#bio-input').focus();
+}
+
+function closeBioEditor() {
+  $('#bio-form').hidden = true;
+  renderBio();
+  $('#bio-edit').focus();
+}
+
+function updateBioCount() {
+  $('#bio-count').textContent = `${$('#bio-input').value.length}/${MAX_BIO}`;
+}
+
+async function submitBio(e) {
+  e.preventDefault();
+  const bio = cleanBio($('#bio-input').value);
+  if (bio.length > MAX_BIO) { $('#bio-error').textContent = `Bios are at most ${MAX_BIO} characters.`; return; }
+  const save = $('#bio-form').querySelector('[type=submit]');
+  save.disabled = true;
+  $('#bio-error').textContent = '';
+  try {
+    const { user: u } = await api.setBio(bio);
+    me = u;
+    closeBioEditor();
+  } catch (err) {
+    if (err.status === 401) { signOutLocally(); return; }
+    $('#bio-error').textContent = err.message;
+  } finally {
+    save.disabled = false;
+  }
+}
+
+// ---------- other players' profiles ----------
+
+// Tapping a player (friends, search, messages, Top players) shows their picture, bio, rating and
+// record, with a button to add them (or message them, if you're friends). Back returns to
+// wherever you were. Your own name opens Your account.
+let profile = null;      // the player showing: what we know so far, then the server's copy
+let profileFrom = null;  // the screen it was opened from
+let profileFromDm = null;
+
+export async function openProfile(user) {
+  const name = typeof user === 'string' ? user : user?.username;
+  if (!name) return;
+  if (me && name.toLowerCase() === me.username.toLowerCase()) return showScreen('account');
+  if (screen !== 'profile') { profileFrom = screen; profileFromDm = dmWith; }
+  // Show what we already have (from the list it was tapped in) straight away.
+  profile = typeof user === 'object' ? { ...user } : { username: name };
+  $('#profile-error').textContent = '';
+  showScreen('profile');
+  try {
+    const { user: u } = await api.getProfile(name);
+    if (screen !== 'profile' || profile?.username.toLowerCase() !== name.toLowerCase()) return;
+    profile = u;
+    renderProfile();
+  } catch (err) {
+    if (screen !== 'profile' || profile?.username.toLowerCase() !== name.toLowerCase()) return;
+    $('#profile-error').textContent = err.status === 404 ? 'This player isn\'t available.' : err.message;
+  }
+}
+
+function renderProfile() {
+  if (!profile) return;
+  $('#profile-name').textContent = profile.username;
+  $('#profile-creator').hidden = !isCreator(profile.username);
+  $('#profile-avatar').replaceChildren(avatarEl(profile, '64px'));
+  $('#profile-bio').textContent = profile.bio || '';
+  $('#profile-bio').hidden = !profile.bio;
+  renderStats($('#profile-stats'), profile);
+  renderProfileActions();
+}
+
+// The buttons under a profile, from how you're related to them.
+function renderProfileActions() {
+  const box = $('#profile-actions');
+  box.textContent = '';
+  if (!profile || !signedIn()) return;
+  const name = profile.username;
+  const note = (text) => {
+    const p = document.createElement('p');
+    p.className = 'profile-note';
+    p.textContent = text;
+    box.append(p);
+  };
+  const relation = relationOf(profile);
+  if (relation === 'friend') {
+    note('Friends');
+    box.append(button('Play', false, () => hooks.playFriend(name)), button('Message', true, () => openDm(name)));
+  } else if (relation === 'incoming') {
+    note('Wants to be friends');
+    box.append(button('Decline', false, () => friendAction(() => api.removeFriend(name))),
+      button('Accept', true, () => friendAction(() => api.addFriend(name))));
+  } else if (relation === 'requested') {
+    note('Waiting for them to accept');
+    box.append(button('Cancel request', false, () => friendAction(() => api.removeFriend(name))));
+  } else if (relation === 'blocked') {
+    note('Blocked');
+    box.append(button('Unblock', false, () => friendAction(() => api.unblockUser(name))));
+  } else {
+    box.append(button('Add friend', true, () => friendAction(() => api.addFriend(name))));
+  }
+}
+
+function leaveProfile() {
+  const from = profileFrom;
+  profile = null;
+  if (from === 'dm' && profileFromDm && friendNamed(profileFromDm)) return openDm(profileFromDm);
+  if (from === 'friends' || from === 'dm') return showScreen('friends');
+  if (from === 'account') return showScreen('account');
+  if (from && from !== 'game' && from !== 'profile' && from !== 'replay') return hooks.show(from);
+  hooks.back();
 }
 
 // ---------- settings ----------
@@ -1616,6 +1773,12 @@ export async function init(h) {
   $('#dm-input').addEventListener('input', (e) => sendTyping(Boolean(e.target.value.trim())));
   $('#dm-input').addEventListener('blur', () => sendTyping(false));
   $('#dm-back').addEventListener('click', () => showScreen('friends'));
+  $('#profile-back').addEventListener('click', leaveProfile);
+  $('#bio-edit').addEventListener('click', openBioEditor);
+  $('#bio-cancel').addEventListener('click', closeBioEditor);
+  $('#bio-form').addEventListener('submit', submitBio);
+  $('#bio-input').addEventListener('input', updateBioCount);
+  $('#bio-input').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeBioEditor(); });
   $('#dm-remove').addEventListener('click', removeDmFriend);
   $('#dm-block').addEventListener('click', blockDmFriend);
   $('#export-data').addEventListener('click', downloadData);

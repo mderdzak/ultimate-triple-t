@@ -85,6 +85,7 @@ export const unblockUser = (username) => request('DELETE', `/blocks/${encodeURIC
 // An empty query lists every player A to Z, a page at a time (after: the last username so far).
 export const searchUsers = (query, after = '') => request('GET', `/users?search=${encodeURIComponent(query)}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
 export const setAvatar = (avatar) => request('POST', '/me/avatar', { avatar });
+export const setBio = (bio) => request('POST', '/me/bio', { bio });
 export const getHistory = (before) => request('GET', `/me/games${before ? `?before=${before}` : ''}`);
 export const getHistoryGame = (id) => request('GET', `/me/games/${id}`);
 export const changePassword = (oldPassword, newPassword) => request('POST', '/me/password', { oldPassword, newPassword });

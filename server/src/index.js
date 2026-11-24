@@ -51,10 +51,11 @@
 //   GET    /me/games/:id                           -> { game }             (one game, with its moves)
 //   POST   /me/password    { oldPassword, newPassword }
 //   DELETE /me             { password }            -> { deleted }
-//   GET    /users/:name                            -> { user }      (rating, record, avatar)
+//   GET    /users/:name                            -> { user }      (rating, record, avatar, bio)
 //   GET    /users?search=<start of a username>     -> { users }     (signed in: for adding friends)
 //   GET    /users?search=&after=<username>         -> { users, more } every player A to Z, a page at a time
 //   POST   /me/avatar      { avatar }              -> { user }      (one of site/js/avatars.js)
+//   POST   /me/bio         { bio }                 -> { user }      (up to 100 characters; '' removes it)
 //   GET    /leaderboard                            -> { users }
 //   GET    /friends                                -> { friends, incoming, outgoing }
 //   POST   /friends        { username }            ask, or accept their request
@@ -281,9 +282,10 @@ async function accountRoute(request, url, parts, env, ip) {
     const body = await readJson(request);
     return a.changePassword(token, body.oldPassword, body.newPassword);
   }
-  if (first === 'users' && parts.length === 2 && method === 'GET') return a.profile(name);
+  if (first === 'users' && parts.length === 2 && method === 'GET') return a.profile(name, token);
   if (first === 'users' && parts.length === 1 && method === 'GET') return a.search(token, String(url.searchParams.get('search') || '').slice(0, 40), String(url.searchParams.get('after') || '').slice(0, 40));
   if (first === 'me' && second === 'avatar' && method === 'POST' && parts.length === 2) return a.setAvatar(token, (await readJson(request)).avatar);
+  if (first === 'me' && second === 'bio' && method === 'POST' && parts.length === 2) return a.setBio(token, (await readJson(request)).bio);
   if (first === 'leaderboard' && parts.length === 1 && method === 'GET') return a.leaderboard();
   if (first === 'friends') {
     if (parts.length === 1 && method === 'GET') return a.friends(token);

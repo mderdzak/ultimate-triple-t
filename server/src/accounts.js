@@ -6,7 +6,8 @@
 //             rating and record (games, wins, losses, draws), profile picture, recovery email (in
 //             lower case; empty only for accounts made before emails were asked for). Usernames
 //             and emails are unique ignoring capitals: with a Mike, nobody else can be mike, and
-//             one email belongs to one account at most
+//             one email belongs to one account at most. bio: a line about themselves (up to
+//             MAX_BIO characters), shown on their profile
 //   codes     6-digit codes emailed to prove an email is yours (creating an account, a forgotten
 //             password, a new recovery email): only a keyed hash of each code, its expiry (15
 //             minutes) and how many wrong tries it's had (5 and it's gone)
@@ -65,7 +66,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { START_RATING, MIN_RATING, stakes as eloStakes, change as eloChange } from './rating.js';
 import { DEFAULT_AVATAR, mayUseAvatar } from '../../site/js/avatars.js';
-import { checkPassword, checkEmail, normalizeEmail, USERNAME_RE, isReservedUsername, MAX_PASSWORD, CREATOR } from './passwords.js';
+import { checkPassword, checkEmail, normalizeEmail, USERNAME_RE, isReservedUsername, MAX_PASSWORD, CREATOR, MAX_BIO, cleanBio } from './passwords.js';
 import { cleanSubscription, makeVapidKeys, sendPush, pushService } from './webpush.js';
 import { sendMail, emails } from './mailer.js';
 
@@ -121,6 +122,7 @@ const BURSTS = {
   export: [5, HOUR],                     // data downloads per player
   typing: [30, 10 * 1000],               // "typing…" signals per player
   pushTest: [3, MINUTE],                 // test notifications per player
+  bio: [10, MINUTE],                     // bio changes per player
 };
 
 export class Accounts extends DurableObject {
@@ -181,6 +183,7 @@ export class Accounts extends DurableObject {
     if (!columns.includes('avatar')) this.sql.exec(`ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT '${DEFAULT_AVATAR}'`);
     if (!columns.includes('algo')) this.sql.exec('ALTER TABLE users ADD COLUMN algo INTEGER NOT NULL DEFAULT 1');
     if (!columns.includes('email')) this.sql.exec('ALTER TABLE users ADD COLUMN email TEXT');
+    if (!columns.includes('bio')) this.sql.exec("ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
     // No two accounts with the same email (older accounts with none don't count).
     this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email) WHERE email IS NOT NULL');
     // A column briefly used to block look-alike names (m1ke when mike exists), which are allowed
@@ -271,7 +274,7 @@ export class Accounts extends DurableObject {
     this.count(`signupday:${ipKey}`);
     this.count('signup:all');
     this.creatorRequest(id);
-    return { token: await this.newSession(id), user: this.publicUser(id), email: address };
+    return { token: await this.newSession(id), user: this.profileUser(id), email: address };
   }
 
   // The site's creator (CREATOR) sends every new account a friend request. It's waiting in the
@@ -322,7 +325,7 @@ export class Accounts extends DurableObject {
       this.count(`loginip:${ipKey}`);
       return fail(401, 'Wrong username or password');
     }
-    return { token: await this.newSession(id), user: this.publicUser(id), email: this.emailOf(id) };
+    return { token: await this.newSession(id), user: this.profileUser(id), email: this.emailOf(id) };
   }
 
   // Is this the user's password? Same work whether or not the user exists. A correct password
@@ -417,7 +420,7 @@ export class Accounts extends DurableObject {
       try { ws.close(4401, 'Password reset'); } catch {}
     }
     this.notice(user.email, emails.passwordChanged(user.username, 'reset'));
-    return { token: await this.newSession(user.id), user: this.publicUser(user.id), email: user.email };
+    return { token: await this.newSession(user.id), user: this.profileUser(user.id), email: user.email };
   }
 
   // Adding or changing my recovery email, step 1: my password and the new email. A code is
@@ -607,12 +610,19 @@ export class Accounts extends DurableObject {
   async me(token) {
     const id = await this.auth(token);
     if (!id) return unauthorized();
-    return { user: this.publicUser(id), email: this.emailOf(id) };
+    return { user: this.profileUser(id), email: this.emailOf(id) };
   }
 
-  async profile(username) {
-    const user = this.publicUser(String(username || '').toLowerCase());
-    return user ? { user } : fail(404, 'No player with that username');
+  // A player's profile: picture, rating, record and bio. Anyone can see one, except a signed-in
+  // player that player has blocked (for them it looks like there's no such player).
+  async profile(username, token) {
+    const id = String(username || '').trim().toLowerCase();
+    const user = this.profileUser(id);
+    const viewer = token ? await this.auth(token) : null;
+    if (!user || (viewer && viewer !== id && this.row('SELECT 1 AS yes FROM blocks WHERE blocker = ? AND blocked = ?', id, viewer))) {
+      return fail(404, 'No player with that username');
+    }
+    return { user };
   }
 
   leaderboard() {
@@ -626,13 +636,34 @@ export class Accounts extends DurableObject {
     return u || null;
   }
 
+  // publicUser plus the bio: for a profile, and a player's own account. (Lists of players, like
+  // friends and search, leave the bio out to stay small.)
+  profileUser(id) {
+    const u = this.row('SELECT username, rating, games, wins, losses, draws, avatar, bio FROM users WHERE id = ?', id);
+    return u || null;
+  }
+
+  // Set my bio ('' removes it).
+  async setBio(token, bio) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    if (typeof bio !== 'string') return fail(400, 'Write a bio');
+    const text = cleanBio(bio);
+    if (text.length > MAX_BIO) return fail(400, `Bios are at most ${MAX_BIO} characters`);
+    if (!this.burst(`bio:${me}`, BURSTS.bio)) return fail(429, 'Slow down a little');
+    this.sql.exec('UPDATE users SET bio = ? WHERE id = ?', text, me);
+    const user = this.profileUser(me);
+    this.push(me, { type: 'me', user });
+    return { user };
+  }
+
   // Pick a profile picture (one of AVATAR_IDS that this account may use).
   async setAvatar(token, avatar) {
     const me = await this.auth(token);
     if (!me) return unauthorized();
     if (!mayUseAvatar(avatar, me)) return fail(400, 'Pick one of the pictures');
     this.sql.exec('UPDATE users SET avatar = ? WHERE id = ?', avatar, me);
-    const user = this.publicUser(me);
+    const user = this.profileUser(me);
     this.push(me, { type: 'me', user });
     for (const r of this.rows('SELECT a, b FROM friends WHERE a = ? OR b = ?', me, me)) this.pushFriends(r.a === me ? r.b : r.a);
     return { user };
@@ -714,7 +745,7 @@ export class Accounts extends DurableObject {
       this.sql.exec(`UPDATE users SET rating = ?, games = games + 1, ${col('O')} = ${col('O')} + 1 WHERE id = ?`, after.O, ou.id);
       ratingChange = { X: { before: xu.rating, after: after.X }, O: { before: ou.rating, after: after.O } };
       for (const id of [xu.id, ou.id]) {
-        this.push(id, { type: 'me', user: this.publicUser(id) });
+        this.push(id, { type: 'me', user: this.profileUser(id) });
         for (const f of this.friendIds(id)) this.pushFriends(f);
       }
     }
@@ -1096,7 +1127,7 @@ export class Accounts extends DurableObject {
     const me = await this.auth(token);
     if (!me) return unauthorized();
     if (!this.burst(`export:${me}`, BURSTS.export)) return fail(429, 'You just downloaded your data. Try again later.');
-    const u = this.row('SELECT username, email AS recoveryEmail, rating, games, wins, losses, draws, avatar, created FROM users WHERE id = ?', me);
+    const u = this.row('SELECT username, email AS recoveryEmail, bio, rating, games, wins, losses, draws, avatar, created FROM users WHERE id = ?', me);
     const name = (id) => this.row('SELECT username FROM users WHERE id = ?', id)?.username || '(deleted account)';
     const iso = (t) => new Date(t).toISOString();
     const friendRows = this.rows('SELECT a, b, status, requester, at FROM friends WHERE a = ? OR b = ?', me, me);
@@ -1135,7 +1166,7 @@ export class Accounts extends DurableObject {
     // session: which sign-in (so which device) this page is, to match it to that device's
     // notifications (push_subs.session).
     server.serializeAttachment({ user: me, since: Date.now(), session: await sha256(token) });
-    server.send(JSON.stringify({ type: 'me', user: this.publicUser(me) }));
+    server.send(JSON.stringify({ type: 'me', user: this.profileUser(me) }));
     server.send(JSON.stringify({ type: 'friends', ...this.friendList(me) }));
     if (!wasOnline) for (const f of this.friendIds(me)) this.pushFriends(f);
     return upgradeResponse(request, client);

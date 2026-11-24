@@ -21,7 +21,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=57">
+  <link rel="stylesheet" href="css/style.css?v=58">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -424,6 +424,25 @@
       </div>
     </section>
 
+    <!-- Another player's profile: their picture, bio, rating and record -->
+    <section class="screen" id="screen-profile" hidden>
+      <div class="account-head">
+        <span id="profile-avatar"></span>
+        <div class="account-title">
+          <h2 id="profile-name"></h2>
+          <p class="creator-note" id="profile-creator" hidden>Made this site</p>
+          <p class="bio" id="profile-bio" hidden></p>
+        </div>
+      </div>
+      <p class="error" id="profile-error" role="alert"></p>
+      <div class="stats" id="profile-stats"></div>
+      <div class="profile-actions" id="profile-actions"></div>
+      <div class="footer-row">
+        <span></span>
+        <button class="btn" id="profile-back" type="button">Back</button>
+      </div>
+    </section>
+
     <!-- Your account -->
     <section class="screen" id="screen-account" hidden>
       <div class="account-head">
@@ -431,8 +450,20 @@
         <div class="account-title">
           <h2 id="account-name"></h2>
           <p class="creator-note" id="account-creator" hidden>You made this site</p>
+          <p class="bio" id="account-bio" hidden></p>
+          <button class="link-button bio-edit" id="bio-edit" type="button">Add a bio</button>
         </div>
       </div>
+      <!-- Your bio: one line under your name that other players see on your profile. -->
+      <form class="bio-form" id="bio-form" autocomplete="off" hidden>
+        <input name="bio" id="bio-input" maxlength="100" placeholder="A line about you" aria-label="Your bio" aria-describedby="bio-count">
+        <div class="bio-row">
+          <span class="bio-count" id="bio-count" aria-live="polite">0/100</span>
+          <button class="btn btn-small" id="bio-cancel" type="button">Cancel</button>
+          <button class="btn btn-small btn-primary" type="submit">Save</button>
+        </div>
+        <p class="error" id="bio-error" role="alert"></p>
+      </form>
       <div class="stats" id="account-stats"></div>
       <section class="avatar-card" aria-labelledby="avatar-heading">
         <h3 class="lobby-heading" id="avatar-heading">Profile picture</h3>
@@ -596,6 +627,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=63"></script>
+  <script type="module" src="js/app.js?v=64"></script>
 </body>
 </html>

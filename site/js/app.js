@@ -1,13 +1,13 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=22'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=23';
+import * as api from './api.js?v=23'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=24';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
-import { initWhatsNew } from './whatsnew.js?v=23';
+import { initWhatsNew } from './whatsnew.js?v=24';
 import { initUpdateCheck } from './update-check.js?v=1';
-import * as banner from './banner.js?v=5';
+import * as banner from './banner.js?v=6';
 import { avatarEl } from './avatars.js?v=3';
-import { isCreator } from './rules.js?v=5';
+import { isCreator } from './rules.js?v=6';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
 
@@ -1788,7 +1788,13 @@ async function loadLeaderboard() {
       const info = document.createElement('div');
       const name = document.createElement('div');
       name.className = 'lobby-names';
-      name.textContent = u.username;
+      // Tapping a player shows their profile.
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'leader-open';
+      open.textContent = u.username;
+      name.append(open);
+      li.addEventListener('click', () => social.openProfile(u));
       const meta = document.createElement('div');
       meta.className = 'meta';
       meta.textContent = `${social.creatorPrefix(u.username)}${u.wins} W · ${u.losses} L · ${u.draws} D`;

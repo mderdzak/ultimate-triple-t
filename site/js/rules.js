@@ -11,6 +11,19 @@ export const MAX_PASSWORD = 200;
 export const CREATOR = 'derdzakistan';
 export const isCreator = (name) => String(name || '').trim().toLowerCase() === CREATOR;
 
+// A player's bio: one line under their name on their profile, at most MAX_BIO characters.
+export const MAX_BIO = 100;
+
+// A bio as it's saved: line breaks and tabs become spaces, invisible characters that could hide
+// or reverse text are dropped, and spaces at the ends are trimmed.
+export function cleanBio(text) {
+  return String(text ?? '')
+    .replace(/[​‎‏‪-‮⁦-⁩﻿]/g, '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 // Names that could be mistaken for the site itself.
 const RESERVED = new Set([
   'admin', 'administrator', 'root', 'system', 'sysadmin', 'support', 'help', 'helpdesk', 'staff',

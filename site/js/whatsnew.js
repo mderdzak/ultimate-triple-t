@@ -9,6 +9,14 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-24.3',
+    date: '2026-11-24',
+    items: [
+      ['Player profiles', 'Tap a player in Friends, search, Top players or at the top of your messages to see their profile: their picture, bio, rating and record, with a button to add them as a friend (or message them if you already are).'],
+      ['Write a bio', 'On your account page, tap "Add a bio" under your name to write a line about yourself (up to 100 characters). Other players see it on your profile.'],
+    ],
+  },
+  {
     id: '2026-11-24.2',
     date: '2026-11-24',
     items: [
