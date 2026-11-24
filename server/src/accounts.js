@@ -277,18 +277,7 @@ export class Accounts extends DurableObject {
     this.count(`signup:${ipKey}`);
     this.count(`signupday:${ipKey}`);
     this.count('signup:all');
-    this.creatorRequest(id);
     return { token: await this.newSession(id), user: this.profileUser(id), email: address };
-  }
-
-  // The site's creator (CREATOR) sends every new account a friend request. It's waiting in the
-  // new player's Friends screen; they accept or decline it like any other. Not counted towards
-  // the creator's own limits on requests.
-  creatorRequest(id) {
-    if (id === CREATOR || !this.publicUser(CREATOR)) return;
-    const [a, b] = pair(CREATOR, id);
-    this.sql.exec("INSERT OR IGNORE INTO friends (a, b, status, requester, at) VALUES (?, ?, 'pending', ?, ?)", a, b, CREATOR, Date.now());
-    this.pushFriends(CREATOR);
   }
 
   // The checks both sign-up steps make. -> { name, id, address, ipKey } or { error, status }.
@@ -864,7 +853,8 @@ export class Accounts extends DurableObject {
       this.friendEvent(other, 'accepted', me);
     } else {
       if (!this.allowed(`friendreq:${me}`, LIMITS.friendRequests)) return fail(429, "You've sent a lot of requests. Try again in a while.");
-      // The creator has a request out to every player, so the cap doesn't apply to them.
+      // The creator used to send every new account a request (many may still be waiting), so the
+      // cap doesn't apply to them.
       if (me !== CREATOR && this.row('SELECT COUNT(*) AS n FROM friends WHERE a = ? OR b = ?', me, me).n >= MAX_FRIENDS) {
         return fail(409, `You can have at most ${MAX_FRIENDS} friends and requests`);
       }

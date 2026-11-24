@@ -9,6 +9,13 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-24.6',
+    date: '2026-11-24',
+    items: [
+      ['No automatic friend request', 'New accounts no longer get a friend request from derdzakistan straight away. You can still find and add anyone from the Friends screen.'],
+    ],
+  },
+  {
     id: '2026-11-24.5',
     date: '2026-11-24',
     items: [
