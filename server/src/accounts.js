@@ -188,6 +188,14 @@ export class Accounts extends DurableObject {
     if (!columns.includes('algo')) this.sql.exec('ALTER TABLE users ADD COLUMN algo INTEGER NOT NULL DEFAULT 1');
     if (!columns.includes('email')) this.sql.exec('ALTER TABLE users ADD COLUMN email TEXT');
     if (!columns.includes('bio')) this.sql.exec("ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
+    // Game invitations remember how they went (see inviteUpdate): invite is 'waiting', 'rejected',
+    // 'playing', 'finished', 'cancelled' (closed before the friend joined) or 'unfinished' (deleted
+    // mid-game without an end); invite_game is the finished game in the history, and invite_winner
+    // the winner's account id or 'draw'. Invitations sent before this have no state ('waiting').
+    const messageColumns = this.rows('PRAGMA table_info(messages)').map((c) => c.name);
+    if (!messageColumns.includes('invite')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite TEXT');
+    if (!messageColumns.includes('invite_game')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite_game INTEGER');
+    if (!messageColumns.includes('invite_winner')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite_winner TEXT');
     // No two accounts with the same email (older accounts with none don't count).
     this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email) WHERE email IS NOT NULL');
     // A column briefly used to block look-alike names (m1ke when mike exists), which are allowed
@@ -717,7 +725,8 @@ export class Accounts extends DurableObject {
 
   // A game with at least one signed-in player ended (called by the game, once).
   // game: { code, X: { user, name, rating }, O: {...}, winner: 'X' | 'O' | 'draw',
-  //         reason: 'win' | 'draw' | 'agreed' | 'forfeit', rated, stakes, moves, startedAt }
+  //         reason: 'win' | 'draw' | 'agreed' | 'forfeit', rated, stakes, moves, startedAt,
+  //         inviteId (the invitation message, for a game a friend was invited to) }
   // If it's rated, both ratings move by the stakes shown during the game. The game is saved to
   // both players' histories.
   // -> { id, ratingChange: { X: { before, after }, O: {...} } | null }
@@ -756,6 +765,11 @@ export class Accounts extends DurableObject {
     Date.parse(game.startedAt) || Date.now(), Date.now());
     const id = this.row('SELECT last_insert_rowid() AS id').id;
     for (const u of [xu, ou]) if (u) this.push(u.id, { type: 'history' });
+    // A game from an invitation: the invitation now shows who won, and opens this game.
+    if (game.inviteId) {
+      const winner = game.winner === 'X' ? xu?.id : game.winner === 'O' ? ou?.id : 'draw';
+      this.inviteUpdate(game.inviteId, { status: 'finished', gameId: id, winner: winner || null });
+    }
     return { id, ratingChange };
   }
 
@@ -928,7 +942,7 @@ export class Accounts extends DurableObject {
     const other = String(username || '').toLowerCase();
     if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
     const beforeId = Number.isInteger(Number(before)) && Number(before) > 0 ? Number(before) : Number.MAX_SAFE_INTEGER;
-    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read FROM messages
+    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read, invite, invite_game, invite_winner FROM messages
       WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id < ?
       ORDER BY id DESC LIMIT ?`, me, other, other, me, beforeId, MESSAGE_PAGE + 1);
     const hasMore = rows.length > MESSAGE_PAGE;
@@ -954,13 +968,14 @@ export class Accounts extends DurableObject {
     if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
     if (!this.burst(`msg:${me}`, BURSTS.message)) return fail(429, 'Slow down a little');
     const at = Date.now();
-    this.sql.exec('INSERT INTO messages (sender, recipient, body, code, at) VALUES (?, ?, ?, ?, ?)', me, other, body, code, at);
+    const invite = code ? 'waiting' : null;
+    this.sql.exec('INSERT INTO messages (sender, recipient, body, code, at, invite) VALUES (?, ?, ?, ?, ?, ?)', me, other, body, code, at, invite);
     const id = this.row('SELECT last_insert_rowid() AS id').id;
     // Keep each conversation to the latest MAX_MESSAGES_PER_PAIR.
     this.sql.exec(`DELETE FROM messages WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id <=
       (SELECT id FROM messages WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?) ORDER BY id DESC LIMIT 1 OFFSET ?)`,
     me, other, other, me, me, other, other, me, MAX_MESSAGES_PER_PAIR);
-    const message = this.publicMessage({ id, sender: me, recipient: other, body, code, at, read: 0 });
+    const message = this.publicMessage({ id, sender: me, recipient: other, body, code, at, read: 0, invite });
     this.push(me, { type: 'message', message });
     this.push(other, { type: 'message', message });
     this.pushFriends(other); // their unread count
@@ -987,7 +1002,56 @@ export class Accounts extends DurableObject {
 
   publicMessage(m) {
     const name = (id) => this.row('SELECT username FROM users WHERE id = ?', id)?.username || id;
-    return { id: m.id, from: name(m.sender), to: name(m.recipient), text: m.body, code: m.code || null, at: new Date(m.at).toISOString(), read: Boolean(m.read) };
+    const message = { id: m.id, from: name(m.sender), to: name(m.recipient), text: m.body, code: m.code || null, at: new Date(m.at).toISOString(), read: Boolean(m.read) };
+    // A game invitation: where it stands (see the messages columns in the constructor). winner is
+    // the winner's username, or 'draw'; gameId opens the finished game from either player's history.
+    if (m.code) {
+      message.invite = {
+        status: m.invite || 'waiting',
+        gameId: m.invite_game ?? null,
+        winner: m.invite_winner ? (m.invite_winner === 'draw' ? 'draw' : name(m.invite_winner)) : null,
+      };
+    }
+    return message;
+  }
+
+  // ---------- game invitations ----------
+
+  // The invited friend turns the invitation down. -> { message, code }; the Worker then closes
+  // the game (the host's page says it was declined).
+  async rejectInvite(token, username, id) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    const other = String(username || '').toLowerCase();
+    const m = this.row('SELECT * FROM messages WHERE id = ? AND sender = ? AND recipient = ? AND code IS NOT NULL', Number(id) || 0, other, me);
+    if (!m) return fail(404, 'No such invitation');
+    if (m.invite && m.invite !== 'waiting') return fail(409, 'This invitation was already answered');
+    this.sql.exec("UPDATE messages SET invite = 'rejected' WHERE id = ?", m.id);
+    return { message: this.inviteChanged(m.id), code: m.code, by: this.publicUser(me).username };
+  }
+
+  // From a game made for an invitation (index.js), as it goes: { status: 'playing' } when the
+  // friend joins, { status: 'cancelled' | 'unfinished' } when it's deleted without an end.
+  // (A finished game is recorded by finishGame.) A status only moves forward: nothing replaces
+  // 'rejected' or 'finished', and 'cancelled' only replaces 'waiting'.
+  inviteUpdate(id, change) {
+    const from = { playing: ['waiting'], cancelled: ['waiting'], unfinished: ['waiting', 'playing'], finished: ['waiting', 'playing'] }[change.status];
+    if (!from) return { ok: false };
+    const m = this.row('SELECT id, invite FROM messages WHERE id = ? AND code IS NOT NULL', Number(id) || 0);
+    if (!m || !from.includes(m.invite || 'waiting')) return { ok: false };
+    this.sql.exec('UPDATE messages SET invite = ?, invite_game = ?, invite_winner = ? WHERE id = ?',
+      change.status, change.gameId ?? null, change.winner ?? null, m.id);
+    this.inviteChanged(m.id);
+    return { ok: true };
+  }
+
+  // Tell both players' open pages how an invitation now stands.
+  inviteChanged(id) {
+    const m = this.row('SELECT * FROM messages WHERE id = ?', id);
+    const message = this.publicMessage(m);
+    this.push(m.sender, { type: 'message-update', message });
+    this.push(m.recipient, { type: 'message-update', message });
+    return message;
   }
 
   // ---------- notifications ----------

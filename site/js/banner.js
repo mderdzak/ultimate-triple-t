@@ -18,7 +18,7 @@
 // so they wait. When you come back they show, unless notifications are on for this device: then
 // you've already had them as notifications.
 import { avatarEl } from './avatars.js?v=3';
-import * as push from './push.js?v=11';
+import * as push from './push.js?v=12';
 
 const SHOW_MS = 7000;
 const ACTION_MS = 12000;
