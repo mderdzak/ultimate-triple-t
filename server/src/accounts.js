@@ -1055,7 +1055,16 @@ export class Accounts extends DurableObject {
     if (!m) return fail(404, 'No such invitation');
     if (m.invite && m.invite !== 'waiting') return fail(409, 'This invitation was already answered');
     this.sql.exec("UPDATE messages SET invite = 'rejected' WHERE id = ?", m.id);
-    return { message: this.inviteChanged(m.id), code: m.code, by: this.publicUser(me).username };
+    const by = this.publicUser(me).username;
+    // The friend who sent it hears about it on each device that isn't showing the app (one that
+    // is sees it on the game's screen or as an in-app notification).
+    this.ctx.waitUntil(this.notify(m.sender, {
+      title: `${by} declined your invitation`,
+      body: 'Tap to message them.',
+      url: `./?dm=${encodeURIComponent(by)}`,
+      tag: `game-${m.code}`,
+    }));
+    return { message: this.inviteChanged(m.id), code: m.code, by };
   }
 
   // From a game made for an invitation (index.js), as it goes: { status: 'playing' } when the
@@ -1188,6 +1197,34 @@ export class Accounts extends DurableObject {
     });
   }
 
+  // Someone joined `user`'s game while they weren't looking at it (called by the game): the friend
+  // they invited accepted (invite: true), or a player from the lobby took the open seat.
+  // yourTurn: it's the host's move first.
+  async gameJoined(user, code, joinerName, { invite = false, yourTurn = false } = {}) {
+    const id = String(user).toLowerCase();
+    if (!this.publicUser(id)) return;
+    const by = String(joinerName || 'Someone').slice(0, 20);
+    await this.notify(id, {
+      title: invite ? `${by} accepted your invitation` : `${by} joined your game`,
+      body: yourTurn ? "It's your move. Tap to start the game." : 'Tap to go to the game.',
+      url: `./?game=${encodeURIComponent(code)}`,
+      tag: `game-${code}`,
+    });
+  }
+
+  // A chat message in `user`'s game while they weren't looking at it (called by the game).
+  async gameChat(user, code, fromName, text) {
+    const id = String(user).toLowerCase();
+    if (!this.publicUser(id)) return;
+    const body = String(text || '');
+    await this.notify(id, {
+      title: String(fromName || 'Your opponent').slice(0, 20),
+      body: body.length > 140 ? `${body.slice(0, 139)}…` : body,
+      url: `./?game=${encodeURIComponent(code)}`,
+      tag: `chat-${code}`,
+    });
+  }
+
   // Tell `to` about a friend request from `fromId` ('request') or that `fromId` accepted theirs
   // ('accepted'): a pop-up if they're in the app, otherwise a notification. Once an hour at most
   // for the same pair, so cancelling and asking again doesn't spam anyone.
@@ -1239,7 +1276,7 @@ export class Accounts extends DurableObject {
     if (!this.burst(`pushtest:${me}`, BURSTS.pushTest)) return fail(429, 'You just sent a test. Wait a minute and try again.');
     const results = await this.notify(me, {
       title: 'Test notification',
-      body: "Notifications work on this device. You'll get one like this for messages, friend requests and your turn.",
+      body: "Notifications work on this device. You'll get one like this for messages, friend requests, game chat and your turn.",
       url: './',
       tag: 'test',
     }, { all: true });

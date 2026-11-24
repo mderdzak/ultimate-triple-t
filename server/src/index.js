@@ -84,7 +84,7 @@
 //                                     { id, type: 'draw', action: 'offer' | 'accept' | 'decline' }, and gets
 //                                     { type: 'reply', id, ok: true, ... } or { type: 'reply', id, error, status } back.
 //                                     Every page also sends { type: 'presence', visible } (no reply) when it's
-//                                     shown or hidden, so "your turn" is a notification when nobody's looking.
+//                                     shown or hidden, so "your turn", chat and joins are notifications when nobody's looking.
 //                                     Also { type: 'typing', typing } (no reply) while typing in the chat: the other
 //                                     player gets { type: 'typing', from, typing }.
 //   /games/:code/live?watch=1         a spectator (watchable games only): the same, without the chat.
@@ -501,6 +501,13 @@ export class Game extends DurableObject {
     if (user) this.tellPlaying(user.username);
     this.broadcast({ type: 'state', state: publicState(g) });
     await this.afterChange();
+    // The host isn't looking at this game: tell them their invited friend accepted, or someone
+    // from the lobby joined. (A game shared by code isn't announced.)
+    const host = g.players[g.host];
+    if (host.user && (reserved || g.open) && !this.looking(g.host)) {
+      this.ctx.waitUntil(accounts(this.env).gameJoined(host.user, g.code, g.players[otherRole(g.host)].name,
+        { invite: Boolean(reserved), yourTurn: g.turn === g.host }).catch((err) => console.error('join notification failed', err)));
+    }
     return { token, role: joinedAs, state: publicState(g) };
   }
 
@@ -661,6 +668,13 @@ export class Game extends DurableObject {
     await this.ctx.storage.put({ chat: this.chat, game: this.game });
     // Players only: spectators never get the chat.
     this.broadcast({ type: 'chat', chat: this.chat }, ['X', 'O']);
+    // The other player isn't looking at this game (closed, hidden, or a locked phone): a
+    // notification, like a message from a friend.
+    const other = otherRole(role);
+    if (this.game.players[other].user && !this.looking(other)) {
+      this.ctx.waitUntil(accounts(this.env).gameChat(this.game.players[other].user, this.game.code, this.game.players[role].name, clean.text)
+        .catch((err) => console.error('chat notification failed', err)));
+    }
     return { ok: true, chat: this.chat };
   }
 
