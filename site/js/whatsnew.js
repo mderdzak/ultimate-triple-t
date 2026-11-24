@@ -9,6 +9,13 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-24.2',
+    date: '2026-11-24',
+    items: [
+      ['See every player', 'Open Friends and, before you type anything, the list under the search box shows every player from A to Z. Scroll down it to see more, and tap someone to send them a friend request.'],
+    ],
+  },
+  {
     id: '2026-11-24',
     date: '2026-11-24',
     items: [

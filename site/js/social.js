@@ -18,9 +18,9 @@
 //   openGame(code)           open one of your games, or else the join screen for that game
 //   openReplay(id) -> Promise     open a game from your history
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
-import * as api from './api.js?v=21';
-import * as push from './push.js?v=9';
-import * as banner from './banner.js?v=4';
+import * as api from './api.js?v=22';
+import * as push from './push.js?v=10';
+import * as banner from './banner.js?v=5';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator } from './rules.js?v=5';
 
@@ -126,7 +126,7 @@ function onLive(msg) {
     if (pendingDm && friendNamed(pendingDm)) { const name = pendingDm; pendingDm = null; openDm(name); }
     renderNav();
     renderFriendOptions();
-    if (screen === 'friends') renderFriends();
+    if (screen === 'friends') { renderFriends(); refreshSearch(); }
     if (screen === 'dm') {
       if (!friendNamed(dmWith)) { showScreen('friends'); return; } // they removed you
       renderDmHead();
@@ -281,6 +281,7 @@ export function onShow(name) {
   screen = name;
   if (name !== 'dm') { dmWith = null; dmMessages = []; dmOutbox = []; }
   if (name !== 'friends') { hideSearch(); $('#friend-search-input').value = ''; }
+  else if (signedIn() && !$('#friend-search-input').value.trim()) showAllPlayers();
   document.querySelectorAll('.account-bar .btn').forEach((b) => b.classList.remove('current'));
   if (name === 'friends' || name === 'dm') $('#go-friends').classList.add('current');
   if (name === 'account' || name === 'replay') $('#go-account').classList.add('current');
@@ -814,6 +815,7 @@ async function friendAction(fn) {
     const data = await fn();
     friendData = toFriendData(data);
     renderFriends();
+    refreshSearch();
     renderNav();
     renderFriendOptions();
     hooks.changed();
@@ -827,18 +829,22 @@ async function friendAction(fn) {
 // As you type, players whose username starts with what you've typed show under the box: type
 // "j" and see john and josh, "jo" and both stay, "joh" and only john is left. Each shows whether
 // you're already friends; pick one to add them (or accept their request).
+// With nothing typed, the same list shows every player but you, A to Z: 50 at first, and more as
+// you scroll down it.
 const SEARCH_DELAY_MS = 120;
 let searchTimer = null;
 let searchSeq = 0;
 let searchResults = [];
 let searchActive = -1;  // the highlighted result (arrow keys), or -1
-let searchQuery = '';
+let searchQuery = '';   // '' while showing every player
+let browseMore = false; // every player: there are more to load
+let browseLoading = false;
 
 function onSearchInput() {
   const q = $('#friend-search-input').value.trim();
   $('#friends-error').textContent = '';
   clearTimeout(searchTimer);
-  if (!q) { hideSearch(); return; }
+  if (!q) { showAllPlayers(); return; }
   if (!/^[A-Za-z0-9_]{1,20}$/.test(q)) {
     searchQuery = q;
     searchResults = [];
@@ -865,6 +871,54 @@ async function runSearch(q) {
   }
 }
 
+// Every player but me, A to Z. more: add the next page to the list already showing.
+async function showAllPlayers(more = false) {
+  if (!signedIn()) return;
+  if (more && (browseLoading || !browseMore || searchQuery)) return;
+  const seq = ++searchSeq;
+  browseLoading = true;
+  try {
+    const after = more && searchResults.length ? searchResults[searchResults.length - 1].username : '';
+    const { users, more: hasMore } = await api.searchUsers('', after);
+    if (seq !== searchSeq) return; // something newer is on its way
+    searchQuery = '';
+    searchResults = more ? searchResults.concat(users) : users;
+    if (!more) searchActive = -1;
+    browseMore = Boolean(hasMore);
+    renderSearch('', !more);
+  } catch (err) {
+    if (seq !== searchSeq) return;
+    if (err.status === 401) { signOutLocally(); return; }
+    if (!more) { searchResults = []; renderSearch(err.message, true); }
+    return;
+  } finally {
+    browseLoading = false;
+  }
+  onResultsScroll(); // the list doesn't fill its box yet: load the next page straight away
+}
+
+// Near the bottom of the list of every player: load the next page.
+function onResultsScroll() {
+  const list = $('#friend-search-results');
+  if (list.scrollTop + list.clientHeight > list.scrollHeight - 120) showAllPlayers(true);
+}
+
+// Redraw the list (whether each player is a friend, requested...) after the friends list changed.
+function refreshSearch() {
+  if (screen === 'friends' && !$('#friend-search-results').hidden) renderSearch();
+}
+
+// How I'm related to a player in the list, from my friends list (kept up to date live), so
+// accepting, adding or removing someone shows straight away.
+function relationOf(u) {
+  const named = (list) => list.some((f) => f.username.toLowerCase() === u.username.toLowerCase());
+  if (named(friendData.blocked)) return 'blocked';
+  if (named(friendData.friends)) return 'friend';
+  if (named(friendData.outgoing)) return 'requested';
+  if (named(friendData.incoming)) return 'incoming';
+  return null;
+}
+
 function hideSearch() {
   searchSeq++;
   searchResults = [];
@@ -877,19 +931,30 @@ function hideSearch() {
 
 const RELATION_TEXT = { friend: 'Friends', requested: 'Requested', incoming: 'Accept', blocked: 'Blocked' };
 
-function renderSearch(message = '') {
+// toTop: start at the top of the list (a new search), rather than staying where you'd scrolled.
+function renderSearch(message = '', toTop = false) {
   const list = $('#friend-search-results');
   const input = $('#friend-search-input');
+  const scrolled = list.scrollTop;
+  const browsing = !searchQuery;
   list.textContent = '';
   list.hidden = false;
+  list.classList.toggle('all-players', browsing);
   input.setAttribute('aria-expanded', 'true');
   if (!searchResults.length) {
     const li = document.createElement('li');
     li.className = 'search-empty';
-    li.textContent = message || `No players start with “${searchQuery}”.`;
+    li.textContent = message || (browsing ? 'No other players yet.' : `No players start with “${searchQuery}”.`);
     list.append(li);
     input.removeAttribute('aria-activedescendant');
     return;
+  }
+  if (browsing) {
+    const head = document.createElement('li');
+    head.className = 'search-heading';
+    head.setAttribute('role', 'presentation');
+    head.textContent = 'All players';
+    list.append(head);
   }
   searchResults.forEach((u, i) => {
     const li = document.createElement('li');
@@ -909,26 +974,37 @@ function renderSearch(message = '') {
     rating.className = 'rating-pill';
     rating.textContent = u.rating;
     const action = document.createElement('span');
-    action.className = `search-action relation-${u.relation || 'none'}`;
-    action.textContent = RELATION_TEXT[u.relation] || 'Add';
+    const relation = relationOf(u);
+    action.className = `search-action relation-${relation || 'none'}`;
+    action.textContent = RELATION_TEXT[relation] || 'Add';
     li.append(avatarEl(u, '30px'), name, rating, action);
     li.addEventListener('mousedown', (e) => e.preventDefault()); // keep the focus in the box
     li.addEventListener('click', () => pickSearchResult(i));
     list.append(li);
   });
-  if (searchActive >= 0) input.setAttribute('aria-activedescendant', `search-result-${searchActive}`);
+  list.scrollTop = toTop ? 0 : scrolled;
+  if (searchActive >= 0) {
+    input.setAttribute('aria-activedescendant', `search-result-${searchActive}`);
+    const active = $(`#search-result-${searchActive}`);
+    // Keep the highlighted player in view (arrow keys), without scrolling the page.
+    if (active.offsetTop < list.scrollTop) list.scrollTop = active.offsetTop;
+    else if (active.offsetTop + active.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = active.offsetTop + active.offsetHeight - list.clientHeight;
+  }
 }
 
 async function pickSearchResult(i) {
   const u = searchResults[i];
   if (!u) return;
-  if (u.relation === 'friend') { hideSearch(); $('#friend-search-input').value = ''; openDm(u.username); return; }
-  if (u.relation === 'requested') { $('#friends-error').textContent = `You already asked ${u.username}. Waiting for them to accept.`; return; }
-  if (u.relation === 'blocked') { $('#friends-error').textContent = `You blocked ${u.username}. Unblock them in the Blocked list below first.`; return; }
+  const relation = relationOf(u);
+  if (relation === 'friend') { hideSearch(); $('#friend-search-input').value = ''; openDm(u.username); return; }
+  if (relation === 'requested') { $('#friends-error').textContent = `You already asked ${u.username}. Waiting for them to accept.`; return; }
+  if (relation === 'blocked') { $('#friends-error').textContent = `You blocked ${u.username}. Unblock them in the Blocked list below first.`; return; }
+  const browsing = !searchQuery;
   await friendAction(async () => {
     const data = await api.addFriend(u.username); // also accepts their request if they asked first
-    $('#friend-search-input').value = '';
-    hideSearch();
+    // From the list of every player, stay where you were (it shows "Requested" now); after a
+    // search, clear the box and go back to every player.
+    if (!browsing) { $('#friend-search-input').value = ''; showAllPlayers(); }
     return data;
   });
 }
@@ -954,7 +1030,7 @@ async function submitAddFriend(e) {
   await friendAction(async () => {
     const data = await api.addFriend(name);
     input.value = '';
-    hideSearch();
+    showAllPlayers();
     return data;
   });
 }
@@ -1530,6 +1606,11 @@ export async function init(h) {
   $('#add-friend-form').addEventListener('submit', submitAddFriend);
   $('#friend-search-input').addEventListener('input', onSearchInput);
   $('#friend-search-input').addEventListener('keydown', onSearchKey);
+  $('#friend-search-results').addEventListener('scroll', onResultsScroll, { passive: true });
+  // Closed with Esc: clicking back in the empty box shows every player again.
+  $('#friend-search-input').addEventListener('focus', () => {
+    if (!$('#friend-search-input').value.trim() && $('#friend-search-results').hidden) showAllPlayers();
+  });
   $('#avatar-picker').addEventListener('keydown', pickerKeys(() => me?.avatar, chooseAvatar, () => me?.username));
   $('#dm-form').addEventListener('submit', submitDm);
   $('#dm-input').addEventListener('input', (e) => sendTyping(Boolean(e.target.value.trim())));

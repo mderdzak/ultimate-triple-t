@@ -53,6 +53,7 @@
 //   DELETE /me             { password }            -> { deleted }
 //   GET    /users/:name                            -> { user }      (rating, record, avatar)
 //   GET    /users?search=<start of a username>     -> { users }     (signed in: for adding friends)
+//   GET    /users?search=&after=<username>         -> { users, more } every player A to Z, a page at a time
 //   POST   /me/avatar      { avatar }              -> { user }      (one of site/js/avatars.js)
 //   GET    /leaderboard                            -> { users }
 //   GET    /friends                                -> { friends, incoming, outgoing }
@@ -281,7 +282,7 @@ async function accountRoute(request, url, parts, env, ip) {
     return a.changePassword(token, body.oldPassword, body.newPassword);
   }
   if (first === 'users' && parts.length === 2 && method === 'GET') return a.profile(name);
-  if (first === 'users' && parts.length === 1 && method === 'GET') return a.search(token, String(url.searchParams.get('search') || '').slice(0, 40));
+  if (first === 'users' && parts.length === 1 && method === 'GET') return a.search(token, String(url.searchParams.get('search') || '').slice(0, 40), String(url.searchParams.get('after') || '').slice(0, 40));
   if (first === 'me' && second === 'avatar' && method === 'POST' && parts.length === 2) return a.setAvatar(token, (await readJson(request)).avatar);
   if (first === 'leaderboard' && parts.length === 1 && method === 'GET') return a.leaderboard();
   if (first === 'friends') {
