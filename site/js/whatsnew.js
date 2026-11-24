@@ -9,6 +9,13 @@
 
 export const RELEASES = [
   {
+    id: '2026-11-24.7',
+    date: '2026-11-24',
+    items: [
+      ['Sharp buttons at the top again', 'In the iPhone and iPad app, the buttons at the top of the screen are no longer blurred by the band under the clock and battery. That blur had come back after in-app notifications were added.'],
+    ],
+  },
+  {
     id: '2026-11-24.6',
     date: '2026-11-24',
     items: [
