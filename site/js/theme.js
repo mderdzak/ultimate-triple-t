@@ -1,7 +1,9 @@
 // Appearance: Light Mode, Dark Mode, or System (follow the phone or computer, and change with it).
 // Loaded in <head> (not as an inline script, so the page's Content-Security-Policy can forbid
 // inline scripts) so the right colours are there before anything is drawn. The choice is made on
-// Settings (name="theme-mode" buttons) and remembered on this device.
+// Settings (name="theme-mode" buttons) and remembered on this device. Logged in, it's also saved
+// to the account and kept the same on every device (js/social.js: the 'utt-theme-change' event
+// goes up, and window.uttTheme.set() applies what another device chose).
 (function () {
   var root = document.documentElement;
   var KEY = 'theme'; // 'light' | 'dark'; nothing saved means System
@@ -61,19 +63,38 @@
     document.addEventListener('DOMContentLoaded', setAppHeight);
   }
 
-  // The Light Mode / Dark Mode / System picker in Settings.
-  document.addEventListener('DOMContentLoaded', function () {
+  function remember(mode) {
+    try {
+      if (mode === 'system') localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, mode);
+    } catch (err) {}
+    apply(mode);
+  }
+  function tickPicker() {
     var choices = document.querySelectorAll('input[name="theme-mode"]');
     var current = savedMode();
+    for (var i = 0; i < choices.length; i++) choices[i].checked = choices[i].value === current;
+  }
+
+  // For the account (js/social.js): what's chosen here, and applying another device's choice.
+  window.uttTheme = {
+    mode: savedMode,
+    set: function (mode) {
+      if (mode !== 'light' && mode !== 'dark' && mode !== 'system') return;
+      if (mode === savedMode()) return;
+      remember(mode);
+      tickPicker();
+    },
+  };
+
+  // The Light Mode / Dark Mode / System picker in Settings.
+  document.addEventListener('DOMContentLoaded', function () {
+    tickPicker();
+    var choices = document.querySelectorAll('input[name="theme-mode"]');
     for (var i = 0; i < choices.length; i++) {
-      choices[i].checked = choices[i].value === current;
       choices[i].addEventListener('change', function (e) {
-        var mode = e.target.value;
-        try {
-          if (mode === 'system') localStorage.removeItem(KEY);
-          else localStorage.setItem(KEY, mode);
-        } catch (err) {}
-        apply(mode);
+        remember(e.target.value);
+        document.dispatchEvent(new CustomEvent('utt-theme-change', { detail: e.target.value }));
       });
     }
   });

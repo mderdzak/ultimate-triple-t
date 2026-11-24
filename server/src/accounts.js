@@ -49,6 +49,11 @@
 //   { type: 'message', message }                               a new message to or from me
 //   { type: 'history' }                                        one of my games was saved
 //   { type: 'typing', from, typing }                           a friend started or stopped typing to me
+//   { type: 'games', codes }                                   the games I'm playing, on any device (so
+//                                                              every device I'm logged in on has them)
+//   { type: 'settings', theme }                                my appearance setting ('light' | 'dark' |
+//                                                              'system', or null if none saved yet)
+//   { type: 'email', email }                                   my recovery email changed
 // and sends { type: 'typing', to, typing } while I type a message to a friend, and
 // { type: 'presence', visible } whenever the page is shown or hidden.
 //
@@ -180,6 +185,8 @@ export class Accounts extends DurableObject {
       );
       CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs (user);
       CREATE TABLE IF NOT EXISTS push_gone (hash TEXT PRIMARY KEY, at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS playing (user TEXT NOT NULL, code TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user, code));
+      CREATE INDEX IF NOT EXISTS playing_code ON playing (code);
       CREATE TABLE IF NOT EXISTS codes (
         purpose TEXT NOT NULL, key TEXT NOT NULL, hash TEXT NOT NULL, data TEXT,
         tries INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL, PRIMARY KEY (purpose, key)
@@ -191,6 +198,7 @@ export class Accounts extends DurableObject {
     if (!columns.includes('algo')) this.sql.exec('ALTER TABLE users ADD COLUMN algo INTEGER NOT NULL DEFAULT 1');
     if (!columns.includes('email')) this.sql.exec('ALTER TABLE users ADD COLUMN email TEXT');
     if (!columns.includes('bio')) this.sql.exec("ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
+    if (!columns.includes('theme')) this.sql.exec('ALTER TABLE users ADD COLUMN theme TEXT'); // appearance, shared by my devices
     // Game invitations remember how they went (see inviteUpdate): invite is 'waiting', 'rejected',
     // 'playing', 'finished', 'cancelled' (closed before the friend joined) or 'unfinished' (deleted
     // mid-game without an end); invite_game is the finished game in the history, and invite_winner
@@ -484,6 +492,7 @@ export class Accounts extends DurableObject {
       return fail(409, 'That email is already used by another account'); // taken a moment ago
     }
     if (old && old !== address) this.notice(old, emails.emailChanged(username, address));
+    this.push(me, { type: 'email', email: address }); // my other devices
     return { email: address };
   }
 
@@ -576,6 +585,7 @@ export class Accounts extends DurableObject {
     this.sql.exec('DELETE FROM users WHERE id = ?', me);
     this.sql.exec('DELETE FROM sessions WHERE user = ?', me);
     this.sql.exec('DELETE FROM push_subs WHERE user = ?', me);
+    this.sql.exec('DELETE FROM playing WHERE user = ?', me);
     this.sql.exec('DELETE FROM friends WHERE a = ? OR b = ?', me, me);
     this.sql.exec('DELETE FROM blocks WHERE blocker = ? OR blocked = ?', me, me);
     this.sql.exec('DELETE FROM messages WHERE sender = ? OR recipient = ?', me, me);
@@ -891,6 +901,7 @@ export class Accounts extends DurableObject {
       this.friendEvent(other, 'request', me);
     }
     this.pushFriends(other);
+    this.pushFriends(me); // my other devices
     return this.friendList(me);
   }
 
@@ -902,6 +913,7 @@ export class Accounts extends DurableObject {
     const other = String(username || '').trim().toLowerCase();
     this.unlink(me, other);
     this.pushFriends(other);
+    this.pushFriends(me); // my other devices
     return this.friendList(me);
   }
 
@@ -917,6 +929,7 @@ export class Accounts extends DurableObject {
     this.unlink(me, other);
     this.sql.exec('INSERT OR IGNORE INTO blocks (blocker, blocked, at) VALUES (?, ?, ?)', me, other, Date.now());
     this.pushFriends(other);
+    this.pushFriends(me); // my other devices
     return this.friendList(me);
   }
 
@@ -924,6 +937,7 @@ export class Accounts extends DurableObject {
     const me = await this.auth(token);
     if (!me) return unauthorized();
     this.sql.exec('DELETE FROM blocks WHERE blocker = ? AND blocked = ?', me, String(username || '').trim().toLowerCase());
+    this.pushFriends(me); // my other devices
     return this.friendList(me);
   }
 
@@ -1263,6 +1277,50 @@ export class Accounts extends DurableObject {
     };
   }
 
+  // ---------- keeping my devices in step ----------
+
+  // The games each account is playing right now (set by index.js's Game as players join and games
+  // end), so every device I'm logged in on can show and carry on all of them, wherever they were
+  // started (index.js, Game.resume, gives each device its own key).
+  nowPlaying(username, code) {
+    const id = String(username || '').toLowerCase();
+    if (!this.publicUser(id) || !/^\d{6}$/.test(String(code))) return { ok: false };
+    if (!this.row('SELECT 1 AS yes FROM playing WHERE user = ? AND code = ?', id, String(code))) {
+      this.sql.exec('INSERT INTO playing (user, code, at) VALUES (?, ?, ?)', id, String(code), Date.now());
+      this.pushGames(id);
+    }
+    return { ok: true };
+  }
+
+  // A game ended or was deleted (or, with `username`, that player can no longer open it).
+  stoppedPlaying(code, username = null) {
+    const ids = this.rows('SELECT user FROM playing WHERE code = ?', String(code)).map((r) => r.user)
+      .filter((id) => !username || id === String(username).toLowerCase());
+    for (const id of ids) {
+      this.sql.exec('DELETE FROM playing WHERE user = ? AND code = ?', id, String(code));
+      this.pushGames(id);
+    }
+    return { ok: true };
+  }
+
+  gameCodes(id) {
+    return this.rows('SELECT code FROM playing WHERE user = ? ORDER BY at', id).map((r) => r.code);
+  }
+
+  pushGames(id) {
+    if (this.connected(id)) this.push(id, { type: 'games', codes: this.gameCodes(id) });
+  }
+
+  // Appearance (Light Mode, Dark Mode or System), the same on all my devices.
+  async setTheme(token, theme) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    if (!['light', 'dark', 'system'].includes(theme)) return fail(400, 'Pick light, dark or system');
+    this.sql.exec('UPDATE users SET theme = ? WHERE id = ?', theme, me);
+    this.push(me, { type: 'settings', theme });
+    return { theme };
+  }
+
   // ---------- live connection ----------
 
   async fetch(request) {
@@ -1280,6 +1338,8 @@ export class Accounts extends DurableObject {
     server.serializeAttachment({ user: me, since: Date.now(), session: await sha256(token) });
     server.send(JSON.stringify({ type: 'me', user: this.profileUser(me) }));
     server.send(JSON.stringify({ type: 'friends', ...this.friendList(me) }));
+    server.send(JSON.stringify({ type: 'games', codes: this.gameCodes(me) }));
+    server.send(JSON.stringify({ type: 'settings', theme: this.row('SELECT theme FROM users WHERE id = ?', me)?.theme ?? null }));
     this.presenceChanged(me); // (the page says straight away if it's hidden, which is checked again)
     return upgradeResponse(request, client);
   }
