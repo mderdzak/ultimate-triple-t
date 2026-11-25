@@ -795,12 +795,23 @@ async function answerNotifyAsk() {
 
 // ---------- the site's creator ----------
 
-// A small, quiet "site creator" label shown next to the creator's name (search, games).
+// A small, quiet "site creator" label shown under the creator's name (search, games).
 export function creatorTag() {
   const s = document.createElement('span');
   s.className = 'creator-tag';
   s.textContent = 'site creator';
   return s;
+}
+
+// The creator's name with the "site creator" label on a second line underneath it.
+export function nameWithCreatorTag(...nameParts) {
+  const box = document.createElement('span');
+  box.className = 'name-stack';
+  const name = document.createElement('span');
+  name.className = 'name-stack-name';
+  name.append(...nameParts);
+  box.append(name, creatorTag());
+  return box;
 }
 
 // "site creator · " at the start of a line under the creator's name, else nothing.
@@ -1094,8 +1105,9 @@ function renderSearch(message = '', toTop = false) {
     // What you typed in bold, then the rest of the name.
     const typed = document.createElement('strong');
     typed.textContent = u.username.slice(0, searchQuery.length);
-    name.append(typed, u.username.slice(searchQuery.length));
-    if (isCreator(u.username)) name.append(' ', creatorTag());
+    const rest = u.username.slice(searchQuery.length);
+    if (isCreator(u.username)) name.append(nameWithCreatorTag(typed, rest));
+    else name.append(typed, rest);
     const rating = document.createElement('span');
     rating.className = 'rating-pill';
     rating.textContent = u.rating;

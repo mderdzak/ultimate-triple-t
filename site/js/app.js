@@ -1,6 +1,6 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=26'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=33';
+import * as social from './social.js?v=34';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
@@ -610,6 +610,16 @@ function seatName(s, role) {
   return p.name || p.reservedFor || (s.open ? 'Open seat' : 'Friend');
 }
 
+// A name in a player box over the board: just the name (it's the part that gets cut short with
+// "…" when there isn't room), with "site creator" under it for the site's creator.
+function playerName(name, creator) {
+  if (creator) return social.nameWithCreatorTag(name);
+  const s = document.createElement('span');
+  s.className = 'pname-text';
+  s.textContent = name;
+  return s;
+}
+
 // One line about where a game stands, from your side.
 function gameSummary(g) {
   const s = g.state;
@@ -867,8 +877,7 @@ function render(still = false) {
     const el = $(`#player-${role}`);
     el.querySelector('.pname').replaceChildren();
     if (state.players[role].account) el.querySelector('.pname').append(avatarEl({ username: state.players[role].name, avatar: state.players[role].avatar }, '22px'), ' ');
-    el.querySelector('.pname').append(seatName(state, role));
-    if (state.players[role].account && isCreator(state.players[role].name)) el.querySelector('.pname').append(' ', social.creatorTag());
+    el.querySelector('.pname').append(playerName(seatName(state, role), state.players[role].account && isCreator(state.players[role].name)));
     el.classList.toggle('empty-seat', !state.players[role].joined);
     if (state.players[role].rating != null) el.querySelector('.pname').append(' ', ratingPill(state.players[role].rating));
     if (role === me) {
@@ -1353,8 +1362,7 @@ function renderReplay(still = false) {
   for (const role of ['X', 'O']) {
     const el = $(`#replay-${role}`);
     const name = el.querySelector('.pname');
-    name.textContent = game[role].name;
-    if (game[role].rating != null && isCreator(game[role].name)) name.append(' ', social.creatorTag());
+    name.replaceChildren(playerName(game[role].name, game[role].rating != null && isCreator(game[role].name)));
     if (game[role].rating != null) name.append(' ', ratingPill(game[role].rating));
     if (role === me) {
       const you = document.createElement('span');
