@@ -1198,7 +1198,7 @@ export class Accounts extends DurableObject {
   }
 
   // Someone joined `user`'s game while they weren't looking at it (called by the game): the friend
-  // they invited accepted (invite: true), or a player from the lobby took the open seat.
+  // they invited accepted (invite: true), or someone joined from the lobby or with the code.
   // yourTurn: it's the host's move first.
   async gameJoined(user, code, joinerName, { invite = false, yourTurn = false } = {}) {
     const id = String(user).toLowerCase();
