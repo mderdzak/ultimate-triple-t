@@ -502,9 +502,9 @@ export class Game extends DurableObject {
     this.broadcast({ type: 'state', state: publicState(g) });
     await this.afterChange();
     // The host isn't looking at this game: tell them their invited friend accepted, or someone
-    // from the lobby joined. (A game shared by code isn't announced.)
+    // joined (from the lobby, or with the game's code or link).
     const host = g.players[g.host];
-    if (host.user && (reserved || g.open) && !this.looking(g.host)) {
+    if (host.user && !this.looking(g.host)) {
       this.ctx.waitUntil(accounts(this.env).gameJoined(host.user, g.code, g.players[otherRole(g.host)].name,
         { invite: Boolean(reserved), yourTurn: g.turn === g.host }).catch((err) => console.error('join notification failed', err)));
     }
