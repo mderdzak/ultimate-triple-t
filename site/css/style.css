@@ -240,6 +240,15 @@ h2 { margin: 0 0 16px; font-size: 22px; }
   transition: color 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .segmented input:checked + span { color: var(--primary-ink); }
+/* Dragging the highlight (js/segmented.js): it follows the pointer instead of sliding, and the
+   option under it takes the highlighted colours until you let go. */
+.segmented { touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
+.segmented input:checked + span { cursor: grab; }
+.segmented.dragging, .segmented.dragging span { cursor: grabbing; }
+.segmented.dragging::before { transform: translateX(var(--drag-x, 0px)); transition: none; }
+.segmented.dragging input:checked + span { color: var(--muted); }
+.segmented.dragging span { transition: none; }
+.segmented.dragging .drag-over input + span { color: var(--primary-ink); }
 @media (prefers-reduced-motion: reduce) {
   .segmented::before, .segmented span { transition: none; }
 }
@@ -1521,12 +1530,18 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 .is-app .btn,
 .is-app .big-board,
 .is-app summary,
-.is-app .segmented,
 .is-app .account-bar {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
   touch-action: manipulation;
+}
+/* The sliding pickers can be dragged sideways, so a sideways swipe mustn't scroll the page. */
+.is-app .segmented {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-y pinch-zoom;
 }
 
 /* Notifications card on the account page. */
