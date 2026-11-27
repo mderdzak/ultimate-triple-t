@@ -9,6 +9,7 @@ import { avatarEl } from './avatars.js?v=3';
 import { isCreator } from './rules.js?v=7';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
+import { initSegmented } from './segmented.js?v=1';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
 const FOCUS_KEY = 'utt-focus';     // the one that was on screen, reopened when the app comes back
@@ -2095,4 +2096,5 @@ initPwa({
   openFriends: () => resumed.then(() => social.openFriendsSoon()),
 });
 initInstall();
+initSegmented();
 initUpdateCheck(new URL(import.meta.url).searchParams.get('v')); // reload if this copy is out of date
