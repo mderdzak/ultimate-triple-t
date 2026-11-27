@@ -83,6 +83,31 @@
   --ok-ink: #0d1a12;
 }
 
+/* Switching between Light Mode and Dark Mode: every colour fades over half a second instead of
+   flipping at once, so the screen doesn't flash bright. js/theme.js turns this on only for the
+   moment of the switch (keep 0.5s in sync with FADE_MS there). */
+:root.theme-fading,
+:root.theme-fading *,
+:root.theme-fading *::before,
+:root.theme-fading *::after {
+  transition-property: background-color, color, border-color, outline-color, fill, stroke,
+    box-shadow, text-decoration-color, caret-color !important;
+  transition-duration: 0.5s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+/* The sliding picker's highlight still slides to the option you picked while it fades... */
+:root.theme-fading .segmented::before {
+  transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.5s ease !important;
+}
+/* ...and still follows your finger without lag while you drag it. */
+:root.theme-fading .segmented.dragging::before {
+  transition: background-color 0.5s ease !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root.theme-fading .segmented::before { transition: background-color 0.5s ease !important; }
+}
+
 * { box-sizing: border-box; }
 
 body {
