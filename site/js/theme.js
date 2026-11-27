@@ -31,15 +31,28 @@
     }
   }
 
-  function apply(mode) {
+  // Switching between light and dark fades the colours over half a second instead of flipping
+  // them all at once (css/style.css, "theme-fading"). The fade is only switched on for the
+  // moment of the change, so it doesn't slow down anything else on the page.
+  var FADE_MS = 500; // keep in sync with .theme-fading in css/style.css
+  var fadeTimer = null;
+  function fadeColours() {
+    root.classList.add('theme-fading');
+    clearTimeout(fadeTimer);
+    // A little longer than the fade itself, so it can finish before the class goes.
+    fadeTimer = setTimeout(function () { root.classList.remove('theme-fading'); }, FADE_MS + 100);
+  }
+
+  function apply(mode, fade) {
     var theme = resolve(mode);
+    if (fade && root.dataset.theme && root.dataset.theme !== theme) fadeColours();
     root.dataset.theme = theme;
     syncThemeColor(theme);
   }
-  apply(savedMode());
+  apply(savedMode()); // opening the page: the right colours straight away, no fade
 
   // System: follow the device when it switches (for example at sunset).
-  function onSystemChange() { if (savedMode() === 'system') apply('system'); }
+  function onSystemChange() { if (savedMode() === 'system') apply('system', true); }
   if (systemDark) {
     if (systemDark.addEventListener) systemDark.addEventListener('change', onSystemChange);
     else if (systemDark.addListener) systemDark.addListener(onSystemChange);
@@ -68,7 +81,7 @@
       if (mode === 'system') localStorage.removeItem(KEY);
       else localStorage.setItem(KEY, mode);
     } catch (err) {}
-    apply(mode);
+    apply(mode, true);
   }
   function tickPicker() {
     var choices = document.querySelectorAll('input[name="theme-mode"]');
