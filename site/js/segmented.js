@@ -1,12 +1,15 @@
 // The sliding pickers (class "segmented": Light Mode / Dark Mode / System, X / O / Random, and
 // the others). Tapping an option picks it, as before. This adds dragging: press on the black
 // highlight, slide it along, and let go over the option you want. It snaps to the nearest one.
+// Resting on an option for a moment (HOVER_PICK_MS) picks it there and then, before you let go:
+// slide slowly across Appearance and the page changes to each look as you pass over it.
 //
 // Works with a mouse, a finger or a pen, for every picker on the page, including ones added
 // later. Picking by dragging is the same as tapping that option (the form and the Appearance
 // setting see an ordinary change).
 
 const MOVE_PX = 4; // a press that moves less than this is a tap, not a drag
+const HOVER_PICK_MS = 250; // resting this long on an option while dragging picks it
 let ignoreClicksUntil = 0; // just after a drag: the click that follows letting go is ignored
 
 export function initSegmented() {
@@ -37,6 +40,16 @@ function start(e) {
   const startLeft = labels[from].offsetLeft;
   let dragging = false;
   let over = from;
+  let hoverTimer = null;
+
+  // Picking an option is the same as tapping it: the form or setting sees an ordinary change.
+  const pick = (i) => {
+    const input = labels[i].querySelector('input');
+    if (input.checked || input.disabled) return;
+    input.checked = true;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
 
   const nearest = (left) => {
     let best = 0;
@@ -61,6 +74,9 @@ function start(e) {
     if (now !== over || !labels[now].classList.contains('drag-over')) {
       labels.forEach((l, i) => l.classList.toggle('drag-over', i === now));
       over = now;
+      // Still over it a moment later: pick it now, without waiting for you to let go.
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => pick(now), HOVER_PICK_MS);
     }
   };
 
@@ -69,18 +85,13 @@ function start(e) {
     document.removeEventListener('pointermove', move);
     document.removeEventListener('pointerup', end);
     document.removeEventListener('pointercancel', end);
+    clearTimeout(hoverTimer);
     if (!dragging) return; // a tap: the label picks it, as always
     box.classList.remove('dragging');
     box.style.removeProperty('--drag-x');
     labels.forEach((l) => l.classList.remove('drag-over'));
     ignoreClicksUntil = Date.now() + 400;
-    if (ev.type === 'pointercancel') return;
-    const input = labels[over].querySelector('input');
-    if (!input.checked && !input.disabled) {
-      input.checked = true;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    }
+    if (ev.type !== 'pointercancel') pick(over);
   };
 
   document.addEventListener('pointermove', move, { passive: false });
