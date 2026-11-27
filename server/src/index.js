@@ -87,6 +87,9 @@
 //                                     shown or hidden, so "your turn", chat and joins are notifications when nobody's looking.
 //                                     Also { type: 'typing', typing } (no reply) while typing in the chat: the other
 //                                     player gets { type: 'typing', from, typing }.
+//                                     The sync also has presence: { X, O }, each 'online' (looking at the game),
+//                                     'away' (open but hidden) or 'offline' (not open), and { type: 'presence', presence }
+//                                     comes whenever that changes.
 //   /games/:code/live?watch=1         a spectator (watchable games only): the same, without the chat.
 //   /lobby/live                       { type: 'lobby', open, live } now and whenever it changes.
 //   /me/live                          (sign-in token) friends, messages and my rating, pushed live.
@@ -132,6 +135,7 @@ const CHAT_BURST = 5;                 // at most this many messages...
 const CHAT_BURST_MS = 5 * 1000;       // ...per this long, per player
 const TYPING_BURST = 20;              // "typing…" signals per player...
 const TYPING_BURST_MS = 10 * 1000;    // ...per this long
+const PRESENCE_CHECK_MS = 60 * 1000;  // while a player is looking at the game, how often "online" is checked again
 const GONE = 4404;                    // socket close codes
 const FORBIDDEN = 4403;
 
@@ -210,7 +214,13 @@ async function route(request, url, parts, env, ip) {
       const result = await game(env, code).create(code, body, user, friend);
       if (!result) continue;
       if (friend && !result.error) {
-        const sent = await accounts(env).invite(user.username, friend.username, code);
+        // What the friend sees on the invitation before accepting: their side, rated, spectators.
+        const settings = {
+          side: result.state.sidePending ? 'random' : otherRole(result.state.host),
+          rated: result.state.rated,
+          watchable: result.state.watchable,
+        };
+        const sent = await accounts(env).invite(user.username, friend.username, code, settings);
         if (sent.error) {
           await game(env, code).leave(result.token);
           return sent;
@@ -343,6 +353,7 @@ export class Game extends DurableObject {
     this.chat = [];
     this.lobbyKey = undefined; // what we last told the lobby, so it isn't told the same thing twice
     this.recentChats = new Map(); // role -> times of that player's latest messages
+    this.shownPresence = undefined; // what pages were last told about who's online (see presenceChanged)
     ctx.blockConcurrencyWhile(async () => {
       this.game = (await ctx.storage.get('game')) || null;
       this.chat = (await ctx.storage.get('chat')) || [];
@@ -584,7 +595,7 @@ export class Game extends DurableObject {
 
     this.ctx.acceptWebSocket(server, [tag]);
     server.serializeAttachment({ role: tag, since: Date.now() });
-    const hello = { type: 'sync', state: publicState(g), spectators: this.spectatorCount() };
+    const hello = { type: 'sync', state: publicState(g), spectators: this.spectatorCount(), presence: this.presence() };
     if (tag !== 'watch') {
       hello.chat = this.chat;
       hello.you = tag; // the side this player is on (with random sides, decided when both joined)
@@ -593,6 +604,7 @@ export class Game extends DurableObject {
 
     if (tag === 'watch') this.broadcastSpectators();
     else if (tag === g.host) g.hostSeenAt = Date.now();
+    this.presenceChanged();
     await this.afterChange();
     return upgradeResponse(request, client);
   }
@@ -605,8 +617,10 @@ export class Game extends DurableObject {
     const reply = (data) => ws.send(JSON.stringify({ type: 'reply', id: msg.id, ...data }));
     const role = (ws.deserializeAttachment() || {}).role;
     // The page was shown or hidden: decides whether "your turn" needs a notification.
+    // It also decides whether the other player sees this one as online or away.
     if (msg.type === 'presence') {
       ws.serializeAttachment({ ...(ws.deserializeAttachment() || {}), visible: msg.visible !== false, since: Date.now() });
+      if (this.presenceChanged()) await this.scheduleAlarm();
       return;
     }
     if (!this.game) { reply(fail(404, 'This game has ended')); ws.close(GONE, 'Game over'); return; }
@@ -777,16 +791,49 @@ export class Game extends DurableObject {
       this.game.hostSeenAt = Date.now();
       await this.ctx.storage.put('game', this.game);
     }
+    if (role !== 'watch') this.presenceChanged(ws);
     await this.afterChange(ws);
   }
 
-  // Deletes the game once it has expired (see the top of this file), or checks again later.
+  // Deletes the game once it has expired (see the top of this file), or checks again later. While
+  // a player is looking at the game, it also checks every minute whether they still are (a phone
+  // that goes to sleep stops pinging without a word), so the other player sees them go away.
   async alarm() {
     if (!this.game) return;
     const now = Date.now();
-    const due = this.deadline(now);
-    if (due <= now) await this.purge();
-    else await this.ctx.storage.setAlarm(due);
+    if (this.deadline(now) <= now) { await this.purge(); return; }
+    this.presenceChanged();
+    await this.scheduleAlarm();
+  }
+
+  // The next alarm: when the game should be deleted, or sooner to check who's online.
+  async scheduleAlarm(leaving = null) {
+    if (!this.game) return;
+    const now = Date.now();
+    const due = this.deadline(now, leaving);
+    const anyoneLooking = ['X', 'O'].some((role) => this.looking(role, leaving));
+    await this.ctx.storage.setAlarm(anyoneLooking ? Math.min(due, now + PRESENCE_CHECK_MS) : due);
+  }
+
+  // Whether each player has this game open right now, as the other player (and spectators) see it:
+  //   'online'   looking at it (see lookingAt)
+  //   'away'     open, but not being looked at: another tab, the app in the background, a phone
+  //              that went to sleep
+  //   'offline'  not open anywhere
+  presence(leaving = null) {
+    const of = (role) => (this.looking(role, leaving) ? 'online' : this.connected(role, leaving) ? 'away' : 'offline');
+    return { X: of('X'), O: of('O') };
+  }
+
+  // Tell every page if who's online changed. -> true if it did.
+  presenceChanged(leaving = null) {
+    if (!this.game) return false;
+    const presence = this.presence(leaving);
+    const key = JSON.stringify(presence);
+    if (key === this.shownPresence) return false;
+    this.shownPresence = key;
+    this.broadcast({ type: 'presence', presence }, null, leaving);
+    return true;
   }
 
   // When this game should be deleted, given who's connected now.
@@ -800,10 +847,10 @@ export class Game extends DurableObject {
     return anyone ? now + IDLE_TTL_MS : g.lastActivity + IDLE_TTL_MS;
   }
 
-  // After anything changes: set when to check for deletion, and update the lobby.
+  // After anything changes: set when to check for deletion (and who's online), and update the lobby.
   async afterChange(leaving = null) {
     if (!this.game) return;
-    await this.ctx.storage.setAlarm(this.deadline(Date.now(), leaving));
+    await this.scheduleAlarm(leaving);
     await this.tellLobby(leaving);
   }
 
@@ -864,8 +911,8 @@ export class Game extends DurableObject {
   }
 
   // A page open on this game that someone is looking at right now (accounts.js, lookingAt).
-  looking(role) {
-    return this.sockets(role).some((ws) => lookingAt(this.ctx, ws));
+  looking(role, leaving = null) {
+    return this.sockets(role, leaving).some((ws) => lookingAt(this.ctx, ws));
   }
 
   spectatorCount(leaving = null) {

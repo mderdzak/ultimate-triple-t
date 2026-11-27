@@ -254,11 +254,17 @@ function toast(m) {
   banner.show({
     key: `dm-${m.from.toLowerCase()}`,
     title: m.from,
-    body: m.code ? 'Invited you to a game' : m.text,
+    body: m.code ? inviteToastText(m) : m.text,
     user: friend || { username: m.from },
     onOpen: () => openDm(m.from),
     action: m.code ? { label: 'Accept', onClick: () => hooks.joinInvite(m.code).catch((err) => openDm(m.from, inviteError(err))) } : null,
   });
+}
+
+// "Invited you to a game: You play X (move first) · Rated · Private (no spectators)"
+function inviteToastText(m) {
+  const settings = m.invite && m.invite.settings;
+  return settings ? `Invited you to a game: ${inviteSettingsText(settings, false).join(' · ')}` : 'Invited you to a game';
 }
 
 // A friend request, or a request of yours accepted, while you're in the app.
@@ -1306,6 +1312,8 @@ function renderDm(scrollToEnd = false) {
     text.title = at.toLocaleString();
     if (m.code) {
       text.textContent = mine ? `You invited ${dmWith} to a game` : `${m.from} invited you to a game`;
+      const settings = inviteSettings(m, mine);
+      if (settings) text.append(settings);
       text.append(inviteActions(m, mine));
     } else {
       text.textContent = m.text;
@@ -1314,6 +1322,34 @@ function renderDm(scrollToEnd = false) {
     log.append(li);
   });
   if (scrollToEnd || nearBottom || waiting.length) log.scrollTop = log.scrollHeight;
+}
+
+// How the invited game is set up, so the friend knows before accepting: which side they play,
+// rated or not, and whether others can watch. (Invitations sent before this have no settings.)
+function inviteSettingsText(settings, mine) {
+  const who = mine ? 'They' : 'You';
+  const side = settings.side === 'random'
+    ? 'Sides picked at random'
+    : `${who} play ${settings.side} (${settings.side === 'X' ? 'move first' : 'move second'})`;
+  return [
+    side,
+    settings.rated ? 'Rated' : 'Unrated (just for fun)',
+    settings.watchable ? 'Others can watch' : 'Private (no spectators)',
+  ];
+}
+
+function inviteSettings(m, mine) {
+  const settings = m.invite && m.invite.settings;
+  if (!settings) return null;
+  const list = document.createElement('ul');
+  list.className = 'invite-settings';
+  list.setAttribute('aria-label', 'Game settings');
+  for (const line of inviteSettingsText(settings, mine)) {
+    const li = document.createElement('li');
+    li.textContent = line;
+    list.append(li);
+  }
+  return list;
 }
 
 // The buttons on a game invitation, from where it stands (m.invite.status, kept by the server):
