@@ -207,6 +207,9 @@ export class Accounts extends DurableObject {
     if (!messageColumns.includes('invite')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite TEXT');
     if (!messageColumns.includes('invite_game')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite_game INTEGER');
     if (!messageColumns.includes('invite_winner')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite_winner TEXT');
+    // invite_settings: how the game was set up (JSON: the invited friend's side, rated,
+    // spectators), so they can see it before they accept. Older invitations have none.
+    if (!messageColumns.includes('invite_settings')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite_settings TEXT');
     if (!this.row("SELECT value FROM meta WHERE key = 'inviteBackfill'")) this.backfillFinishedInvites();
     // No two accounts with the same email (older accounts with none don't count).
     this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email) WHERE email IS NOT NULL');
@@ -970,7 +973,7 @@ export class Accounts extends DurableObject {
     const other = String(username || '').toLowerCase();
     if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
     const beforeId = Number.isInteger(Number(before)) && Number(before) > 0 ? Number(before) : Number.MAX_SAFE_INTEGER;
-    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read, invite, invite_game, invite_winner FROM messages
+    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read, invite, invite_game, invite_winner, invite_settings FROM messages
       WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id < ?
       ORDER BY id DESC LIMIT ?`, me, other, other, me, beforeId, MESSAGE_PAGE + 1);
     const hasMore = rows.length > MESSAGE_PAGE;
@@ -986,24 +989,27 @@ export class Accounts extends DurableObject {
     return this.deliver(me, String(username || '').toLowerCase(), clean, null);
   }
 
-  // From the Worker, after it made a game for `from` to play `to`.
-  invite(from, to, code) {
+  // From the Worker, after it made a game for `from` to play `to`. settings: how the game is set
+  // up, from the invited friend's side ({ side: 'X' | 'O' | 'random', rated, watchable }).
+  invite(from, to, code, settings = null) {
     if (!/^\d{6}$/.test(String(code))) return fail(400, 'Bad game code');
-    return this.deliver(String(from).toLowerCase(), String(to).toLowerCase(), 'Invited you to a game', String(code));
+    return this.deliver(String(from).toLowerCase(), String(to).toLowerCase(), 'Invited you to a game', String(code), cleanInviteSettings(settings));
   }
 
-  deliver(me, other, body, code) {
+  deliver(me, other, body, code, settings = null) {
     if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
     if (!this.burst(`msg:${me}`, BURSTS.message)) return fail(429, 'Slow down a little');
     const at = Date.now();
     const invite = code ? 'waiting' : null;
-    this.sql.exec('INSERT INTO messages (sender, recipient, body, code, at, invite) VALUES (?, ?, ?, ?, ?, ?)', me, other, body, code, at, invite);
+    const inviteSettings = code && settings ? JSON.stringify(settings) : null;
+    this.sql.exec('INSERT INTO messages (sender, recipient, body, code, at, invite, invite_settings) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      me, other, body, code, at, invite, inviteSettings);
     const id = this.row('SELECT last_insert_rowid() AS id').id;
     // Keep each conversation to the latest MAX_MESSAGES_PER_PAIR.
     this.sql.exec(`DELETE FROM messages WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id <=
       (SELECT id FROM messages WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?) ORDER BY id DESC LIMIT 1 OFFSET ?)`,
     me, other, other, me, me, other, other, me, MAX_MESSAGES_PER_PAIR);
-    const message = this.publicMessage({ id, sender: me, recipient: other, body, code, at, read: 0, invite });
+    const message = this.publicMessage({ id, sender: me, recipient: other, body, code, at, read: 0, invite, invite_settings: inviteSettings });
     this.push(me, { type: 'message', message });
     this.push(other, { type: 'message', message });
     this.pushFriends(other); // their unread count
@@ -1012,7 +1018,7 @@ export class Accounts extends DurableObject {
     const from = message.from;
     this.ctx.waitUntil(this.notify(other, {
       title: from,
-      body: code ? 'Invited you to a game' : body.length > 140 ? `${body.slice(0, 139)}…` : body,
+      body: code ? inviteText(settings) : body.length > 140 ? `${body.slice(0, 139)}…` : body,
       url: `./?dm=${encodeURIComponent(from)}`,
       tag: `dm-${from}`,
     }));
@@ -1038,6 +1044,7 @@ export class Accounts extends DurableObject {
         status: m.invite || 'waiting',
         gameId: m.invite_game ?? null,
         winner: m.invite_winner ? (m.invite_winner === 'draw' ? 'draw' : name(m.invite_winner)) : null,
+        settings: parseInviteSettings(m.invite_settings),
       };
     }
     return message;
@@ -1562,6 +1569,30 @@ export function upgradeResponse(request, client) {
 // every 25 seconds (answered without waking the object up, but the time is noted); a phone that
 // froze or closed the app without a word stops pinging, so it stops counting within a minute or so.
 const ALIVE_MS = 70 * 1000;
+// A game invitation's settings, as stored and as sent to pages: the invited friend's side ('X'
+// goes first, 'O' second, 'random' decided when they join), rated or not, and whether others
+// can watch. Anything else is dropped.
+function cleanInviteSettings(s) {
+  if (!s || typeof s !== 'object') return null;
+  return {
+    side: ['X', 'O', 'random'].includes(s.side) ? s.side : 'random',
+    rated: s.rated === true,
+    watchable: s.watchable === true,
+  };
+}
+
+function parseInviteSettings(text) {
+  if (!text) return null;
+  try { return cleanInviteSettings(JSON.parse(text)); } catch { return null; }
+}
+
+// The notification for an invitation: "Invited you to a rated game · you're X (first)".
+function inviteText(settings) {
+  if (!settings) return 'Invited you to a game';
+  const side = settings.side === 'random' ? 'sides picked at random' : `you're ${settings.side} (${settings.side === 'X' ? 'first' : 'second'})`;
+  return `Invited you to a${settings.rated ? ' rated' : 'n unrated'} game · ${side}`;
+}
+
 export function lookingAt(ctx, ws, now = Date.now()) {
   if (ws.readyState !== WebSocket.OPEN) return false;
   const att = ws.deserializeAttachment() || {};

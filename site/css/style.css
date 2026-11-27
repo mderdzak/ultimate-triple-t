@@ -1092,6 +1092,10 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
   vertical-align: 0.05em;
 }
 .presence.online { background: var(--ok); border-color: var(--ok); }
+/* After a player's name in a game: online (green), away (half green), offline (empty). */
+.presence-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 400; }
+.presence.presence-game { margin-right: 0; }
+.presence.away { border-color: var(--ok); background: linear-gradient(90deg, var(--ok) 50%, transparent 50%); }
 @media (max-width: 420px) {
   .friend-item { flex-wrap: wrap; }
   .friend-item .item-buttons { margin-left: auto; }
@@ -1117,6 +1121,24 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 /* A game invitation's buttons: Accept (green) and Reject (red), then Continue, the result, or a
    label such as "Rejected" in the same shape as a button. */
 .invite-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+/* The game's settings on an invitation (side, rated, spectators). */
+.invite-settings {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-weight: 400;
+  font-size: 13px;
+}
+.invite-settings li {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
 .btn-ok { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); }
 .btn-bad { background: var(--x); border-color: var(--x); color: var(--surface); }
 .invite-tag {
@@ -1179,7 +1201,8 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
    and when it's narrower still, "(you)" and then the pictures go too, so the names keep the room. */
 .players { container-type: inline-size; }
 @container (max-width: 440px) {
-  .player .rating-pill { display: none; }
+  .player .rating-pill,
+  .player .presence-word { display: none; }
 }
 @container (max-width: 330px) {
   .player .you { display: none; }

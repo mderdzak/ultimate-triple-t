@@ -1,6 +1,6 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=26'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=34';
+import * as social from './social.js?v=35';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
@@ -27,6 +27,8 @@ const TYPING_SEND_MS = 3000;  // while you type, "I'm typing" is sent again this
 //   live         its live connection (api.connect)
 //   connection   'live' | 'connecting'
 //   spectators   how many people are watching, once the server has said
+//   presence     { X, O }: 'online' (looking at the game), 'away' (open but hidden) or 'offline'
+//                (not open), once the server has said; null until then
 //   chat, outbox messages from the server, and mine it hasn't confirmed yet
 //   unseen       opponent messages that arrived while you were looking at something else
 //   pending      { board, cell } selected but not yet submitted
@@ -45,7 +47,7 @@ const $ = (sel) => document.querySelector(sel);
 
 function gameRecord(session, state = null) {
   const g = {
-    session, state, live: null, connection: 'connecting', spectators: null,
+    session, state, live: null, connection: 'connecting', spectators: null, presence: null,
     chat: [], outbox: [], unseen: 0, pending: null, busy: false, drawBusy: false, view: null, positions: null,
     theyType: null, typingSentAt: 0,
   };
@@ -486,6 +488,11 @@ function onServerMessage(g, msg) {
     g.spectators = msg.spectators;
     if (g === cur) renderSpectators();
   }
+  // Who has the game open right now (shown next to the names).
+  if (msg.presence && typeof msg.presence === 'object') {
+    g.presence = { X: msg.presence.X, O: msg.presence.O };
+    if (g === cur && !msg.state) render(true);
+  }
   // Which side we're on (random sides are only picked when the opponent joins).
   if (typeof msg.you === 'string' && !g.session.watching && msg.you !== g.session.role && (msg.you === 'X' || msg.you === 'O')) {
     g.session.role = msg.you;
@@ -885,6 +892,9 @@ function render(still = false) {
       you.className = 'you';
       you.textContent = ' (you)';
       el.querySelector('.pname').append(you);
+    } else {
+      const here = presenceTag(g, role);
+      if (here) el.querySelector('.pname').append(here);
     }
     el.classList.toggle('turn', shown.status === 'active' && shown.turn === role && (reviewing || (state.status === 'active' && bothJoined(state))));
   }
@@ -922,6 +932,36 @@ function render(still = false) {
   updateChatEnabled();
 
   renderMeta();
+}
+
+// Whether a player is here, after their name: "● online" when they're looking at the game,
+// "◐ away" when it's open but hidden (another tab, the app in the background, a locked phone),
+// and "○ offline" when they don't have it open. Only while the game is going and they've
+// joined, and never after your own name.
+const PRESENCE_TITLE = { online: 'Looking at the game right now', away: 'Has the game open, but not on screen', offline: "Doesn't have the game open" };
+function presenceTag(g, role) {
+  const { state } = g;
+  const status = g.presence && g.presence[role];
+  if (!PRESENCE_TITLE[status] || state.status !== 'active' || !state.players[role].joined) return null;
+  const tag = document.createElement('span');
+  tag.className = 'presence-tag';
+  tag.title = PRESENCE_TITLE[status];
+  const dot = document.createElement('span');
+  dot.className = `presence presence-game ${status}`;
+  dot.setAttribute('aria-hidden', 'true');
+  const word = document.createElement('span');
+  word.className = 'presence-word';
+  word.textContent = status;
+  tag.append(dot, word);
+  return tag;
+}
+
+// "(they're offline)" after "Waiting for Bob to move…", so you know whether to wait.
+function awayNote(role) {
+  const status = cur.presence && cur.presence[role];
+  if (status === 'away') return ' They have the game open but are looking at something else.';
+  if (status === 'offline') return " They don't have the game open right now.";
+  return '';
 }
 
 // The slider under the board: every move so far, the latest on the right.
@@ -1012,7 +1052,7 @@ function statusText(me, them, myTurn) {
     const waiting = state.open ? 'Waiting for someone to join from the lobby…' : `Waiting for ${themName} to join…`;
     return state.sidePending ? `${waiting} X and O are picked at random when they do.` : waiting;
   }
-  return `Waiting for ${themName} to move…`;
+  return `Waiting for ${themName} to move…${awayNote(them)}`;
 }
 
 // What a spectator sees above the board.
