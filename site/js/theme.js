@@ -31,23 +31,38 @@
     }
   }
 
-  // Switching between light and dark fades the colours over half a second instead of flipping
-  // them all at once (css/style.css, "theme-fading"). The fade is only switched on for the
-  // moment of the change, so it doesn't slow down anything else on the page.
-  var FADE_MS = 500; // keep in sync with .theme-fading in css/style.css
-  var fadeTimer = null;
+  // Switching between light and dark fades the theme's colours instead of flipping them all at
+  // once (css/style.css, "theme-fading"). The fade is only switched on for the moment of the
+  // change, and switched off once the colours have finished fading (not on a fixed timer: on a
+  // busy page or a slower phone the fade can start a little late, and switching it off early
+  // would make the colours jump to the end).
+  var FADE_MS = 300; // keep in sync with --theme-fade in css/style.css
+  var fadeRun = 0;
   function fadeColours() {
-    root.classList.add('theme-fading');
-    clearTimeout(fadeTimer);
-    // A little longer than the fade itself, so it can finish before the class goes.
-    fadeTimer = setTimeout(function () { root.classList.remove('theme-fading'); }, FADE_MS + 100);
+    var run = ++fadeRun;
+    var stop = function () { if (run === fadeRun) root.classList.remove('theme-fading'); };
+    var fades = [];
+    try {
+      // Asking for the page's animations also makes the browser start the fade right now.
+      fades = root.getAnimations().filter(function (a) {
+        return typeof CSSTransition !== 'undefined' && a instanceof CSSTransition;
+      });
+    } catch (e) {}
+    if (fades.length && window.Promise) {
+      Promise.all(fades.map(function (a) { return a.finished.catch(function () {}); })).then(stop);
+      setTimeout(stop, 3000); // just in case one never reports that it's done
+    } else {
+      setTimeout(stop, FADE_MS + 200); // older browsers: wait a little longer than the fade
+    }
   }
 
   function apply(mode, fade) {
     var theme = resolve(mode);
-    if (fade && root.dataset.theme && root.dataset.theme !== theme) fadeColours();
+    var fading = fade && root.dataset.theme && root.dataset.theme !== theme;
+    if (fading) root.classList.add('theme-fading');
     root.dataset.theme = theme;
     syncThemeColor(theme);
+    if (fading) fadeColours();
   }
   apply(savedMode()); // opening the page: the right colours straight away, no fade
 

@@ -17,14 +17,26 @@
   --radius: 10px;
   /* The big board: a soft frame instead of a solid black one. */
   --frame: #e3ddcf;
-  --frame-shadow: 0 1px 2px rgba(60, 50, 30, .08), 0 10px 30px -8px rgba(60, 50, 30, .22);
+  /* Its shadow is built from parts (colours and sizes) so it can fade between the themes. */
+  --frame-shadow-near: rgba(60, 50, 30, .08);
+  --frame-shadow-far: rgba(60, 50, 30, .22);
+  --frame-shadow-y: 10px;
+  --frame-shadow-blur: 30px;
+  --frame-shadow: 0 1px 2px var(--frame-shadow-near),
+    0 var(--frame-shadow-y) var(--frame-shadow-blur) -8px var(--frame-shadow-far);
   --play-cell: #ffffff;
   --play-glow: rgba(242, 201, 76, .55);
   /* A serif in the style of Claude's classic chat font (Tiempos), which is licensed. */
   --font: "Source Serif 4", "Iowan Old Style", Georgia, serif;
   /* Cards (how-to, chat, lobby rows...): a soft shadow instead of a plain outline. */
   --card-border: rgba(60, 50, 30, .08);
-  --card-shadow: 0 1px 2px rgba(60, 50, 30, .05), 0 6px 20px -10px rgba(60, 50, 30, .2);
+  --card-shadow-near: rgba(60, 50, 30, .05);
+  --card-shadow-far: rgba(60, 50, 30, .2);
+  --card-shadow-y: 6px;
+  --card-shadow-blur: 20px;
+  --card-shadow-spread: -10px;
+  --card-shadow: 0 1px 2px var(--card-shadow-near),
+    0 var(--card-shadow-y) var(--card-shadow-blur) var(--card-shadow-spread) var(--card-shadow-far);
   --ok: #1f8a4c;
   --ok-ink: #ffffff;
 }
@@ -47,11 +59,18 @@
     --primary-ink: #15140f;
     --error: #ff7a6e;
     --frame: #2e2b24;
-    --frame-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px -8px rgba(0, 0, 0, .6);
+    --frame-shadow-near: rgba(0, 0, 0, .4);
+    --frame-shadow-far: rgba(0, 0, 0, .6);
+    --frame-shadow-y: 12px;
+    --frame-shadow-blur: 32px;
     --play-cell: #3a3218;
     --play-glow: rgba(240, 196, 70, .5);
     --card-border: #34312a;
-    --card-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 8px 24px -12px rgba(0, 0, 0, .6);
+    --card-shadow-near: rgba(0, 0, 0, .35);
+    --card-shadow-far: rgba(0, 0, 0, .6);
+    --card-shadow-y: 8px;
+    --card-shadow-blur: 24px;
+    --card-shadow-spread: -12px;
     --ok: #4cc67f;
     --ok-ink: #0d1a12;
   }
@@ -74,38 +93,101 @@
   --primary-ink: #15140f;
   --error: #ff7a6e;
   --frame: #2e2b24;
-  --frame-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px -8px rgba(0, 0, 0, .6);
+  --frame-shadow-near: rgba(0, 0, 0, .4);
+  --frame-shadow-far: rgba(0, 0, 0, .6);
+  --frame-shadow-y: 12px;
+  --frame-shadow-blur: 32px;
   --play-cell: #3a3218;
   --play-glow: rgba(240, 196, 70, .5);
   --card-border: #34312a;
-  --card-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 8px 24px -12px rgba(0, 0, 0, .6);
+  --card-shadow-near: rgba(0, 0, 0, .35);
+  --card-shadow-far: rgba(0, 0, 0, .6);
+  --card-shadow-y: 8px;
+  --card-shadow-blur: 24px;
+  --card-shadow-spread: -12px;
   --ok: #4cc67f;
   --ok-ink: #0d1a12;
 }
 
-/* Switching between Light Mode and Dark Mode: every colour fades over half a second instead of
-   flipping at once, so the screen doesn't flash bright. js/theme.js turns this on only for the
-   moment of the switch (keep 0.5s in sync with FADE_MS there). */
-:root.theme-fading,
+/* Switching between Light Mode and Dark Mode: the theme's colours fade over 0.3s instead of
+   flipping at once, so the screen doesn't flash bright. Only the colour settings themselves fade,
+   once, here at the top of the page; everything on the page that uses them follows along
+   exactly, so nothing lags behind and jumps at the end, and the page's own animations (like the
+   sliding pickers) carry on as normal. For a colour setting to fade, the browser has to be told
+   it's a colour (or a size), which is what the @property lines do; their values are the light
+   ones above. js/theme.js turns the fade on only for the moment of the switch, so opening the
+   page shows the right colours straight away. Browsers too old for this just switch at once. */
+@property --bg { syntax: '<color>'; inherits: true; initial-value: #f6f4ef; }
+@property --surface { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --ink { syntax: '<color>'; inherits: true; initial-value: #1d1b18; }
+@property --muted { syntax: '<color>'; inherits: true; initial-value: #6b665d; }
+@property --line { syntax: '<color>'; inherits: true; initial-value: #d9d4c8; }
+@property --line-strong { syntax: '<color>'; inherits: true; initial-value: #1d1b18; }
+@property --x { syntax: '<color>'; inherits: true; initial-value: #d6453d; }
+@property --x-soft { syntax: '<color>'; inherits: true; initial-value: #fbe3e1; }
+@property --o { syntax: '<color>'; inherits: true; initial-value: #2763c9; }
+@property --o-soft { syntax: '<color>'; inherits: true; initial-value: #dfe8f9; }
+@property --play { syntax: '<color>'; inherits: true; initial-value: #f2c94c; }
+@property --play-soft { syntax: '<color>'; inherits: true; initial-value: #fdf3d2; }
+@property --primary { syntax: '<color>'; inherits: true; initial-value: #1d1b18; }
+@property --primary-ink { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --error { syntax: '<color>'; inherits: true; initial-value: #b42318; }
+@property --frame { syntax: '<color>'; inherits: true; initial-value: #e3ddcf; }
+@property --frame-shadow-near { syntax: '<color>'; inherits: true; initial-value: rgba(60, 50, 30, .08); }
+@property --frame-shadow-far { syntax: '<color>'; inherits: true; initial-value: rgba(60, 50, 30, .22); }
+@property --play-cell { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --play-glow { syntax: '<color>'; inherits: true; initial-value: rgba(242, 201, 76, .55); }
+@property --card-border { syntax: '<color>'; inherits: true; initial-value: rgba(60, 50, 30, .08); }
+@property --card-shadow-near { syntax: '<color>'; inherits: true; initial-value: rgba(60, 50, 30, .05); }
+@property --card-shadow-far { syntax: '<color>'; inherits: true; initial-value: rgba(60, 50, 30, .2); }
+@property --ok { syntax: '<color>'; inherits: true; initial-value: #1f8a4c; }
+@property --ok-ink { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --frame-shadow-y { syntax: '<length>'; inherits: true; initial-value: 10px; }
+@property --frame-shadow-blur { syntax: '<length>'; inherits: true; initial-value: 30px; }
+@property --card-shadow-y { syntax: '<length>'; inherits: true; initial-value: 6px; }
+@property --card-shadow-blur { syntax: '<length>'; inherits: true; initial-value: 20px; }
+@property --card-shadow-spread { syntax: '<length>'; inherits: true; initial-value: -10px; }
+:root.theme-fading {
+  --theme-fade: 0.3s ease-in-out; /* keep the 0.3s in sync with FADE_MS in js/theme.js */
+  transition:
+    --bg var(--theme-fade),
+    --surface var(--theme-fade),
+    --ink var(--theme-fade),
+    --muted var(--theme-fade),
+    --line var(--theme-fade),
+    --line-strong var(--theme-fade),
+    --x var(--theme-fade),
+    --x-soft var(--theme-fade),
+    --o var(--theme-fade),
+    --o-soft var(--theme-fade),
+    --play var(--theme-fade),
+    --play-soft var(--theme-fade),
+    --primary var(--theme-fade),
+    --primary-ink var(--theme-fade),
+    --error var(--theme-fade),
+    --frame var(--theme-fade),
+    --frame-shadow-near var(--theme-fade),
+    --frame-shadow-far var(--theme-fade),
+    --play-cell var(--theme-fade),
+    --play-glow var(--theme-fade),
+    --card-border var(--theme-fade),
+    --card-shadow-near var(--theme-fade),
+    --card-shadow-far var(--theme-fade),
+    --ok var(--theme-fade),
+    --ok-ink var(--theme-fade),
+    --frame-shadow-y var(--theme-fade),
+    --frame-shadow-blur var(--theme-fade),
+    --card-shadow-y var(--theme-fade),
+    --card-shadow-blur var(--theme-fade),
+    --card-shadow-spread var(--theme-fade);
+}
+/* Some things (board squares, buttons...) have a short colour change of their own, for hovering
+   and the like. During the switch those would trail behind the rest of the page, so for that
+   moment only movement and fading in and out keep their own timing; colours follow the page. */
 :root.theme-fading *,
 :root.theme-fading *::before,
 :root.theme-fading *::after {
-  transition-property: background-color, color, border-color, outline-color, fill, stroke,
-    box-shadow, text-decoration-color, caret-color !important;
-  transition-duration: 0.5s !important;
-  transition-timing-function: ease !important;
-  transition-delay: 0s !important;
-}
-/* The sliding picker's highlight still slides to the option you picked while it fades... */
-:root.theme-fading .segmented::before {
-  transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.5s ease !important;
-}
-/* ...and still follows your finger without lag while you drag it. */
-:root.theme-fading .segmented.dragging::before {
-  transition: background-color 0.5s ease !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  :root.theme-fading .segmented::before { transition: background-color 0.5s ease !important; }
+  transition-property: opacity, transform, translate, rotate, scale !important;
 }
 
 * { box-sizing: border-box; }
