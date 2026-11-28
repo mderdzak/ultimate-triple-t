@@ -750,12 +750,65 @@ function stepReview(to) {
   render(index !== from + 1); // only a single step forward animates
 }
 
-$('#review-first').addEventListener('click', () => stepReview(0));
-$('#review-prev').addEventListener('click', () => stepReview((cur.view ?? cur.state.moves.length) - 1));
-$('#review-next').addEventListener('click', () => stepReview((cur.view ?? cur.state.moves.length) + 1));
-$('#review-last').addEventListener('click', () => stepReview(Infinity));
-$('#review-live').addEventListener('click', () => stepReview(Infinity));
-$('#review-slider').addEventListener('input', (e) => stepReview(Number(e.target.value)));
+// Moving through the moves yourself stops the play button.
+const byHand = (step) => (to) => { stopAutoplay(); step(to); };
+const reviewByHand = byHand(stepReview);
+$('#review-first').addEventListener('click', () => reviewByHand(0));
+$('#review-prev').addEventListener('click', () => reviewByHand((cur.view ?? cur.state.moves.length) - 1));
+$('#review-next').addEventListener('click', () => reviewByHand((cur.view ?? cur.state.moves.length) + 1));
+$('#review-last').addEventListener('click', () => reviewByHand(Infinity));
+$('#review-live').addEventListener('click', () => reviewByHand(Infinity));
+$('#review-slider').addEventListener('input', (e) => reviewByHand(Number(e.target.value)));
+$('#review-play').addEventListener('click', () => toggleAutoplay('review'));
+
+// ---------- the play button: plays the game out one move at a time ----------
+
+const AUTOPLAY_MS = 150; // how long each move stays on screen
+// 'review': the game you're in (or watching); 'replay': a game from your history.
+const AUTOPLAY = {
+  review: { at: () => cur.view ?? cur.state.moves.length, end: () => cur.state.moves.length, step: (i) => stepReview(i), owner: () => cur, screen: 'game' },
+  replay: { at: () => replay.index, end: () => replay.states.length - 1, step: (i) => stepReplay(i), owner: () => replay, screen: 'replay' },
+};
+let autoplay = null; // { kind, owner, timer }
+
+function toggleAutoplay(kind) {
+  if (autoplay && autoplay.kind === kind) { stopAutoplay(); return; }
+  stopAutoplay();
+  const p = AUTOPLAY[kind];
+  const owner = p.owner();
+  if (!owner || p.end() === 0) return;
+  // Already at the end: start again from the empty board.
+  if (p.at() >= p.end()) p.step(0);
+  autoplay = { kind, owner, timer: setInterval(autoplayTick, AUTOPLAY_MS) };
+  showAutoplay();
+}
+
+function autoplayTick() {
+  const p = AUTOPLAY[autoplay.kind];
+  // Left the screen, or switched to another game: stop.
+  if (p.owner() !== autoplay.owner || $(`#screen-${p.screen}`).hidden) { stopAutoplay(); return; }
+  const next = p.at() + 1;
+  if (next <= p.end()) p.step(next);
+  if (next >= p.end()) stopAutoplay();
+}
+
+function stopAutoplay() {
+  if (!autoplay) return;
+  clearInterval(autoplay.timer);
+  autoplay = null;
+  showAutoplay();
+}
+
+// The play button turns into a pause button while it's playing.
+function showAutoplay() {
+  for (const kind of Object.keys(AUTOPLAY)) {
+    const btn = $(`#${kind}-play`);
+    const playing = autoplay?.kind === kind;
+    btn.classList.toggle('playing', playing);
+    btn.title = playing ? 'Pause' : 'Play through the moves';
+    btn.setAttribute('aria-label', btn.title);
+  }
+}
 
 // ---------- keyboard: arrow keys pick a square, Enter plays it ----------
 
@@ -820,7 +873,7 @@ document.addEventListener('keydown', (e) => {
     const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: n, Escape: n }[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    stepReview(to);
+    reviewByHand(to);
     return;
   }
   if (g.session.watching) return;
@@ -886,6 +939,10 @@ function render(still = false) {
     el.querySelector('.pname').replaceChildren();
     if (state.players[role].account) el.querySelector('.pname').append(avatarEl({ username: state.players[role].name, avatar: state.players[role].avatar }, '22px'), ' ');
     el.querySelector('.pname').append(playerName(seatName(state, role), state.players[role].account && isCreator(state.players[role].name)));
+    if (role !== me) {
+      const here = presenceDot(g, role);
+      if (here) el.querySelector('.pname').append(here);
+    }
     el.classList.toggle('empty-seat', !state.players[role].joined);
     if (state.players[role].rating != null) el.querySelector('.pname').append(' ', ratingPill(state.players[role].rating));
     if (role === me) {
@@ -893,9 +950,6 @@ function render(still = false) {
       you.className = 'you';
       you.textContent = ' (you)';
       el.querySelector('.pname').append(you);
-    } else {
-      const here = presenceTag(g, role);
-      if (here) el.querySelector('.pname').append(here);
     }
     el.classList.toggle('turn', shown.status === 'active' && shown.turn === role && (reviewing || (state.status === 'active' && bothJoined(state))));
   }
@@ -935,26 +989,21 @@ function render(still = false) {
   renderMeta();
 }
 
-// Whether a player is here, after their name: "● online" when they're looking at the game,
-// "◐ away" when it's open but hidden (another tab, the app in the background, a locked phone),
-// and "○ offline" when they don't have it open. Only while the game is going and they've
-// joined, and never after your own name.
-const PRESENCE_TITLE = { online: 'Looking at the game right now', away: 'Has the game open, but not on screen', offline: "Doesn't have the game open" };
-function presenceTag(g, role) {
+// Whether a player is here: a small dot right after their name, green when they're looking at
+// the game and grey when they aren't (it's closed, or open but hidden: another tab, the app in
+// the background, a locked phone). Hovering over it says which. Only while the game is going and
+// they've joined, and never after your own name.
+const PRESENCE_TITLE = { online: 'Online: looking at the game right now', away: 'Away: has the game open, but not on screen', offline: "Offline: doesn't have the game open" };
+function presenceDot(g, role) {
   const { state } = g;
   const status = g.presence && g.presence[role];
   if (!PRESENCE_TITLE[status] || state.status !== 'active' || !state.players[role].joined) return null;
-  const tag = document.createElement('span');
-  tag.className = 'presence-tag';
-  tag.title = PRESENCE_TITLE[status];
   const dot = document.createElement('span');
   dot.className = `presence presence-game ${status}`;
-  dot.setAttribute('aria-hidden', 'true');
-  const word = document.createElement('span');
-  word.className = 'presence-word';
-  word.textContent = status;
-  tag.append(dot, word);
-  return tag;
+  dot.title = PRESENCE_TITLE[status];
+  dot.setAttribute('role', 'img');
+  dot.setAttribute('aria-label', status === 'online' ? 'online' : status === 'away' ? 'away' : 'offline');
+  return dot;
 }
 
 // "(they're offline)" after "Waiting for Bob to move…", so you know whether to wait.
@@ -1377,6 +1426,7 @@ async function openReplay(id, from = 'account') {
   const { game } = await api.getHistoryGame(id);
   const states = [newBoardState()];
   for (const m of game.moves) states.push(applyMove(states[states.length - 1], m.board, m.cell));
+  stopAutoplay();
   replay = { game, states, index: 0, from };
   $('#replay-slider').max = states.length - 1;
   show('replay');
@@ -1443,16 +1493,20 @@ function renderReplay(still = false) {
   $('#replay-slider').value = index;
   $('#replay-first').disabled = $('#replay-prev').disabled = index === 0;
   $('#replay-last').disabled = $('#replay-next').disabled = atEnd;
+  $('#replay-play').disabled = last === 0;
   const when = new Date(game.endedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   $('#replay-meta').textContent = `${when} · ${game.rated ? 'rated' : 'unrated'}`;
 }
 
-$('#replay-first').addEventListener('click', () => stepReplay(0));
-$('#replay-prev').addEventListener('click', () => stepReplay(replay.index - 1));
-$('#replay-next').addEventListener('click', () => stepReplay(replay.index + 1));
-$('#replay-last').addEventListener('click', () => stepReplay(Infinity));
-$('#replay-slider').addEventListener('input', (e) => stepReplay(Number(e.target.value)));
+const replayByHand = byHand(stepReplay);
+$('#replay-first').addEventListener('click', () => replayByHand(0));
+$('#replay-prev').addEventListener('click', () => replayByHand(replay.index - 1));
+$('#replay-next').addEventListener('click', () => replayByHand(replay.index + 1));
+$('#replay-last').addEventListener('click', () => replayByHand(Infinity));
+$('#replay-slider').addEventListener('input', (e) => replayByHand(Number(e.target.value)));
+$('#replay-play').addEventListener('click', () => toggleAutoplay('replay'));
 $('#replay-back').addEventListener('click', () => {
+  stopAutoplay();
   const from = replay?.from || 'account';
   replay = null;
   // 'dm:<username>': opened from a game invitation in that conversation.
@@ -1470,7 +1524,7 @@ document.addEventListener('keydown', (e) => {
   const to = { ArrowLeft: replay.index - 1, ArrowRight: replay.index + 1, Home: 0, End: Infinity }[e.key];
   if (to === undefined) return;
   e.preventDefault();
-  stepReplay(to);
+  replayByHand(to);
 });
 
 // ---------- chat ----------
