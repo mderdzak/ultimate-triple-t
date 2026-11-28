@@ -21,7 +21,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=70">
+  <link rel="stylesheet" href="css/style.css?v=71">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -219,6 +219,8 @@
         <input type="range" id="review-slider" min="0" max="0" value="0" aria-label="Move">
         <button class="btn btn-small btn-icon-only" id="review-next" type="button" aria-label="Forward one move" title="Forward one move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="btn btn-small btn-icon-only" id="review-last" type="button" aria-label="Current move" title="Current move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l6 6-6 6M17 6v12"/></svg></button>
+        <!-- Plays the game out one move at a time (press again to pause). -->
+        <div class="play-row"><button class="btn btn-small btn-icon-only play-btn" id="review-play" type="button" aria-label="Play through the moves" title="Play through the moves"><svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg></button></div>
       </div>
       </div>
 
@@ -272,8 +274,10 @@
         <input type="range" id="replay-slider" min="0" max="0" value="0" aria-label="Move">
         <button class="btn btn-small btn-icon-only" id="replay-next" type="button" aria-label="Forward one move" title="Forward (→)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="btn btn-small btn-icon-only" id="replay-last" type="button" aria-label="End" title="End (End)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l6 6-6 6M17 6v12"/></svg></button>
+        <!-- Plays the game out one move at a time (press again to pause). -->
+        <div class="play-row"><button class="btn btn-small btn-icon-only play-btn" id="replay-play" type="button" aria-label="Play through the moves" title="Play through the moves"><svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg></button></div>
       </div>
-      <p class="hint replay-hint">Use the ← and → arrow keys to step through the moves.</p>
+      <p class="hint replay-hint">Press play to watch the whole game, or use the ← and → arrow keys to step through the moves.</p>
       <div class="footer-row">
         <span class="meta" id="replay-meta"></span>
         <button class="btn" id="replay-back" type="button">Back</button>
@@ -575,7 +579,7 @@
         <li>Win three small boards in a row to win the game. If no moves are left, it's a draw.</li>
         <li>On a keyboard, the arrow keys pick a square and Enter plays it. Esc clears your pick.</li>
         <li>Either player can offer a draw. If the other accepts, the game ends in a draw.</li>
-        <li>Use the slider under the board to look back at earlier moves. You can play several games at once: × closes a game and it keeps going on the home screen.</li>
+        <li>Use the slider under the board to look back at earlier moves, or the play button under it to watch the game so far play out. You can play several games at once: × closes a game and it keeps going on the home screen.</li>
       </ul>
     </details>
   </main>
@@ -634,6 +638,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=80"></script>
+  <script type="module" src="js/app.js?v=81"></script>
 </body>
 </html>

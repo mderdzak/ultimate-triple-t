@@ -488,11 +488,12 @@ h2 { margin: 0 0 16px; font-size: 22px; }
   min-width: 0;
   max-width: 230px;
 }
-/* When there isn't room, only the name gets cut short ("justinh…"); the picture, rating and
-   "(you)" stay whole. */
+/* When there isn't room, only the name gets cut short ("justinh…"); the picture, rating, online
+   dot and "(you)" stay whole. (No minimum width on the name: browsers leave a minimum like that
+   out when they size the box, which cut off whatever came after the name.) */
 .player .pname > * { flex: none; }
 .player .pname > .pname-text,
-.player .pname > .name-stack { flex: 0 1 auto; min-width: min(3.5em, 100%); overflow: hidden; text-overflow: ellipsis; }
+.player .pname > .name-stack { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .player .you { font-size: 12px; color: var(--muted); font-weight: 400; }
 .vs { color: var(--muted); font-size: 14px; }
 
@@ -889,16 +890,17 @@ body {
   }
   .app.in-game .game-main { max-width: none; margin: 0; }
 
-  /* Size the board by the window height so nothing needs scrolling. */
-  .app.in-game { --board: min(100%, max(320px, calc(100vh - 446px))); }
+  /* Size the board by the window height so nothing needs scrolling (the numbers are the height of
+     everything else: names, status, slider and play button, buttons, credit line). */
+  .app.in-game { --board: min(100%, max(320px, calc(100vh - 484px))); }
   /* The credit line below already gives the bottom of the window some room. */
   .app.in-game { padding-bottom: 0; }
   /* The "send this code" box takes room until the opponent joins. */
-  .app.in-game:has(#share:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 526px))); }
+  .app.in-game:has(#share:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 564px))); }
   /* The rated-game stakes and a draw offer each take a row above the board. */
-  .app.in-game:has(#stakes:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 486px))); }
-  .app.in-game:has(#draw-offer:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 506px))); }
-  .app.in-game:has(#stakes:not([hidden])):has(#draw-offer:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 546px))); }
+  .app.in-game:has(#stakes:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 524px))); }
+  .app.in-game:has(#draw-offer:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 544px))); }
+  .app.in-game:has(#stakes:not([hidden])):has(#draw-offer:not([hidden])) { --board: min(100%, max(300px, calc(100vh - 584px))); }
   .app.in-game .masthead { margin-bottom: 12px; }
   .app.in-game .share { padding: 8px 14px; margin-bottom: 10px; }
   .app.in-game .share-code { font-size: 24px; }
@@ -1208,10 +1210,10 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
   vertical-align: 0.05em;
 }
 .presence.online { background: var(--ok); border-color: var(--ok); }
-/* After a player's name in a game: online (green), away (half green), offline (empty). */
-.presence-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 400; }
-.presence.presence-game { margin-right: 0; }
-.presence.away { border-color: var(--ok); background: linear-gradient(90deg, var(--ok) 50%, transparent 50%); }
+/* After a player's name in a game: a small dot, green while they're looking at the game, grey
+   otherwise. */
+.presence.presence-game { width: 8px; height: 8px; margin: 0 1px; border: 0; background: var(--muted); opacity: .55; vertical-align: middle; transition: background .3s, opacity .3s; }
+.presence.presence-game.online { background: var(--ok); opacity: 1; box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ok) 22%, transparent); }
 @media (max-width: 420px) {
   .friend-item { flex-wrap: wrap; }
   .friend-item .item-buttons { margin-left: auto; }
@@ -1317,8 +1319,7 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
    and when it's narrower still, "(you)" and then the pictures go too, so the names keep the room. */
 .players { container-type: inline-size; }
 @container (max-width: 440px) {
-  .player .rating-pill,
-  .player .presence-word { display: none; }
+  .player .rating-pill { display: none; }
 }
 @container (max-width: 330px) {
   .player .you { display: none; }
@@ -1383,7 +1384,16 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
   gap: 8px;
   margin-top: 14px;
 }
-.replay-controls input[type=range] { flex: 1; min-width: 0; accent-color: var(--primary); }
+.replay-controls { flex-wrap: wrap; row-gap: 6px; }
+.replay-controls input[type=range] { flex: 1 1 0; min-width: 0; accent-color: var(--primary); }
+/* The play button: its own row, under the middle of the slider. */
+.replay-controls .play-row { flex-basis: 100%; display: flex; justify-content: center; }
+.play-btn { padding: 6px 18px; }
+.play-btn svg { fill: currentColor; }
+.play-btn .icon-pause { fill: none; stroke-width: 3; }
+.play-btn .icon-pause,
+.play-btn.playing .icon-play { display: none; }
+.play-btn.playing .icon-pause { display: block; }
 .btn-icon-only { display: inline-grid; place-items: center; padding: 6px 10px; }
 .btn-icon-only svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .replay-hint { margin-top: 8px; text-align: center; }
@@ -1942,7 +1952,7 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   /* The game: two columns. Everything inside the game's boxes joins one grid on the page, so the
      board can sit on the left beside the title, names, buttons, chat and how to play. */
   .app.in-game {
-    --board: min(calc(var(--screen-h) - 70px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 52vw);
+    --board: min(calc(var(--screen-h) - 106px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 52vw);
     max-width: none;
     display: grid;
     grid-template-columns: var(--board) minmax(0, 1fr);
