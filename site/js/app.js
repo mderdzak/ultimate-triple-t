@@ -763,7 +763,7 @@ $('#review-play').addEventListener('click', () => toggleAutoplay('review'));
 
 // ---------- the play button: plays the game out one move at a time ----------
 
-const AUTOPLAY_MS = 150; // how long each move stays on screen
+const AUTOPLAY_MS = 300; // how long each move stays on screen
 // 'review': the game you're in (or watching); 'replay': a game from your history.
 const AUTOPLAY = {
   review: { at: () => cur.view ?? cur.state.moves.length, end: () => cur.state.moves.length, step: (i) => stepReview(i), owner: () => cur, screen: 'game' },
