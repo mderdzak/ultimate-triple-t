@@ -582,6 +582,35 @@ export class Accounts extends DurableObject {
       this.count(`pwcheck:${me}`);
       return fail(401, 'Wrong password');
     }
+    this.removeUser(me);
+    return { deleted: true };
+  }
+
+  // Admin: the site's creator (CREATOR) deletes another player's account, exactly as if that player
+  // had deleted it themselves. Only the creator's own sign-in can do this, and it needs the
+  // creator's password too (so a stolen sign-in alone can't wipe accounts). The creator's own
+  // account can't be deleted this way.
+  async adminDeleteAccount(token, password, username) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    if (me !== CREATOR) return fail(403, 'Only the site creator can do that');
+    if (!this.allowed(`pwcheck:${me}`, LIMITS.passwordChecks)) return fail(429, 'Too many wrong passwords. Wait 15 minutes and try again.');
+    if (typeof password !== 'string' || !(await this.checkUserPassword(me, password))) {
+      this.count(`pwcheck:${me}`);
+      return fail(403, 'Wrong password');
+    }
+    const id = String(username || '').trim().toLowerCase();
+    if (id === me) return fail(400, 'To delete your own account, use Settings → Delete account');
+    const user = this.row('SELECT username FROM users WHERE id = ?', id);
+    if (!user) return fail(404, 'No player with that username');
+    this.removeUser(id);
+    console.log('admin deleted account', user.username);
+    return { deleted: true, username: user.username };
+  }
+
+  // Deletes everything about one account and tells everyone it touched (its own pages are signed
+  // out; friends, requests and blockers get their lists again).
+  removeUser(me) {
     const friends = this.friendIds(me);
     const pending = this.rows("SELECT a, b FROM friends WHERE (a = ? OR b = ?) AND status = 'pending'", me, me).map((r) => (r.a === me ? r.b : r.a));
     const blockedMe = this.rows('SELECT blocker FROM blocks WHERE blocked = ?', me).map((r) => r.blocker);
@@ -601,7 +630,6 @@ export class Accounts extends DurableObject {
       try { ws.close(4401, 'Account deleted'); } catch {}
     }
     for (const f of new Set([...friends, ...pending, ...blockedMe])) this.pushFriends(f);
-    return { deleted: true };
   }
 
   async newSession(id) {

@@ -447,6 +447,17 @@
       <p class="error" id="profile-error" role="alert"></p>
       <div class="stats" id="profile-stats"></div>
       <div class="profile-actions" id="profile-actions"></div>
+      <!-- Admin, shown only to the site's creator (the server checks it's really them):
+           delete this player's account (js/social.js, submitAdminDelete). -->
+      <details class="acct-more" id="profile-admin" hidden>
+        <summary>Admin</summary>
+        <form class="form" id="admin-delete-form">
+          <p class="hint">Only you can see this. Deletes this player's account, rating, friends and messages for good, just as if they had deleted it themselves. Type your own password to confirm.</p>
+          <label>Your password <input name="password" type="password" autocomplete="current-password" required></label>
+          <p class="error" id="admin-delete-error" role="alert"></p>
+          <div class="row"><button class="btn btn-danger" type="submit">Delete this account</button></div>
+        </form>
+      </details>
       <div class="footer-row">
         <span></span>
         <button class="btn" id="profile-back" type="button">Back</button>
@@ -638,6 +649,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=82"></script>
+  <script type="module" src="js/app.js?v=83"></script>
 </body>
 </html>
