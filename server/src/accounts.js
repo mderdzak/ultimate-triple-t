@@ -24,6 +24,8 @@
 //   limits    rate-limit counters that survive restarts (keys use a keyed hash of an IP address,
 //             never the address itself)
 //   meta      this object's own secrets (the key for those IP hashes, the push signing key)
+//   banned_names  usernames (in lower case) the site's creator removed as inappropriate: nobody
+//             can sign up with one again, or play under it without an account
 //
 // Passwords: PBKDF2-HMAC-SHA256 with a random 16-byte salt per user. Workers allow at most 100,000
 // rounds per call, so algo 2 chains six calls (600,000 rounds, OWASP's current recommendation for
@@ -109,6 +111,7 @@ const PUSH_SUBJECT = 'https://ultimate-ttt.mkoinvent.com'; // who push services 
 const CODE_TTL_MS = 15 * MINUTE;         // an emailed code works this long...
 const CODE_TRIES = 5;                    // ...and is gone after this many wrong tries
 const TOO_MANY_EMAILS = "We've sent a lot of emails there already. Wait an hour and try again.";
+const NAME_NOT_ALLOWED = "That username isn't allowed. Pick another one.";
 const EMAIL_TAKEN = 'That email is already used by another account. Forgot your password? Use "Forgot your username or password?" on the login screen.';
 
 // Rate limits: [how many, per how long]. "Persistent" ones are kept in SQLite and survive
@@ -187,6 +190,7 @@ export class Accounts extends DurableObject {
       CREATE TABLE IF NOT EXISTS push_gone (hash TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS playing (user TEXT NOT NULL, code TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user, code));
       CREATE INDEX IF NOT EXISTS playing_code ON playing (code);
+      CREATE TABLE IF NOT EXISTS banned_names (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS codes (
         purpose TEXT NOT NULL, key TEXT NOT NULL, hash TEXT NOT NULL, data TEXT,
         tries INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL, PRIMARY KEY (purpose, key)
@@ -299,6 +303,7 @@ export class Accounts extends DurableObject {
     if (used.error) return used;
     // Checked again: someone may have taken the username or email since the code was sent.
     const taken = () => (this.row('SELECT id FROM users WHERE id = ?', id) ? fail(409, 'That username is taken')
+      : this.isBanned(id) ? fail(400, NAME_NOT_ALLOWED)
       : this.emailOwner(address) ? fail(409, EMAIL_TAKEN) : null);
     if (taken()) return taken();
     const salt = randomHex(16);
@@ -318,6 +323,7 @@ export class Accounts extends DurableObject {
     const name = typeof username === 'string' ? username.trim() : '';
     if (!USERNAME_RE.test(name)) return fail(400, 'Usernames are 3 to 20 letters, numbers or _');
     if (isReservedUsername(name)) return fail(400, 'That username is reserved. Pick another one.');
+    if (this.isBanned(name.toLowerCase())) return fail(400, NAME_NOT_ALLOWED);
     const bad = checkPassword(password, name) || checkEmail(email);
     if (bad) return bad;
     const ipKey = await this.ipHash(ip);
@@ -328,6 +334,16 @@ export class Accounts extends DurableObject {
     const id = name.toLowerCase();
     if (this.row('SELECT id FROM users WHERE id = ?', id)) return fail(409, 'That username is taken');
     return { name, id, address: normalizeEmail(email), ipKey };
+  }
+
+  // Was this username removed by the site's creator as inappropriate? (id: in lower case)
+  isBanned(id) {
+    return Boolean(this.row('SELECT 1 AS yes FROM banned_names WHERE id = ?', id));
+  }
+
+  // For players who aren't logged in: may they play under this name? (Not a removed username.)
+  nameBanned(name) {
+    return this.isBanned(String(name || '').trim().toLowerCase());
   }
 
   // The account whose username is exactly `name`, ignoring capitals (Mike and mike), or null.
@@ -590,7 +606,10 @@ export class Accounts extends DurableObject {
   // had deleted it themselves. Only the creator's own sign-in can do this, and it needs the
   // creator's password too (so a stolen sign-in alone can't wipe accounts). The creator's own
   // account can't be deleted this way.
-  async adminDeleteAccount(token, password, username) {
+  // reason 'username': the username is inappropriate. Then nobody can use that username again
+  // (in any capitals, with or without an account), and the player is emailed why their account
+  // was removed (if it has a recovery email).
+  async adminDeleteAccount(token, password, username, reason) {
     const me = await this.auth(token);
     if (!me) return unauthorized();
     if (me !== CREATOR) return fail(403, 'Only the site creator can do that');
@@ -601,11 +620,16 @@ export class Accounts extends DurableObject {
     }
     const id = String(username || '').trim().toLowerCase();
     if (id === me) return fail(400, 'To delete your own account, use Settings → Delete account');
-    const user = this.row('SELECT username FROM users WHERE id = ?', id);
+    const user = this.row('SELECT username, email FROM users WHERE id = ?', id);
     if (!user) return fail(404, 'No player with that username');
+    const badName = reason === 'username';
     this.removeUser(id);
-    console.log('admin deleted account', user.username);
-    return { deleted: true, username: user.username };
+    if (badName) {
+      this.sql.exec('INSERT OR IGNORE INTO banned_names (id, at) VALUES (?, ?)', id, Date.now());
+      this.notice(user.email, emails.usernameRemoved(user.username));
+    }
+    console.log(badName ? 'admin removed account for its username' : 'admin deleted account', user.username);
+    return { deleted: true, username: user.username, banned: badName };
   }
 
   // Deletes everything about one account and tells everyone it touched (its own pages are signed

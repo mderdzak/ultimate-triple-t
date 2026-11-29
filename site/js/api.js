@@ -95,7 +95,8 @@ export const getHistoryGame = (id) => request('GET', `/me/games/${id}`);
 export const changePassword = (oldPassword, newPassword) => request('POST', '/me/password', { oldPassword, newPassword });
 export const deleteAccount = (password) => request('DELETE', '/me', { password });
 // Admin (the site's creator only): delete another player's account. password: the creator's own.
-export const adminDeleteAccount = (username, password) => request('DELETE', `/users/${encodeURIComponent(username)}`, { password });
+// reason 'username': the username is inappropriate (nobody can use it again, and they're emailed why).
+export const adminDeleteAccount = (username, password, reason) => request('DELETE', `/users/${encodeURIComponent(username)}`, { password, reason });
 export const leaderboard = () => request('GET', '/leaderboard');
 export const getFriends = () => request('GET', '/friends');
 export const addFriend = (username) => request('POST', '/friends', { username });

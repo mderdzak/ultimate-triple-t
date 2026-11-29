@@ -310,7 +310,10 @@ async function accountRoute(request, url, parts, env, ip) {
   }
   if (first === 'users' && parts.length === 2 && method === 'GET') return a.profile(name, token);
   // Admin (the site's creator only, checked in accounts.js): delete another player's account.
-  if (first === 'users' && parts.length === 2 && method === 'DELETE') return a.adminDeleteAccount(token, (await readJson(request)).password, name);
+  if (first === 'users' && parts.length === 2 && method === 'DELETE') {
+    const body = await readJson(request);
+    return a.adminDeleteAccount(token, body.password, name, body.reason);
+  }
   if (first === 'users' && parts.length === 1 && method === 'GET') return a.search(token, String(url.searchParams.get('search') || '').slice(0, 40), String(url.searchParams.get('after') || '').slice(0, 40));
   if (first === 'me' && second === 'avatar' && method === 'POST' && parts.length === 2) return a.setAvatar(token, (await readJson(request)).avatar);
   if (first === 'me' && second === 'bio' && method === 'POST' && parts.length === 2) return a.setBio(token, (await readJson(request)).bio);
@@ -378,6 +381,7 @@ export class Game extends DurableObject {
     if (!user) {
       const owner = await accounts(this.env).usernameOwner(hostName.name);
       if (owner) return fail(409, `${owner} is the username of a player with an account. Log in, or pick another name.`);
+      if (await accounts(this.env).nameBanned(hostName.name)) return fail(400, "That name isn't allowed. Pick another one.");
     }
     // The opponent's seat has no name until someone joins: they name themselves (or play under
     // their username). An invitation to a friend is reserved for that friend's account.
@@ -494,6 +498,7 @@ export class Game extends DurableObject {
       if (clean.error) return clean;
       const owner = await accounts(this.env).usernameOwner(clean.name);
       if (owner) return fail(409, `${owner} is the username of a player with an account. Log in, or pick another name.`);
+      if (await accounts(this.env).nameBanned(clean.name)) return fail(400, "That name isn't allowed. Pick another one.");
       if (g.players[role].tokenHash) return fail(409, 'Someone already joined this game'); // joined while we checked
       g.players[role].name = clean.name;
     }

@@ -21,7 +21,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=71">
+  <link rel="stylesheet" href="css/style.css?v=72">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -453,9 +453,13 @@
         <summary>Admin</summary>
         <form class="form" id="admin-delete-form">
           <p class="hint">Only you can see this. Deletes this player's account, rating, friends and messages for good, just as if they had deleted it themselves. Type your own password to confirm.</p>
+          <p class="hint"><strong>Inappropriate username</strong> also stops anyone using that username again (in any capitals, with or without an account), and emails the player that their account was removed because of its username.</p>
           <label>Your password <input name="password" type="password" autocomplete="current-password" required></label>
           <p class="error" id="admin-delete-error" role="alert"></p>
-          <div class="row"><button class="btn btn-danger" type="submit">Delete this account</button></div>
+          <div class="row">
+            <button class="btn btn-small" type="submit" value="delete">Just delete</button>
+            <button class="btn btn-danger" type="submit" value="username">Remove: inappropriate username</button>
+          </div>
         </form>
       </details>
       <div class="footer-row">
@@ -649,6 +653,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=83"></script>
+  <script type="module" src="js/app.js?v=84"></script>
 </body>
 </html>

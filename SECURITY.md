@@ -55,7 +55,9 @@ its history contains no game data or secrets.
   player's account from that player's profile. The server only allows it for the creator's own
   sign-in and only with the creator's password typed again (wrong ones count towards the same
   limit as other password checks), so a stolen sign-in token alone can't delete accounts. The
-  creator's own account can't be deleted this way.
+  creator's own account can't be deleted this way. Removing an account for an inappropriate
+  username also stores that username (in lower case, nothing else) so it can't be signed up with
+  or typed as a guest name again, and emails the player why.
 - Notifications (`server/src/webpush.js`): standard Web Push, built on WebCrypto with no
   libraries.
   - The signing key (VAPID, P-256) is made inside the Accounts object and never leaves it.

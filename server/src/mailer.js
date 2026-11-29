@@ -134,6 +134,11 @@ export const emails = {
     subject: 'Your recovery email was changed',
     text: `The recovery email for your Ultimate Tic Tac Toe account "${username}" was just changed to ${maskEmail(newEmail)}. This address won't get emails about the account any more.\n\nIf you didn't do this, someone else may know your password. Log in, change your password, and change the recovery email back.${signature}`,
   }),
+  // The site's creator removed the account because its username wasn't appropriate.
+  usernameRemoved: (username) => ({
+    subject: 'Your Ultimate Tic Tac Toe account was removed',
+    text: `Your Ultimate Tic Tac Toe account "${username}" was removed because its username isn't allowed on the site. Its rating, friends and messages were deleted with it, and that username can't be used again.\n\nYou're welcome to create a new account with a different username.${signature}`,
+  }),
   passwordChanged: (username, how) => ({
     subject: 'Your password was changed',
     text: `The password for your Ultimate Tic Tac Toe account "${username}" was just ${how === 'reset' ? 'reset with a code sent to this email' : 'changed'}. You've been logged out on your other devices.\n\nIf you didn't do this, tap "Forgot your username or password?" on the login screen to choose a new password.${signature}`,
