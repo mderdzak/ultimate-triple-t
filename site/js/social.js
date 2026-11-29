@@ -19,9 +19,9 @@
 //   openReplay(id, from) -> Promise   open a game from your history (from: where Back returns to)
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
 //   syncGames(codes)         the games my account is playing on any device: pick up the missing ones
-import * as api from './api.js?v=26';
-import * as push from './push.js?v=14';
-import * as banner from './banner.js?v=9';
+import * as api from './api.js?v=27';
+import * as push from './push.js?v=15';
+import * as banner from './banner.js?v=10';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=7';
 
@@ -1576,6 +1576,9 @@ export async function openProfile(user) {
   // Show what we already have (from the list it was tapped in) straight away.
   profile = typeof user === 'object' ? { ...user } : { username: name };
   $('#profile-error').textContent = '';
+  $('#admin-delete-form').reset();
+  $('#admin-delete-error').textContent = '';
+  $('#profile-admin').open = false;
   showScreen('profile');
   try {
     const { user: u } = await api.getProfile(name);
@@ -1597,6 +1600,32 @@ function renderProfile() {
   $('#profile-bio').hidden = !profile.bio;
   renderStats($('#profile-stats'), profile);
   renderProfileActions();
+  // Admin: only the site's creator sees this (the server checks too), on anyone but themselves.
+  // It shows even when the player has blocked the creator and their profile isn't available.
+  $('#profile-admin').hidden = !(signedIn() && isCreator(me?.username) && !isCreator(profile.username));
+}
+
+// Admin: the site's creator deletes this player's account, after typing their own password.
+async function submitAdminDelete(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const error = $('#admin-delete-error');
+  error.textContent = '';
+  const name = profile?.username;
+  if (!name) return;
+  if (!confirm(`Delete ${name}'s account for good? Their rating, friends and messages are deleted too. This can't be undone.`)) return;
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  try {
+    await api.adminDeleteAccount(name, form.password.value);
+    form.reset();
+    alert(`${name}'s account was deleted.`);
+    if (profile?.username === name) leaveProfile();
+  } catch (err) {
+    error.textContent = err.message;
+  } finally {
+    submit.disabled = false;
+  }
 }
 
 // The buttons under a profile, from how you're related to them.
@@ -2046,6 +2075,7 @@ export async function init(h) {
   });
   $('#email-reminder-add').addEventListener('click', addEmailNow);
   $('#delete-form').addEventListener('submit', submitDelete);
+  $('#admin-delete-form').addEventListener('submit', submitAdminDelete);
   $('#logout').addEventListener('click', logOut);
   $('#history-more').addEventListener('click', () => loadHistory(true));
   updateLoginForm();

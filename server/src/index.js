@@ -309,6 +309,8 @@ async function accountRoute(request, url, parts, env, ip) {
     return a.changePassword(token, body.oldPassword, body.newPassword);
   }
   if (first === 'users' && parts.length === 2 && method === 'GET') return a.profile(name, token);
+  // Admin (the site's creator only, checked in accounts.js): delete another player's account.
+  if (first === 'users' && parts.length === 2 && method === 'DELETE') return a.adminDeleteAccount(token, (await readJson(request)).password, name);
   if (first === 'users' && parts.length === 1 && method === 'GET') return a.search(token, String(url.searchParams.get('search') || '').slice(0, 40), String(url.searchParams.get('after') || '').slice(0, 40));
   if (first === 'me' && second === 'avatar' && method === 'POST' && parts.length === 2) return a.setAvatar(token, (await readJson(request)).avatar);
   if (first === 'me' && second === 'bio' && method === 'POST' && parts.length === 2) return a.setBio(token, (await readJson(request)).bio);
