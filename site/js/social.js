@@ -19,9 +19,9 @@
 //   openReplay(id, from) -> Promise   open a game from your history (from: where Back returns to)
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
 //   syncGames(codes)         the games my account is playing on any device: pick up the missing ones
-import * as api from './api.js?v=27';
-import * as push from './push.js?v=15';
-import * as banner from './banner.js?v=10';
+import * as api from './api.js?v=28';
+import * as push from './push.js?v=16';
+import * as banner from './banner.js?v=11';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=7';
 
@@ -1606,6 +1606,8 @@ function renderProfile() {
 }
 
 // Admin: the site's creator deletes this player's account, after typing their own password.
+// Two buttons: "Just delete", or "Remove: inappropriate username", which also stops anyone using
+// that username again and emails the player why.
 async function submitAdminDelete(e) {
   e.preventDefault();
   const form = e.currentTarget;
@@ -1613,18 +1615,22 @@ async function submitAdminDelete(e) {
   error.textContent = '';
   const name = profile?.username;
   if (!name) return;
-  if (!confirm(`Delete ${name}'s account for good? Their rating, friends and messages are deleted too. This can't be undone.`)) return;
-  const submit = form.querySelector('button[type="submit"]');
-  submit.disabled = true;
+  const badName = e.submitter?.value === 'username';
+  const question = badName
+    ? `Remove ${name}'s account because of its username? Their rating, friends and messages are deleted, nobody can use the username "${name}" again, and they're emailed why. This can't be undone.`
+    : `Delete ${name}'s account for good? Their rating, friends and messages are deleted too. This can't be undone.`;
+  if (!confirm(question)) return;
+  const buttons = form.querySelectorAll('button[type="submit"]');
+  buttons.forEach((b) => { b.disabled = true; });
   try {
-    await api.adminDeleteAccount(name, form.password.value);
+    await api.adminDeleteAccount(name, form.password.value, badName ? 'username' : undefined);
     form.reset();
-    alert(`${name}'s account was deleted.`);
+    alert(badName ? `${name}'s account was removed, and the username can't be used again.` : `${name}'s account was deleted.`);
     if (profile?.username === name) leaveProfile();
   } catch (err) {
     error.textContent = err.message;
   } finally {
-    submit.disabled = false;
+    buttons.forEach((b) => { b.disabled = false; });
   }
 }
 

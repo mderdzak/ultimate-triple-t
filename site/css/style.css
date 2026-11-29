@@ -1528,6 +1528,9 @@ h2 { font-weight: 600; letter-spacing: -0.01em; }
 .profile-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 4px; }
 .profile-actions:empty { display: none; }
 .profile-note { margin: 0 auto 0 0; align-self: center; color: var(--muted); font-size: 14px; }
+/* Admin on a profile (site creator only): the two delete buttons go on separate lines if they don't fit. */
+#admin-delete-form .row { flex-wrap: wrap; }
+#admin-delete-form .row .btn { white-space: nowrap; }
 #screen-profile .footer-row { margin-top: 20px; }
 #screen-profile .error:empty { display: none; }
 .pic-open { cursor: pointer; }
