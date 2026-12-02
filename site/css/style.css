@@ -39,6 +39,7 @@
     0 var(--card-shadow-y) var(--card-shadow-blur) var(--card-shadow-spread) var(--card-shadow-far);
   --ok: #1f8a4c;
   --ok-ink: #ffffff;
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -73,6 +74,7 @@
     --card-shadow-spread: -12px;
     --ok: #4cc67f;
     --ok-ink: #0d1a12;
+    color-scheme: dark;
   }
 }
 
@@ -107,6 +109,7 @@
   --card-shadow-spread: -12px;
   --ok: #4cc67f;
   --ok-ink: #0d1a12;
+  color-scheme: dark;
 }
 
 /* Switching between Light Mode and Dark Mode: the theme's colours fade over 0.3s instead of
@@ -191,6 +194,13 @@
 }
 
 * { box-sizing: border-box; }
+
+/* The whole screen behind the page, not just the page itself, is the page's colour. color-scheme
+   (set with the colours at the top) tells the iPhone, iPad or computer whether the page is light
+   or dark, so anything it draws itself around the page (the window's edges on iPad, the space
+   shown while the app turns or resizes, scroll bars) matches instead of staying white in Dark
+   Mode. */
+html { background: var(--bg); }
 
 body {
   margin: 0;

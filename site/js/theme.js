@@ -29,6 +29,10 @@
       tags[i].setAttribute('content', COLORS[theme] || COLORS.light);
       tags[i].removeAttribute('media');
     }
+    // And tell the iPhone, iPad or computer whether the page is light or dark, so what it draws
+    // itself around the page (on iPad, the window's edges) matches instead of staying white.
+    var scheme = document.querySelector('meta[name="color-scheme"]');
+    if (scheme) scheme.setAttribute('content', theme === 'dark' ? 'dark' : 'light');
   }
 
   // Switching between light and dark fades the theme's colours instead of flipping them all at

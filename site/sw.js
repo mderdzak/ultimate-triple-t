@@ -24,7 +24,7 @@ const ASSET_CACHE = `utt-assets-${VERSION}`;
 const OFFLINE_URL = 'offline.html';
 const PRECACHE = [
   OFFLINE_URL,
-  'css/offline.css?v=1',
+  'css/offline.css?v=2',
   'js/offline.js?v=1',
   'fonts/fonts.css?v=1',
   'fonts/source-serif-4-latin-normal.woff2',
