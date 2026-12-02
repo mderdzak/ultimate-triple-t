@@ -33,6 +33,11 @@
     // itself around the page (on iPad, the window's edges) matches instead of staying white.
     var scheme = document.querySelector('meta[name="color-scheme"]');
     if (scheme) scheme.setAttribute('content', theme === 'dark' ? 'dark' : 'light');
+    // The bar at the top of the installed app on iPad takes its colour from the app's manifest,
+    // which can only hold one colour. So there are two: manifest.webmanifest (light) and
+    // manifest-dark.webmanifest, and the page points to the one for the theme it's showing.
+    var manifest = document.querySelector('link[rel="manifest"]');
+    if (manifest) manifest.setAttribute('href', theme === 'dark' ? 'manifest-dark.webmanifest' : 'manifest.webmanifest');
   }
 
   // Switching between light and dark fades the theme's colours instead of flipping them all at
