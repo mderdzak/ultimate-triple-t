@@ -1880,10 +1880,10 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 /* Since iOS 26, an app added to the Home Screen gets a soft blur along the top of the screen, under
    the clock and battery and reaching about 30px further down, so anything there looks smudged.
    Two things keep the buttons sharp:
-   1. A solid strip of the page's colour pinned to the very top (.status-backdrop in index.html).
-      iOS only paints a solid bar instead of the blur when it finds a pinned, opaque, full-width
-      element at least 10px tall at the top edge. The old strip took its height from the status bar,
-      which is 0 in our setup, so iOS never saw it.
+   1. A solid strip of the page's colour pinned to the very top (.status-backdrop in index.html),
+      from behind the clock and battery down to where the page starts. iOS only paints a solid bar
+      instead of the blur when it finds a pinned, opaque, full-width element at least 10px tall at
+      the top edge.
       The strip reaches all the way down to where the page starts, so anything scrolled up goes
       behind solid colour rather than into the blur, even if iOS blurs anyway.
    2. The page starts lower (--app-top), below the blurred band, and so do the pop-up at the top
@@ -1905,6 +1905,15 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
   height: max(16px, env(safe-area-inset-top), var(--app-top));
   background: var(--bg);
   z-index: 2147483645; /* above the page, below pop-ups */
+}
+/* Behind the clock and battery. The app reaches up behind them (status-bar style
+   "black-translucent" in index.html), so this strip, in the page's own colour, is what shows
+   there, and it follows Light / Dark straight away. (iOS's own bar took its colour once, when the
+   app opened, and from the system setting rather than the app's: on a light iPad with Dark Mode
+   chosen here it stayed a bright cream bar above a dark page.) iOS draws the clock and battery in
+   white in this style, so in Light Mode just the part behind them is dark, to keep them readable. */
+:root[data-theme="light"].is-app .status-backdrop {
+  background-image: linear-gradient(#15140f env(safe-area-inset-top), var(--bg) env(safe-area-inset-top));
 }
 .is-app .app { padding-top: calc(var(--app-top) + var(--app-gap)); }
 .is-app .banners { top: var(--app-top); }

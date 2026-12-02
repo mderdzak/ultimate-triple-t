@@ -19,9 +19,10 @@
     return systemDark && systemDark.matches ? 'dark' : 'light';
   }
 
-  // The installed app's status bar (and the browser's toolbar on phones) takes its colour from
+  // The browser's toolbar on phones (and an installed app on Android) takes its colour from
   // <meta name="theme-color">. Those tags follow the system setting; this makes them follow the
-  // theme actually shown.
+  // theme actually shown. (iPhone and iPad apps ignore this change, so there the page paints the
+  // area behind the clock itself: css/style.css, "The top of the screen".)
   var COLORS = { light: '#f6f4ef', dark: '#15140f' };
   function syncThemeColor(theme) {
     var tags = document.querySelectorAll('meta[name="theme-color"]');
