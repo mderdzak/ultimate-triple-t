@@ -11,6 +11,7 @@ Play Ultimate Tic Tac Toe with a friend in the browser. One player starts a game
 ```
 
 - `site/` is the website, on Cloudflare Pages (custom domain `ultimate-ttt.mkoinvent.com`, CNAME at GoDaddy).
+- The same `site/` folder is also published to GitHub Pages at https://mderdzak.github.io/ultimate-triple-t/ by `.github/workflows/pages.yml` (Settings → Pages → Source: GitHub Actions). It uses the same game server and accounts, but logins are kept separately per address, and GitHub can't send the security headers in `site/_headers`.
 - `server/` is the game server, a Cloudflare Worker. Each game is a Durable Object holding the board, the chat and the live connections; nothing is stored on GitHub. Moves, chat, joins and the lobby are pushed to pages instantly.
 - The chat only goes to the two players (never to spectators) and is deleted with the game. Games are deleted 30 s after they end, 30 min after an open game's host left without anyone joining, or after 24 h abandoned.
 - `site/js/game.js` is the rules engine, shared by the page and the server.

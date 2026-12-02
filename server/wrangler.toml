@@ -10,7 +10,8 @@ compatibility_date = "2025-06-01"
 [vars]
 # Sites allowed to use this server (localhost always is). Comma separated; "https://*.x.pages.dev"
 # allows the preview addresses of a Cloudflare Pages project. Add the custom domain here too.
-ALLOWED_ORIGINS = "https://ultimate-ttt.mkoinvent.com,https://ultimate-triple-t.pages.dev,https://*.ultimate-triple-t.pages.dev"
+# https://mderdzak.github.io is the copy on GitHub Pages (.github/workflows/pages.yml).
+ALLOWED_ORIGINS = "https://ultimate-ttt.mkoinvent.com,https://mderdzak.github.io,https://ultimate-triple-t.pages.dev,https://*.ultimate-triple-t.pages.dev"
 # Recovery emails go out from the game's own LuxSci mailbox (src/mailer.js). The mailbox password
 # is NOT here: it's a secret, set once in Cloudflare (Worker > Settings > Variables and Secrets,
 # name SMTP_PASSWORD, type Secret) or with `npx wrangler secret put SMTP_PASSWORD`. Without it,
