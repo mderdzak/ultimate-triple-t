@@ -1,10 +1,11 @@
 /* The "You're offline" screen (offline.html), shown by the app with no connection. */
-:root { --bg: #f6f4ef; --ink: #1d1b18; --muted: #6b665d; --primary: #1d1b18; --primary-ink: #ffffff; }
+:root { color-scheme: light dark; --bg: #f6f4ef; --ink: #1d1b18; --muted: #6b665d; --primary: #1d1b18; --primary-ink: #ffffff; }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #15140f; --ink: #f1ede4; --muted: #a39d90; --primary: #f1ede4; --primary-ink: #15140f; }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
+html { background: var(--bg); }
 body {
   margin: 0;
   display: grid;

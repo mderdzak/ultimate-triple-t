@@ -1,3 +1,4 @@
 body { margin: 0; padding: 48px 16px; font: 16px/1.5 system-ui, sans-serif; text-align: center; background: #f5f3ee; color: #1c1b18; }
 a { color: inherit; }
+:root { color-scheme: light dark; }
 @media (prefers-color-scheme: dark) { body { background: #161513; color: #ecebe6; } }
