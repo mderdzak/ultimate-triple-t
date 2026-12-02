@@ -167,7 +167,8 @@ function syncTheme(theme) {
   else if (local !== 'system') api.setTheme(local).catch(() => {});
 }
 document.addEventListener('utt-theme-change', (e) => {
-  if (signedIn()) api.setTheme(e.detail).catch(() => {});
+  // Kept for js/theme.js, which waits for it before reloading the iPad app.
+  if (signedIn()) window.uttThemeSaving = api.setTheme(e.detail).catch(() => {});
 });
 
 function onMessage(m) {
@@ -2086,6 +2087,11 @@ export async function init(h) {
   $('#history-more').addEventListener('click', () => loadHistory(true));
   updateLoginForm();
 
+  // The iPad app reloads itself after a change of look, to recolour the bar at the top
+  // (js/theme.js): come straight back to Settings.
+  let reopen = null;
+  try { reopen = sessionStorage.getItem('utt-reopen'); sessionStorage.removeItem('utt-reopen'); } catch {}
+
   // Signed in on this device before? Check the token is still good.
   const saved = loadAuth();
   if (!saved?.token) { askForNotifications(); return renderNav(); }
@@ -2093,9 +2099,12 @@ export async function init(h) {
   api.setAuthToken(token);
   me = saved.username ? { username: saved.username, avatar: saved.avatar, rating: '…', games: 0, wins: 0, losses: 0, draws: 0 } : null;
   renderNav();
+  // (Once the rest of the start-up has run: it puts the home screen up first.)
+  if (reopen === 'settings' && signedIn()) queueMicrotask(() => { if (signedIn()) openSettings(); });
   try {
     const { user: u, email } = await api.getMe();
     signedInAs(saved.token, u, email);
+    if (screen === 'settings') { renderEmail(); renderNotifications(); }
   } catch (err) {
     if (err.status === 401) signOutLocally();
     else if (me) connectLive(); // offline for now: keep the sign-in and keep trying

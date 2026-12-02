@@ -124,6 +124,41 @@
     },
   };
 
+  // The installed app on iPad: the bar at the top of the window only takes its colour (from the
+  // manifest, above) when the app opens, so switching theme left it the old colour until the app
+  // was closed and opened again. So after you pick a different look in Settings, the app quietly
+  // reloads itself and comes back to Settings (js/social.js) with the bar in the right colour.
+  // It waits until you've stopped choosing (sliding across the picker changes the look as you go)
+  // and your finger is off the screen, and until the choice has been saved to your account (so
+  // the reload can't bring back the old one). Only your own choice reloads: a change made on
+  // another of your devices, or System following the iPad at sunset, waits for the next open.
+  // iPhone and computers don't need this: their bar is the page itself.
+  var isIPadApp = navigator.standalone === true &&
+    (/iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+  var openedAs = root.dataset.theme; // the colour the bar took when the app opened
+  var pressing = false;
+  var reloadTimer = null;
+  function reloadForBar() {
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(function () {
+      if (pressing) return reloadForBar(); // still dragging the picker: wait
+      if (root.dataset.theme === openedAs) return; // back to the colour the bar already has
+      var saving = window.uttThemeSaving;
+      var go = function () {
+        try { sessionStorage.setItem('utt-reopen', 'settings'); } catch (e) {}
+        location.reload();
+      };
+      if (saving && saving.then && window.Promise) {
+        Promise.race([saving.catch(function () {}), new Promise(function (r) { setTimeout(r, 4000); })]).then(go);
+      } else go();
+    }, 1200);
+  }
+  if (isIPadApp) {
+    document.addEventListener('pointerdown', function () { pressing = true; }, true);
+    document.addEventListener('pointerup', function () { pressing = false; }, true);
+    document.addEventListener('pointercancel', function () { pressing = false; }, true);
+  }
+
   // The Light Mode / Dark Mode / System picker in Settings.
   document.addEventListener('DOMContentLoaded', function () {
     tickPicker();
@@ -132,6 +167,7 @@
       choices[i].addEventListener('change', function (e) {
         remember(e.target.value);
         document.dispatchEvent(new CustomEvent('utt-theme-change', { detail: e.target.value }));
+        if (isIPadApp) reloadForBar();
       });
     }
   });
