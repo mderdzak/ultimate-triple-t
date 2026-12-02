@@ -76,7 +76,11 @@
   apply(savedMode()); // opening the page: the right colours straight away, no fade
 
   // System: follow the device when it switches (for example at sunset).
-  function onSystemChange() { if (savedMode() === 'system') apply('system', true); }
+  function onSystemChange() {
+    if (savedMode() !== 'system') return;
+    apply('system', true);
+    if (isIPadApp) reloadWhenFree(); // the iPad app's top bar (below)
+  }
   if (systemDark) {
     if (systemDark.addEventListener) systemDark.addEventListener('change', onSystemChange);
     else if (systemDark.addListener) systemDark.addListener(onSystemChange);
@@ -126,32 +130,65 @@
 
   // The installed app on iPad: the bar at the top of the window only takes its colour (from the
   // manifest, above) when the app opens, so switching theme left it the old colour until the app
-  // was closed and opened again. So after you pick a different look in Settings, the app quietly
-  // reloads itself and comes back to Settings (js/social.js) with the bar in the right colour.
-  // It waits until you've stopped choosing (sliding across the picker changes the look as you go)
-  // and your finger is off the screen, and until the choice has been saved to your account (so
-  // the reload can't bring back the old one). Only your own choice reloads: a change made on
-  // another of your devices, or System following the iPad at sunset, waits for the next open.
+  // was closed and opened again. So when the look changes, the app quietly reloads itself and
+  // comes back to the same screen (js/social.js) with the bar in the right colour.
+  //   - You pick a different look in Settings: it waits until you've stopped choosing (sliding
+  //     across the picker changes the look as you go) and your finger is off the screen, and
+  //     until the choice has been saved to your account (so the reload can't bring back the old
+  //     one).
+  //   - On System, the iPad switches between light and dark (you change it, or at sunset): it
+  //     reloads straight away if that interrupts nothing, otherwise as soon as it doesn't: not
+  //     during a game, a replay, joining, logging in or a conversation, not with a pop-up open,
+  //     and not while you're typing. Leaving the app (Home Screen, another app) counts as free:
+  //     it's fresh when you come back, and a game you were in opens again by itself.
+  //   - A change made on another of your devices waits for the next open.
   // iPhone and computers don't need this: their bar is the page itself.
   var isIPadApp = navigator.standalone === true &&
     (/iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
   var openedAs = root.dataset.theme; // the colour the bar took when the app opened
   var pressing = false;
   var reloadTimer = null;
+  var BUSY_SCREENS = ['game', 'replay', 'join', 'login', 'forgot', 'dm'];
+  function currentScreen() {
+    var s = document.querySelector('.screen:not([hidden])');
+    return s ? s.id.replace('screen-', '') : '';
+  }
+  function busy() {
+    if (document.hidden) return false; // not on screen: nothing to interrupt
+    if (pressing) return true;
+    if (BUSY_SCREENS.indexOf(currentScreen()) !== -1) return true;
+    if (document.querySelector('dialog[open]')) return true;
+    var f = document.activeElement;
+    return Boolean(f && (f.tagName === 'INPUT' || f.tagName === 'TEXTAREA') && f.value);
+  }
+  function reloadNow() {
+    try { sessionStorage.setItem('utt-reopen', currentScreen()); } catch (e) {}
+    location.reload();
+  }
   function reloadForBar() {
     clearTimeout(reloadTimer);
     reloadTimer = setTimeout(function () {
       if (pressing) return reloadForBar(); // still dragging the picker: wait
       if (root.dataset.theme === openedAs) return; // back to the colour the bar already has
       var saving = window.uttThemeSaving;
-      var go = function () {
-        try { sessionStorage.setItem('utt-reopen', 'settings'); } catch (e) {}
-        location.reload();
-      };
       if (saving && saving.then && window.Promise) {
-        Promise.race([saving.catch(function () {}), new Promise(function (r) { setTimeout(r, 4000); })]).then(go);
-      } else go();
+        Promise.race([saving.catch(function () {}), new Promise(function (r) { setTimeout(r, 4000); })]).then(reloadNow);
+      } else reloadNow();
     }, 1200);
+  }
+  function reloadWhenFree() {
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(function () {
+      if (root.dataset.theme === openedAs) return; // switched back: the bar is right already
+      if (busy()) return reloadWhenFree(); // look again in a moment
+      reloadNow();
+    }, 1000);
+  }
+  if (isIPadApp) {
+    // Leaving the app while a reload is waiting: do it now, so it's ready when you come back.
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && root.dataset.theme !== openedAs && savedMode() === 'system') reloadNow();
+    });
   }
   if (isIPadApp) {
     document.addEventListener('pointerdown', function () { pressing = true; }, true);

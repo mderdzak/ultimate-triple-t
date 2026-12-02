@@ -2088,7 +2088,8 @@ export async function init(h) {
   updateLoginForm();
 
   // The iPad app reloads itself after a change of look, to recolour the bar at the top
-  // (js/theme.js): come straight back to Settings.
+  // (js/theme.js): come straight back to the screen you were on (Settings, your account or
+  // Friends; a game comes back by itself, and anything else starts at home).
   let reopen = null;
   try { reopen = sessionStorage.getItem('utt-reopen'); sessionStorage.removeItem('utt-reopen'); } catch {}
 
@@ -2100,7 +2101,13 @@ export async function init(h) {
   me = saved.username ? { username: saved.username, avatar: saved.avatar, rating: '…', games: 0, wins: 0, losses: 0, draws: 0 } : null;
   renderNav();
   // (Once the rest of the start-up has run: it puts the home screen up first.)
-  if (reopen === 'settings' && signedIn()) queueMicrotask(() => { if (signedIn()) openSettings(); });
+  if (['settings', 'account', 'friends'].includes(reopen) && signedIn()) {
+    queueMicrotask(() => {
+      if (!signedIn()) return;
+      if (reopen === 'settings') openSettings();
+      else $(reopen === 'account' ? '#go-account' : '#go-friends').click();
+    });
+  }
   try {
     const { user: u, email } = await api.getMe();
     signedInAs(saved.token, u, email);
