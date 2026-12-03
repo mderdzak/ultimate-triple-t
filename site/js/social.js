@@ -421,6 +421,8 @@ function updateLoginForm() {
   $('#login-title').textContent = register ? 'Create an account' : 'Log in';
   $('#login-submit').textContent = register ? 'Create account' : 'Log in';
   $('#confirm-field').hidden = !register;
+  $('#show-passwords-field').hidden = !register;
+  if (!register && form.show.checked) { form.show.checked = false; form.show.dispatchEvent(new Event('change')); }
   $('#email-field').hidden = !register;
   $('#forgot-row').hidden = register;
   form.password.autocomplete = register ? 'new-password' : 'current-password';
@@ -517,7 +519,8 @@ async function submitLogin(e) {
     if (isReservedUsername(username)) { error.textContent = 'That username is reserved. Pick another one.'; return; }
     const problem = passwordProblem(password, username);
     if (problem) { error.textContent = `${problem}.`.replace(/\.\.$/, '.'); return; }
-    if (password !== form.confirm.value) { error.textContent = "The passwords don't match."; return; }
+    const mismatch = passwordsMismatch(form);
+    if (mismatch) { error.textContent = mismatch; updatePasswordFeedback(); return; }
     const emailBad = emailProblem(form.email.value);
     if (emailBad) { error.textContent = `${emailBad}.`; return; }
     if (cleanBio(form.bio.value).length > MAX_BIO) { error.textContent = `Bios are at most ${MAX_BIO} characters.`; return; }
@@ -542,6 +545,37 @@ async function submitLogin(e) {
   } finally {
     button.disabled = false;
   }
+}
+
+// ---------- typing a new password twice ----------
+
+// The "Show passwords" box shows both passwords as plain text, so you can see what's really in
+// each box (the dots hide it). Clearing the form hides them again.
+function setUpShowPasswords(form) {
+  const show = (on) => {
+    form.password.type = on ? 'text' : 'password';
+    form.confirm.type = on ? 'text' : 'password';
+  };
+  form.show.addEventListener('change', () => show(form.show.checked));
+  form.addEventListener('reset', () => show(false));
+}
+
+// If the two boxes don't hold the same password, says so, empties both boxes and puts you back
+// in the first one. Emptying them matters: a phone can fill a box by itself (for example
+// iPhone's "Strong Password"), and behind the dots that looks just like what you typed, so
+// typing again into the same boxes would keep failing.
+function passwordsMismatch(form) {
+  const first = form.password.value;
+  const second = form.confirm.value;
+  // The same letters in a different hidden form (some keyboards type accents that way) count as the same.
+  if (first.normalize('NFC') === second.normalize('NFC')) return '';
+  const message = first.trim() === second.trim()
+    ? "The passwords don't match: one of them has a space at the start or end. Type the password in both boxes again."
+    : "The passwords don't match. Type the password in both boxes again. Tick \"Show passwords\" to see what you're typing.";
+  form.password.value = '';
+  form.confirm.value = '';
+  form.password.focus();
+  return message;
 }
 
 // ---------- forgot your username or password ----------
@@ -611,7 +645,8 @@ async function submitReset(e) {
   if (!/^\d{6}$/.test(code)) { error.textContent = 'Enter the 6-digit code from the email.'; return; }
   const problem = passwordProblem(form.password.value, resetUsername());
   if (problem) { error.textContent = `${problem}.`.replace(/\.\.$/, '.'); return; }
-  if (form.password.value !== form.confirm.value) { error.textContent = "The passwords don't match."; return; }
+  const mismatch = passwordsMismatch(form);
+  if (mismatch) { error.textContent = mismatch; updateResetFeedback(); return; }
   const button = $('#reset-submit');
   button.disabled = true;
   try {
@@ -2065,6 +2100,8 @@ export async function init(h) {
   $('#forgot-form').addEventListener('submit', submitForgot);
   $('#forgot-back').addEventListener('click', () => openLogin());
   $('#reset-form').addEventListener('submit', submitReset);
+  setUpShowPasswords($('#login-form'));
+  setUpShowPasswords($('#reset-form'));
   $('#reset-form').password.addEventListener('input', updateResetFeedback);
   $('#reset-back').addEventListener('click', () => showResetStep(false));
   $('#reset-resend').addEventListener('click', resendReset);
