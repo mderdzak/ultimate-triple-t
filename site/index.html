@@ -297,11 +297,15 @@
           <input name="username" maxlength="20" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required>
         </label>
         <label>Password
-          <input name="password" type="password" maxlength="200" autocomplete="current-password" required aria-describedby="password-feedback">
+          <input name="password" type="password" maxlength="200" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required aria-describedby="password-feedback">
         </label>
         <p class="hint password-feedback" id="password-feedback" aria-live="polite" hidden></p>
         <label id="confirm-field" hidden>Confirm password
-          <input name="confirm" type="password" maxlength="200" autocomplete="new-password">
+          <input name="confirm" type="password" maxlength="200" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </label>
+        <!-- Shows both passwords as plain text, so you can see what's really in each box. -->
+        <label class="check" id="show-passwords-field" hidden>
+          <input type="checkbox" name="show"> Show passwords
         </label>
         <!-- Creating an account: a recovery email, checked with a code before the account is made. -->
         <label id="email-field" hidden>Recovery email
@@ -361,11 +365,15 @@
           <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*">
         </label>
         <label>New password
-          <input name="password" type="password" maxlength="200" autocomplete="new-password" aria-describedby="reset-feedback">
+          <input name="password" type="password" maxlength="200" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="reset-feedback">
         </label>
         <p class="hint password-feedback" id="reset-feedback" aria-live="polite" hidden></p>
         <label>Confirm new password
-          <input name="confirm" type="password" maxlength="200" autocomplete="new-password">
+          <input name="confirm" type="password" maxlength="200" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </label>
+        <!-- Shows both passwords as plain text, so you can see what's really in each box. -->
+        <label class="check">
+          <input type="checkbox" name="show"> Show passwords
         </label>
         <p class="hint">You'll be logged in here and logged out everywhere else.</p>
         <p class="error" id="reset-error" role="alert"></p>
@@ -654,6 +662,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=86"></script>
+  <script type="module" src="js/app.js?v=87"></script>
 </body>
 </html>
