@@ -186,11 +186,12 @@
 }
 /* Some things (board squares, buttons...) have a short colour change of their own, for hovering
    and the like. During the switch those would trail behind the rest of the page, so for that
-   moment only movement and fading in and out keep their own timing; colours follow the page. */
+   moment only movement and fading in and out keep their own timing (clip-path is the sliding
+   pickers' highlighted words moving along); colours follow the page. */
 :root.theme-fading *,
 :root.theme-fading *::before,
 :root.theme-fading *::after {
-  transition-property: opacity, transform, translate, rotate, scale !important;
+  transition-property: opacity, transform, translate, rotate, scale, clip-path !important;
 }
 
 * { box-sizing: border-box; }
@@ -354,25 +355,42 @@ h2 { margin: 0 0 16px; font-size: 22px; }
   text-align: center;
   color: var(--muted);
   cursor: pointer;
-  transition: color 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.segmented input:checked + span { color: var(--primary-ink); }
-/* Dragging the highlight (js/segmented.js): it follows the pointer instead of sliding, and the
-   option under it takes the highlighted colours until you let go. */
+/* The words in the highlight. The options' own words are always grey; on top of them sits a
+   second copy of the words in the highlight's colours (made by js/segmented.js), cut to the
+   highlight's exact shape and position. So while the highlight slides, each letter changes
+   colour the moment its edge passes over it: letters inside it contrast with it, letters outside
+   it contrast with the box. The cut-out slides with exactly the same timing as the highlight. */
+.seg-ink {
+  /* One option's width, and how far the highlight is from the first option. */
+  --w: calc((100% - 6px - (var(--n) - 1) * 3px) / var(--n));
+  --at: calc(var(--i) * (var(--w) + 3px));
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  padding: 3px;
+  gap: 3px;
+  background: var(--primary);
+  pointer-events: none;
+  clip-path: inset(3px calc(100% - 3px - var(--w) - var(--at)) 3px calc(3px + var(--at)) round 7px);
+  transition: clip-path 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.seg-ink > div { flex: 1; min-width: 0; font-weight: 600; }
+.seg-ink span { color: var(--primary-ink); cursor: inherit; }
+/* Dragging the highlight (js/segmented.js): it follows the pointer instead of sliding. */
 .segmented { touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
 .segmented input:checked + span { cursor: grab; }
 .segmented.dragging, .segmented.dragging span { cursor: grabbing; }
 .segmented.dragging::before { transform: translateX(var(--drag-x, 0px)); transition: none; }
-.segmented.dragging input:checked + span { color: var(--muted); }
-.segmented.dragging span { transition: none; }
-.segmented.dragging .drag-over input + span { color: var(--primary-ink); }
+.segmented.dragging .seg-ink { --at: var(--drag-x, 0px); transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .segmented::before, .segmented span { transition: none; }
+  .segmented::before, .seg-ink { transition: none; }
 }
 /* Browsers without :has() can't tell where to slide, so they colour the picked option directly. */
 @supports not selector(:has(*)) {
-  .segmented::before { display: none; }
-  .segmented input:checked + span { background: var(--primary); }
+  .segmented::before, .seg-ink { display: none; }
+  .segmented input:checked + span { background: var(--primary); color: var(--primary-ink); }
 }
 .segmented input:focus-visible + span { outline: 2px solid var(--play); outline-offset: 1px; }
 .form label.check { display: flex; align-items: flex-start; gap: 10px; font-weight: 600; cursor: pointer; }
