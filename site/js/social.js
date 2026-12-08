@@ -4,10 +4,11 @@
 // list (requests, who's online, unread counts), new messages, and my rating when it changes.
 // The sign-in token is kept in localStorage; the password never is.
 //
-// Recovery emails: creating an account asks for one, and a code emailed to it must be typed in
-// before the account is made. "Forgot your username or password?" emails a code to choose a new
-// password. The email can be changed in Settings. Accounts made before emails were asked for
-// get a reminder to add one each time the app opens.
+// Recovery emails: creating an account offers one (optional, but it's the only way back in after
+// a forgotten password). If one is typed, a code emailed to it must be typed in before the account
+// is made. "Forgot your username or password?" emails a code to choose a new password. The email
+// can be added or changed in Settings. Accounts without one get a reminder to add one each time
+// the app opens (not straight after creating the account without one).
 //
 // app.js calls init(hooks) with what this module needs from the game side:
 //   show(name)               switch screens
@@ -424,11 +425,12 @@ function updateLoginForm() {
   $('#show-passwords-field').hidden = !register;
   if (!register && form.show.checked) { form.show.checked = false; form.show.dispatchEvent(new Event('change')); }
   $('#email-field').hidden = !register;
+  $('#email-why').hidden = !register;
   $('#forgot-row').hidden = register;
   form.password.autocomplete = register ? 'new-password' : 'current-password';
   updatePasswordFeedback();
   $('#login-hint').textContent = register
-    ? `Pick a username (3 to 20 letters, numbers or _), a password of at least ${MIN_PASSWORD} characters that isn't a common one, and a recovery email. We'll email you a code to check it. Your email is only used to help you get back into your account, and it's never shown to anyone.`
+    ? `Pick a username (3 to 20 letters, numbers or _) and a password of at least ${MIN_PASSWORD} characters that isn't a common one. If you add a recovery email, we'll email you a code to check it.`
     : 'Log in to keep a rating, add friends and message them. You can still play without an account.';
 }
 
@@ -476,21 +478,27 @@ async function submitSignupCode(e) {
   button.disabled = true;
   try {
     const { token: t, user: u, email: saved } = await api.register(username, password, email, code, avatar);
-    window.uttAnalytics?.event('sign_up', { method: 'password' });
-    $('#login-form').reset();
     showSignupCode(false);
-    signedInAs(t, u, saved);
-    // The bio typed in step 1, saved now the account exists. If that fails, the account is still
-    // made, and the bio can be added on the account page.
-    if (bio) {
-      try { me = (await api.setBio(bio)).user || me; } catch { /* add it later on the account page */ }
-    }
-    hooks.back();
+    await finishSignup(t, u, saved, bio);
   } catch (err) {
     error.textContent = err.message;
   } finally {
     button.disabled = false;
   }
+}
+
+// The account is made: sign in, and save the bio typed when signing up. If saving the bio fails,
+// the account is still made, and the bio can be added on the account page.
+async function finishSignup(t, u, email, bio) {
+  window.uttAnalytics?.event('sign_up', { method: 'password' });
+  $('#login-form').reset();
+  // They've just chosen not to add a recovery email, so no reminder pop-up this time.
+  if (email === null) emailReminded = true;
+  signedInAs(t, u, email);
+  if (bio) {
+    try { me = (await api.setBio(bio)).user || me; } catch { /* add it later on the account page */ }
+  }
+  hooks.back();
 }
 
 async function resendSignupCode() {
@@ -521,7 +529,8 @@ async function submitLogin(e) {
     if (problem) { error.textContent = `${problem}.`.replace(/\.\.$/, '.'); return; }
     const mismatch = passwordsMismatch(form);
     if (mismatch) { error.textContent = mismatch; updatePasswordFeedback(); return; }
-    const emailBad = emailProblem(form.email.value);
+    // The recovery email is optional, but if something is typed it has to look like an email.
+    const emailBad = normalizeEmail(form.email.value) ? emailProblem(form.email.value) : null;
     if (emailBad) { error.textContent = `${emailBad}.`; return; }
     if (cleanBio(form.bio.value).length > MAX_BIO) { error.textContent = `Bios are at most ${MAX_BIO} characters.`; return; }
   }
@@ -530,8 +539,15 @@ async function submitLogin(e) {
   try {
     if (register) {
       const email = normalizeEmail(form.email.value);
+      const bio = cleanBio(form.bio.value);
+      if (!email) {
+        // No recovery email: no code to type, the account is made straight away.
+        const { token: t, user: u } = await api.register(username, password, '', '', signupAvatar);
+        await finishSignup(t, u, null, bio);
+        return;
+      }
       await api.signupCode(username, password, email);
-      pendingSignup = { username, password, email, avatar: signupAvatar, bio: cleanBio(form.bio.value) };
+      pendingSignup = { username, password, email, avatar: signupAvatar, bio };
       showSignupCode(true);
       return;
     }

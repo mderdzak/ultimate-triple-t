@@ -4,7 +4,7 @@
 // Tables
 //   users     id (the username in lower case), username (as typed), password hash + salt + algo,
 //             rating and record (games, wins, losses, draws), profile picture, recovery email (in
-//             lower case; empty only for accounts made before emails were asked for). Usernames
+//             lower case; empty if the player didn't give one, which is allowed). Usernames
 //             and emails are unique ignoring capitals: with a Mike, nobody else can be mike, and
 //             one email belongs to one account at most. bio: a line about themselves (up to
 //             MAX_BIO characters), shown on their profile
@@ -38,8 +38,9 @@
 // year at most), changing your password logs out your other devices, and "Log out everywhere"
 // ends them all.
 //
-// Recovery emails (see mailer.js for the sending): an account is only made once the code emailed
-// to its address is typed in, and one email belongs to one account at most (creating an account
+// Recovery emails (see mailer.js for the sending): optional when creating an account. If one is
+// given, the account is only made once the code emailed to its address is typed in; with none,
+// it's made straight away (one can be added later in Settings). One email belongs to one account at most (creating an account
 // says when an email is already used, like a taken username, limited to 20 tries an hour).
 // "Forgot your username or password?" emails a code plus the username, and always answers the
 // same whether or not the account exists. Changing the email needs the password and a code sent
@@ -272,9 +273,9 @@ export class Accounts extends DurableObject {
 
   // ---------- signing up, in and out ----------
 
-  // Creating an account takes two steps. First signupCode() checks everything and emails a code
-  // to the recovery email; then register() is sent the same details plus that code, and makes
-  // the account. Nothing is stored between the two except the code (the password isn't).
+  // Creating an account with a recovery email takes two steps. First signupCode() checks
+  // everything and emails a code to the recovery email; then register() is sent the same details
+  // plus that code, and makes the account. Without an email, only register() is called. Nothing is stored between the two except the code (the password isn't).
   //
   // An email that already belongs to an account is refused straight away, like a taken
   // username. Each try counts towards the per-address limit on codes first, so nobody can use
@@ -283,6 +284,7 @@ export class Accounts extends DurableObject {
     const checked = await this.checkSignup(username, password, email, ip);
     if (checked.error) return checked;
     const { name, id, address, ipKey } = checked;
+    if (!address) return fail(400, 'Enter a recovery email');
     if (!this.allowed(`mailip:${ipKey}`, LIMITS.mailPerIp)) return fail(429, TOO_MANY_EMAILS);
     this.count(`mailip:${ipKey}`);
     if (this.emailOwner(address)) return fail(409, EMAIL_TAKEN);
@@ -293,38 +295,43 @@ export class Accounts extends DurableObject {
   }
 
   // avatar: the profile picture picked while signing up (optional, one of AVATAR_IDS).
+  // The recovery email is optional: with none (left empty), there's no code step and the account
+  // is made straight away. It can be added later in Settings.
   async register(username, password, ip, avatar, email, code) {
-    if (email === undefined) return fail(400, 'Accounts now need a recovery email. Refresh the page to see the new sign-up form.');
     const checked = await this.checkSignup(username, password, email, ip);
     if (checked.error) return checked;
     const { name, id, address, ipKey } = checked;
     const picture = mayUseAvatar(avatar, id) ? avatar : DEFAULT_AVATAR;
-    const used = await this.useCode('signup', `${await this.emailKey(address)}:${id}`, code, ipKey);
-    if (used.error) return used;
+    if (address) {
+      const used = await this.useCode('signup', `${await this.emailKey(address)}:${id}`, code, ipKey);
+      if (used.error) return used;
+    }
     // Checked again: someone may have taken the username or email since the code was sent.
     const taken = () => (this.row('SELECT id FROM users WHERE id = ?', id) ? fail(409, 'That username is taken')
       : this.isBanned(id) ? fail(400, NAME_NOT_ALLOWED)
-      : this.emailOwner(address) ? fail(409, EMAIL_TAKEN) : null);
+      : address && this.emailOwner(address) ? fail(409, EMAIL_TAKEN) : null);
     if (taken()) return taken();
     const salt = randomHex(16);
     const pass = await hashPassword(password, salt, CURRENT_ALGO);
     // Checked again after the await: someone else may have taken it meanwhile.
     if (taken()) return taken();
     this.sql.exec('INSERT INTO users (id, username, pass, salt, algo, rating, created, avatar, email) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, name, pass, salt, CURRENT_ALGO, START_RATING, Date.now(), picture, address);
+      id, name, pass, salt, CURRENT_ALGO, START_RATING, Date.now(), picture, address || null);
     this.count(`signup:${ipKey}`);
     this.count(`signupday:${ipKey}`);
     this.count('signup:all');
-    return { token: await this.newSession(id), user: this.profileUser(id), email: address };
+    return { token: await this.newSession(id), user: this.profileUser(id), email: address || null };
   }
 
   // The checks both sign-up steps make. -> { name, id, address, ipKey } or { error, status }.
+  // address is '' when no recovery email was given (fine for register, not for signupCode).
   async checkSignup(username, password, email, ip) {
     const name = typeof username === 'string' ? username.trim() : '';
     if (!USERNAME_RE.test(name)) return fail(400, 'Usernames are 3 to 20 letters, numbers or _');
     if (isReservedUsername(name)) return fail(400, 'That username is reserved. Pick another one.');
     if (this.isBanned(name.toLowerCase())) return fail(400, NAME_NOT_ALLOWED);
-    const bad = checkPassword(password, name) || checkEmail(email);
+    const noEmail = email === undefined || email === null || normalizeEmail(email) === '';
+    const bad = checkPassword(password, name) || (noEmail ? null : checkEmail(email));
     if (bad) return bad;
     const ipKey = await this.ipHash(ip);
     if (!this.allowed(`signup:${ipKey}`, LIMITS.signupPerIp) || !this.allowed(`signupday:${ipKey}`, LIMITS.signupPerIpDay)

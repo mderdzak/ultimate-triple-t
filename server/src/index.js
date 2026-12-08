@@ -38,7 +38,7 @@
 //                                                     they get an invitation message
 // Accounts (see accounts.js):
 //   POST   /auth/signup-code { username, password, email }  -> { sent }  (emails a code to prove the email)
-//   POST   /auth/register  { username, password, email, code, avatar }  -> { token, user, email }
+//   POST   /auth/register  { username, password, email, code, avatar }  -> { token, user, email }  (email optional: none means no code)
 //   POST   /auth/login     { username, password }  -> { token, user, email }
 //   POST   /auth/reset-code { login }               -> { sent }   (login: username or email; same answer
 //                                                   whether or not that account exists)

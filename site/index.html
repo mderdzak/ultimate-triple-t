@@ -22,7 +22,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=74">
+  <link rel="stylesheet" href="css/style.css?v=75">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -307,10 +307,13 @@
         <label class="check" id="show-passwords-field" hidden>
           <input type="checkbox" name="show"> Show passwords
         </label>
-        <!-- Creating an account: a recovery email, checked with a code before the account is made. -->
-        <label id="email-field" hidden>Recovery email
-          <input name="email" type="email" maxlength="254" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <!-- Creating an account: an optional recovery email. If one is typed, it's checked with a code
+             before the account is made; it's what lets a forgotten password be reset. -->
+        <label class="signup-email" id="email-field" hidden>
+          <span>Recovery email <span class="optional">(optional, but recommended)</span></span>
+          <input name="email" type="email" maxlength="254" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="email-why">
         </label>
+        <p class="hint email-why" id="email-why" hidden>If you ever forget your password, this is the only way to get back into your account. It's never shown to anyone. You can also add it later in Settings.</p>
         <!-- Creating an account: an optional bio, the line other players see on your profile (it can be
              added or changed later on your account page). -->
         <label class="signup-bio" id="signup-bio-field" hidden>
@@ -662,6 +665,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=88"></script>
+  <script type="module" src="js/app.js?v=89"></script>
 </body>
 </html>

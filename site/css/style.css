@@ -1884,7 +1884,9 @@ body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 
 /* Creating an account: the optional bio, with how many characters are left on the right. */
 .signup-bio-head { display: flex; align-items: baseline; gap: 6px; }
-.signup-bio .optional { color: var(--muted); font-weight: 500; font-size: 14px; }
+.signup-bio .optional, .signup-email .optional { color: var(--muted); font-weight: 500; font-size: 14px; }
+/* Creating an account: why the optional recovery email is worth adding, right under its box. */
+.email-why { margin-top: -6px; }
 .signup-bio-count { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 
 /* Creating an account: pick a profile picture. */
