@@ -92,6 +92,8 @@ function show(name) {
   }
   if (name === 'game' && cur) { cur.unseen = 0; renderMyGames(); }
   document.querySelector('.app').classList.toggle('in-game', name === 'game');
+  // The replay screen gets wider on a wide screen, with the review beside the board (css/style.css).
+  document.querySelector('.app').classList.toggle('in-replay', name === 'replay');
   if (name !== 'game') document.querySelector('.app').classList.remove('has-review');
   document.querySelector('.app').classList.toggle('watching', name === 'game' && Boolean(cur?.session.watching));
   // Against the computer there's no chat either: the board gets the same layout as watching.
@@ -1200,6 +1202,17 @@ function computerName(name) {
 // Any game that's over with at least one move played gets a review: every move graded, with the
 // better move shown on the board. Picking a move in the review list steps the board to it.
 const reviewable = (s) => Boolean(s && s.moves.length && (s.status === 'finished' || s.status === 'gone'));
+
+// On a wide screen the note about the move on the board (its grade and why) sits beside the board,
+// at the top of the column with the review. On phones and narrow windows it stays under the board.
+const wideScreen = window.matchMedia('(min-width: 1000px)');
+function placeReviewNote() {
+  const note = $('#game-review-note');
+  if (wideScreen.matches) $('#screen-game .side').prepend(note);
+  else $('#screen-game .board-area').after(note);
+}
+wideScreen.addEventListener('change', placeReviewNote);
+placeReviewNote();
 const gameReview = reviewPanel($('#game-review'), $('#game-review-note'), {
   onPick: (i) => reviewByHand(i),
   // The review of the move on the board just arrived: draw its better move.
