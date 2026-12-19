@@ -1,6 +1,6 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=28'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=41';
+import * as social from './social.js?v=42';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
@@ -10,10 +10,19 @@ import { isCreator } from './rules.js?v=7';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
 import { initSegmented } from './segmented.js?v=3';
+import { botMove } from './coach.js?v=1';
+import { reviewPanel } from './review.js?v=1';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
 const FOCUS_KEY = 'utt-focus';     // the one that was on screen, reopened when the app comes back
 const OLD_SESSION_KEY = 'utt-session'; // before several games at once: just the one game
+const BOT_GAMES_KEY = 'utt-bot-games'; // games against the computer on this device: [{ code, role, level, side, names, moves }]
+// The computer's three levels (js/engine.js): what each is called, and what the start form says.
+const BOT_LEVELS = {
+  novice: { name: 'Novice', about: 'Knows the rules and grabs an easy win, but often misses what you’re planning. Good for learning.' },
+  intermediate: { name: 'Intermediate', about: 'Thinks a few moves ahead, takes the boards you leave open and blocks your obvious threats.' },
+  expert: { name: 'Expert', about: 'Looks deep into the game before every move. Very hard to beat.' },
+};
 const BASE_TITLE = document.title;
 const WIDE_LAYOUT = '(min-width: 1000px)'; // keep in sync with css/style.css
 const RULES_SCREENS = ['home', 'game']; // where "How to play" is shown
@@ -23,7 +32,9 @@ const TYPING_SEND_MS = 3000;  // while you type, "I'm typing" is sent again this
 // You can play several games at once. Each one keeps its own live connection while the app is
 // open, so moves in a game you're not looking at still arrive (and pop up at the top of the
 // screen). Each game is a record:
-//   session      { code, token, role }, or { code, watching: true } for a spectator
+//   session      { code, token, role }, or { code, watching: true } for a spectator, or
+//                { code, role, bot: level, side } for a game against the computer (played on
+//                this device only: no server, no chat, never rated)
 //   state        public game state from the server (null until the first update arrives)
 //   live         its live connection (api.connect)
 //   connection   'live' | 'connecting'
@@ -38,6 +49,7 @@ const TYPING_SEND_MS = 3000;  // while you type, "I'm typing" is sent again this
 //   view         looking back through the moves: the move number shown, or null for now
 //   theyType     the opponent is typing in the chat (a timer that clears it), or null
 //   typingSentAt when I last told the opponent I'm typing (0: I'm not)
+//   thinking     (against the computer) it's working out its move
 const games = new Map(); // code -> record, for the games you're playing (not watching)
 let cur = null;          // the game on screen, if any (one of `games`, or one you're watching)
 
@@ -80,7 +92,10 @@ function show(name) {
   }
   if (name === 'game' && cur) { cur.unseen = 0; renderMyGames(); }
   document.querySelector('.app').classList.toggle('in-game', name === 'game');
+  if (name !== 'game') document.querySelector('.app').classList.remove('has-review');
   document.querySelector('.app').classList.toggle('watching', name === 'game' && Boolean(cur?.session.watching));
+  // Against the computer there's no chat either: the board gets the same layout as watching.
+  document.querySelector('.app').classList.toggle('vs-computer', name === 'game' && Boolean(cur?.session.bot));
   if (name === 'lobby') startLobby(); else stopLobby();
   if (name === 'home') { renderMyGames(); hero.start(); } else hero.stop();
   social.onShow(name);
@@ -97,9 +112,10 @@ const onGameScreen = (g) => g === cur && !$('#screen-game').hidden;
 
 function saveGames() {
   const list = [...games.values()]
-    .filter((g) => !g.session.watching && (!g.state || g.state.status === 'active'))
+    .filter((g) => !g.session.watching && !g.session.bot && (!g.state || g.state.status === 'active'))
     .map(({ session: { code, token, role } }) => ({ code, token, role }));
   try { localStorage.setItem(GAMES_KEY, JSON.stringify(list)); } catch {}
+  saveBotGames();
 }
 
 function loadGames() {
@@ -135,6 +151,127 @@ function track(g) {
   renderMyGames();
 }
 
+// ---------- games against the computer ----------
+
+// They're played on this device: the page keeps the board, and the computer's moves come from
+// js/engine.js (through js/coach.js). Nothing goes to the server, they're never rated, and they
+// work with no connection. Unfinished ones are kept on the device, so they come back after a
+// reload.
+
+const botName = (level) => BOT_LEVELS[level]?.name || 'Computer';
+
+function saveBotGames() {
+  const list = [...games.values()]
+    .filter((g) => g.session.bot && g.state?.status === 'active')
+    .map(({ session: { code, role, bot, side }, state }) => ({
+      code, role, level: bot, side, names: { X: state.players.X.name, O: state.players.O.name },
+      moves: state.moves.map(({ board, cell }) => ({ board, cell })),
+    }));
+  try { localStorage.setItem(BOT_GAMES_KEY, JSON.stringify(list)); } catch {}
+}
+
+// The game's state, laid out like the server's (players, host...) so the game screen shows it
+// like any other game.
+function botGameState(role, level, names = null) {
+  const them = role === 'X' ? 'O' : 'X';
+  const me = social.user();
+  const human = me && (!names || names[role] === me.username)
+    ? { name: me.username, joined: true, account: true, avatar: me.avatar }
+    : { name: names?.[role] || 'Guest', joined: true };
+  return {
+    ...newBoardState(),
+    players: { [role]: human, [them]: { name: botName(level), joined: true, bot: level } },
+    host: role,
+    open: false,
+    watchable: false,
+    bot: level,
+  };
+}
+
+function botRecord(session, state) {
+  const g = gameRecord(session, state);
+  g.connection = 'live'; // nothing to connect to: it's all on this device
+  g.thinking = false;
+  return g;
+}
+
+function loadBotGames() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(BOT_GAMES_KEY)) || []; } catch {}
+  if (!Array.isArray(list)) return;
+  for (const saved of list) {
+    if (!saved || typeof saved.code !== 'string' || !BOT_LEVELS[saved.level] || games.has(saved.code)) continue;
+    const role = saved.role === 'O' ? 'O' : 'X';
+    let state = botGameState(role, saved.level, saved.names);
+    try {
+      for (const m of saved.moves || []) state = applyMove(state, m.board, m.cell);
+    } catch { continue; } // damaged: leave it out
+    if (state.status !== 'active') continue;
+    const g = botRecord({ code: saved.code, role, bot: saved.level, side: saved.side }, state);
+    games.set(g.session.code, g);
+    botTurn(g);
+  }
+}
+
+// Start a game against the computer. side: 'X', 'O' or 'random'.
+function startBotGame(level, side) {
+  const role = side === 'random' ? (Math.random() < 0.5 ? 'X' : 'O') : side === 'O' ? 'O' : 'X';
+  const code = `bot-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const g = botRecord({ code, role, bot: level, side }, botGameState(role, level));
+  games.set(code, g);
+  saveGames();
+  logEvent('start_game', { opponent: 'computer', level });
+  openGame(g);
+  botTurn(g);
+}
+
+// The computer's turn: it works out its move in the background, and takes at least a moment so
+// its reply doesn't appear before yours has landed.
+function botTurn(g) {
+  const s = g.state;
+  if (!s || s.status !== 'active' || s.turn === g.session.role || g.thinking) return;
+  g.thinking = true;
+  const started = performance.now();
+  const at = s.moves.length;
+  const minMs = g.session.bot === 'expert' ? 400 : 650 + Math.random() * 450;
+  if (g === cur) render();
+  const playIt = (mv) => {
+    g.thinking = false;
+    if (games.get(g.session.code) !== g || g.state.status !== 'active' || g.state.moves.length !== at) return;
+    if (!mv || !isLegalMove(g.state, mv.board, mv.cell)) mv = anyLegalMove(g.state);
+    applyState(g, applyMove(g.state, mv.board, mv.cell));
+    saveGames();
+  };
+  botMove(s.moves, g.session.bot)
+    .catch(() => null)
+    .then((mv) => setTimeout(() => playIt(mv), Math.max(0, minMs - (performance.now() - started))));
+}
+
+function anyLegalMove(state) {
+  for (const board of playableBoards(state)) {
+    for (let cell = 0; cell < 9; cell++) if (!state.boards[board][cell]) return { board, cell };
+  }
+  return null;
+}
+
+// Your move against the computer: straight onto the board, then it's the computer's turn.
+function playBotMove(g) {
+  const { board, cell } = g.pending;
+  g.pending = null;
+  if (g === cur) $('#game-error').textContent = '';
+  applyState(g, applyMove(g.state, board, cell));
+  saveGames();
+  botTurn(g);
+}
+
+// Play the same level again, on the same side (or a new random one).
+$('#bot-again').addEventListener('click', () => {
+  const g = cur;
+  if (!g?.session.bot) return;
+  forget(g);
+  startBotGame(g.session.bot, g.session.side || g.session.role);
+});
+
 // Stop keeping up with it (you left, or you closed a game that's over).
 function forget(g) {
   if (g.live) g.live.close();
@@ -151,6 +288,13 @@ $('#start-form').addEventListener('submit', async (e) => {
   const form = e.currentTarget;
   const button = form.querySelector('[type=submit]');
   $('#start-error').textContent = '';
+  // Against the computer: it starts straight away, on this device.
+  if (form.opponent.value === 'computer') {
+    startBotGame(form.level.value, form.side.value);
+    form.reset();
+    updateStartForm();
+    return;
+  }
   button.disabled = true;
   try {
     const open = form.opponent.value === 'anyone';
@@ -254,13 +398,35 @@ watchGuestName($('#join-form').name, $('#join-error'));
 function updateStartForm() {
   const form = $('#start-form');
   const anyone = form.opponent.value === 'anyone';
+  const computer = form.opponent.value === 'computer';
   // Signed in: you play under your username.
   const me = social.user();
   const signedIn = social.signedIn();
-  $('#invite-field').hidden = anyone || !signedIn || !social.friends().length;
-  $('#host-name-field').hidden = signedIn;
-  $('#rated-field').hidden = !signedIn;
-  form.hostName.required = !signedIn;
+  // Against the computer there's nobody to invite, nothing to share or watch, and no rating.
+  $('#bot-level-field').hidden = !computer;
+  $('#watchable-field').hidden = computer;
+  $('#start-submit').textContent = computer ? 'Start game' : 'Create game';
+  $('#invite-field').hidden = computer || anyone || !signedIn || !social.friends().length;
+  $('#host-name-field').hidden = signedIn || computer;
+  $('#rated-field').hidden = !signedIn || computer;
+  form.hostName.required = !signedIn && !computer;
+  $('#playing-as').hidden = !signedIn;
+  if (computer) {
+    const level = BOT_LEVELS[form.level.value] || BOT_LEVELS.novice;
+    $('#bot-level-hint').textContent = level.about;
+    if (signedIn) {
+      $('#playing-as').textContent = '';
+      const b = document.createElement('strong');
+      b.textContent = me.username;
+      $('#playing-as').append('Playing as ', b);
+    }
+    const side = form.side.value;
+    const sideText = side === 'X' ? 'You play X and go first.'
+      : side === 'O' ? `You play O, and the ${level.name} computer plays X and goes first.`
+      : 'X or O is picked at random. X goes first.';
+    $('#start-hint').textContent = `${sideText} Games against the computer are played on this device, are never rated, and work without a connection.`;
+    return;
+  }
   const rated = signedIn && form.rated.checked;
   $('#playing-as').hidden = !signedIn;
   if (signedIn) {
@@ -353,6 +519,12 @@ $('#leave').addEventListener('click', () => {
   const g = cur;
   if (!g) return;
   if (g.session.watching) { show('lobby'); return; }
+  if (g.session.bot) {
+    if (g.state.status === 'active' && !confirm("Leave this game against the computer? It isn't rated, so nothing changes.")) return;
+    forget(g);
+    show('home');
+    return;
+  }
   if (g.state?.status === 'active') {
     const forfeit = g.state.players[opponentRole(g)].joined ? ' You will forfeit and your opponent wins.' : '';
     if (!confirm(`Leave this game?${forfeit} The game and chat are deleted.`)) return;
@@ -511,6 +683,15 @@ function applyState(g, next) {
   if (JSON.stringify(next) === JSON.stringify(prev)) return;
   g.state = next;
   g.markReady();
+  if (g.dropFor) {
+    const name = g.dropFor;
+    g.dropFor = null;
+    if (isAccountGame(g, name) && !(social.signedIn() && social.user().username.toLowerCase() === name.toLowerCase())) {
+      if (cur === g) { cur = null; saveFocus(); show('home'); }
+      forget(g);
+      return;
+    }
+  }
   if (g.pending && (!isMyTurn(g) || next.boards[g.pending.board][g.pending.cell])) g.pending = null;
   if (next.status === 'finished') gameOver(g);
   if (g === cur) render();
@@ -539,7 +720,9 @@ document.addEventListener('visibilitychange', () => {
 
 async function submitMove() {
   const g = cur;
-  if (!g || !g.pending || g.busy || !g.live || g.view !== null) return;
+  if (!g || !g.pending || g.busy || g.view !== null) return;
+  if (g.session.bot) { if (isMyTurn(g)) playBotMove(g); return; }
+  if (!g.live) return;
   g.busy = true;
   render();
   try {
@@ -680,6 +863,12 @@ function renderMyGames() {
       names.append(mine, ' vs ');
       if (opp.account) names.append(avatarEl({ username: opp.name, avatar: opp.avatar }, '20px'), ' ');
       names.append(seatName(s, them));
+      if (opp.bot) {
+        const tag = document.createElement('span');
+        tag.className = 'meta';
+        tag.textContent = ' (computer)';
+        names.append(tag);
+      }
     } else {
       names.append(`Game ${g.session.code}`);
     }
@@ -928,7 +1117,7 @@ function render(still = false) {
       ? `Invitation sent to ${state.players[them].reservedFor}. Only they can join with this code`
       : 'Send this code to your friend';
   }
-  $('#chat').hidden = watching;
+  $('#chat').hidden = watching || Boolean(session.bot);
   renderSpectators();
 
   // Random sides not picked yet: there's no X or O to show until the opponent joins.
@@ -938,7 +1127,8 @@ function render(still = false) {
     const el = $(`#player-${role}`);
     el.querySelector('.pname').replaceChildren();
     if (state.players[role].account) el.querySelector('.pname').append(avatarEl({ username: state.players[role].name, avatar: state.players[role].avatar }, '22px'), ' ');
-    el.querySelector('.pname').append(playerName(seatName(state, role), state.players[role].account && isCreator(state.players[role].name)));
+    if (state.players[role].bot) el.querySelector('.pname').append(computerName(state.players[role].name));
+    else el.querySelector('.pname').append(playerName(seatName(state, role), state.players[role].account && isCreator(state.players[role].name)));
     if (role !== me) {
       const here = presenceDot(g, role);
       if (here) el.querySelector('.pname').append(here);
@@ -964,6 +1154,7 @@ function render(still = false) {
   renderStakes();
   renderDrawOffer();
 
+  renderGameReview();
   renderBoard(myTurn, still);
   renderReview();
 
@@ -976,7 +1167,8 @@ function render(still = false) {
   $('#leave').textContent = watching ? 'Back to lobby' : state.status === 'active' ? 'Leave game' : 'Back to home';
   // Offer a draw: both players in, no offer already open. Once per position.
   const bothIn = state.players.X.joined && state.players.O.joined;
-  $('#offer-draw').hidden = watching || state.status !== 'active' || !bothIn || Boolean(state.drawOffer);
+  $('#offer-draw').hidden = watching || Boolean(session.bot) || state.status !== 'active' || !bothIn || Boolean(state.drawOffer);
+  $('#bot-again').hidden = !session.bot || state.status === 'active';
   const offeredHere = (state.drawOfferedAt || {})[me] === state.moves.length;
   $('#offer-draw').disabled = offeredHere || g.drawBusy;
   $('#offer-draw').title = offeredHere ? 'You can offer again after the next move' : '';
@@ -987,6 +1179,41 @@ function render(still = false) {
   updateChatEnabled();
 
   renderMeta();
+}
+
+// The computer's name over the board, with "computer" on a small line under it.
+function computerName(name) {
+  const box = document.createElement('span');
+  box.className = 'name-stack';
+  const n = document.createElement('span');
+  n.className = 'name-stack-name';
+  n.textContent = name;
+  const tag = document.createElement('span');
+  tag.className = 'creator-tag';
+  tag.textContent = 'computer';
+  box.append(n, tag);
+  return box;
+}
+
+// ---------- the review at the end of a game (js/review.js) ----------
+
+// Any game that's over with at least one move played gets a review: every move graded, with the
+// better move shown on the board. Picking a move in the review list steps the board to it.
+const reviewable = (s) => Boolean(s && s.moves.length && (s.status === 'finished' || s.status === 'gone'));
+const gameReview = reviewPanel($('#game-review'), $('#game-review-note'), {
+  onPick: (i) => reviewByHand(i),
+  // The review of the move on the board just arrived: draw its better move.
+  onResult: (i) => { if (cur && reviewable(cur.state) && (cur.view ?? cur.state.moves.length) === i) renderBoard(false, true); },
+});
+
+function renderGameReview() {
+  const g = cur;
+  const s = g.state;
+  const on = reviewable(s);
+  document.querySelector('.app').classList.toggle('has-review', on);
+  if (!on) { gameReview.hide(); return; }
+  gameReview.show(`${g.session.code}:${s.moves.length}`, s.moves, { X: s.players.X.name, O: s.players.O.name }, g.session.watching ? null : g.session.role);
+  gameReview.select(g.view ?? s.moves.length);
 }
 
 // Whether a player is here: a small dot right after their name, green when they're looking at
@@ -1102,6 +1329,7 @@ function statusText(me, them, myTurn) {
     const waiting = state.open ? 'Waiting for someone to join from the lobby…' : `Waiting for ${themName} to join…`;
     return state.sidePending ? `${waiting} X and O are picked at random when they do.` : waiting;
   }
+  if (session.bot) return `${themName} is thinking…`;
   return `Waiting for ${themName} to move…${awayNote(them)}`;
 }
 
@@ -1272,6 +1500,10 @@ $('#replay-this').addEventListener('click', () => {
 function renderMeta() {
   if (!cur) return;
   const { session, state, connection } = cur;
+  if (session.bot) {
+    $('#meta').textContent = `Against the computer · ${botName(session.bot)} · never rated`;
+    return;
+  }
   const parts = [session.watching ? `Watching game ${session.code}` : `Game ${session.code}`];
   // Rated or not, once the host is logged in (guests' games are never rated, so it's not said).
   if (state && state.players[state.host].account) parts.push(state.rated ? 'rated' : 'unrated');
@@ -1325,6 +1557,7 @@ function renderBoard(myTurn, still = false) {
     role: session.role,
     interactive: true,
     still,
+    hint: reviewable(state) ? gameReview.hint(g.view ?? state.moves.length) : null,
   });
   $('#board').classList.toggle('reviewing', g.view !== null);
 }
@@ -1336,7 +1569,9 @@ function renderBoard(myTurn, still = false) {
 //   role         your mark, for the selected square and the hover preview
 //   interactive  squares are buttons (the live game) rather than plain boxes (a replay)
 //   still        new marks appear without animating (a replay jumping several moves)
-function drawBoard(boardEl, st, { key, playable = [], pending: selected = null, role = null, interactive = false, still = false }) {
+//   hint         from the game review: { best, role, grade }. The last move is outlined in its
+//                grade's colour, and the better move (if there was one) shown faintly, ringed.
+function drawBoard(boardEl, st, { key, playable = [], pending: selected = null, role = null, interactive = false, still = false, hint = null }) {
   let anim = boardAnims.get(boardEl);
   const firstRender = !anim || anim.key !== key;
   if (firstRender) { anim = { key, appearedAt: new Map() }; boardAnims.set(boardEl, anim); }
@@ -1369,7 +1604,16 @@ function drawBoard(boardEl, st, { key, playable = [], pending: selected = null, 
         animate(mark, `m${b}.${c}${value}`, ctx);
         cell.append(mark);
         cell.classList.add(value, 'filled');
-        if (last && last.board === b && last.cell === c) cell.classList.add('last');
+        if (last && last.board === b && last.cell === c) {
+          cell.classList.add('last');
+          if (hint) cell.classList.add('graded', `grade-${hint.grade}`);
+        }
+      } else if (hint?.best && hint.best.board === b && hint.best.cell === c) {
+        const mark = markSvg(hint.role, false);
+        mark.classList.add('hint-mark');
+        cell.append(mark);
+        cell.classList.add(hint.role, 'hint');
+        cell.title = 'The better move';
       } else if (selected && selected.board === b && selected.cell === c) {
         const mark = markSvg(role, false);
         animate(mark, `m${b}.${c}${role}`, ctx);
@@ -1430,8 +1674,15 @@ async function openReplay(id, from = 'account') {
   replay = { game, states, index: 0, from };
   $('#replay-slider').max = states.length - 1;
   show('replay');
+  if (game.moves.length) replayReview.show(`replay:${game.id}`, game.moves, { X: game.X.name, O: game.O.name }, game.you);
+  else replayReview.hide();
   renderReplay(true);
 }
+
+const replayReview = reviewPanel($('#replay-review'), $('#replay-review-note'), {
+  onPick: (i) => replayByHand(i),
+  onResult: (i) => { if (replay && replay.index === i && !$('#screen-replay').hidden) renderReplay(true); },
+});
 
 function stepReplay(to) {
   if (!replay) return;
@@ -1464,7 +1715,8 @@ function renderReplay(still = false) {
     el.classList.toggle('turn', !atEnd && st.status === 'active' && st.turn === role);
   }
 
-  drawBoard($('#replay-board'), st, { key: `replay:${game.id}`, still });
+  replayReview.select(index);
+  drawBoard($('#replay-board'), st, { key: `replay:${game.id}`, still, hint: replayReview.hint(index) });
 
   const status = $('#replay-status');
   status.className = 'status';
@@ -2026,6 +2278,7 @@ async function resume() {
   const saved = loadGames(); // (first: it may set the focus, moving over an older version's game)
   const focus = loadFocus();
   for (const s of saved) track(gameRecord({ code: s.code, token: s.token, role: s.role === 'O' ? 'O' : 'X' }));
+  loadBotGames();
   show('home');
   const g = games.get(focus);
   if (!g) return;
@@ -2033,7 +2286,29 @@ async function resume() {
   if (!cur && !wantGame && !$('#screen-home').hidden && games.get(focus) === g && g.state?.status === 'active') openGame(g);
 }
 
+// Logged out: the games you were playing as that account (and any invitation still waiting for a
+// friend) leave this device's list, so the next person on it doesn't see them. They aren't left or
+// lost: they carry on on the server, and logging back in brings them back (syncGames). Games
+// against the computer you were playing under that username go too. A game whose state hasn't
+// arrived yet is checked when it does.
+function isAccountGame(g, username) {
+  const p = g.state?.players?.[g.session.role];
+  return Boolean(p?.account && String(p.name).toLowerCase() === username.toLowerCase());
+}
+function dropAccountGames(username) {
+  for (const g of [...games.values()]) {
+    if (g.session.watching) continue;
+    if (!g.state) { g.dropFor = username; continue; }
+    if (!isAccountGame(g, username)) continue;
+    if (cur === g) { cur = null; saveFocus(); }
+    forget(g);
+  }
+  // Any screen showing one of them goes back to the home screen.
+  if (!cur && !$('#screen-game').hidden) show('home');
+}
+
 social.init({
+  signedOut: dropAccountGames,
   show,
   back() { show(cur ? 'game' : 'home'); },
   playFriend,
@@ -2061,6 +2336,7 @@ let resumed = Promise.resolve();
 const joinParam = new URLSearchParams(location.search).get('join');
 if (joinParam && /^\d{6}$/.test(joinParam)) {
   for (const s of loadGames()) track(gameRecord({ code: s.code, token: s.token, role: s.role === 'O' ? 'O' : 'X' }));
+  loadBotGames();
   try { localStorage.removeItem(FOCUS_KEY); } catch {}
   show('join');
   $('#join-form').code.value = joinParam;
@@ -2117,7 +2393,7 @@ function syncGames(codes) {
     }
     for (const g of [...games.values()]) {
       const code = g.session.code;
-      if (g.session.watching || codes.includes(code) || reported.has(code)) continue;
+      if (g.session.watching || g.session.bot || codes.includes(code) || reported.has(code)) continue;
       await Promise.race([g.ready, new Promise((r) => setTimeout(r, 6000))]);
       const me = social.user()?.username.toLowerCase();
       const p = g.state?.players?.[g.session.role];

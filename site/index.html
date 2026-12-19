@@ -22,7 +22,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=75">
+  <link rel="stylesheet" href="css/style.css?v=76">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -63,7 +63,7 @@
         <button class="btn btn-primary btn-big btn-card" id="go-start" type="button">
           <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           <span class="btn-title">Start game</span>
-          <span class="btn-sub">Get a code to send a friend</span>
+          <span class="btn-sub">Play a friend, anyone, or the computer</span>
         </button>
         <button class="btn btn-primary btn-big btn-card" id="go-join" type="button">
           <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h12M11 6l6 6-6 6M20 4v16"/></svg>
@@ -96,7 +96,18 @@
           <div class="segmented">
             <label><input type="radio" name="opponent" value="friend" checked><span>A friend</span></label>
             <label><input type="radio" name="opponent" value="anyone"><span>Anyone</span></label>
+            <label><input type="radio" name="opponent" value="computer"><span>Computer</span></label>
           </div>
+        </fieldset>
+        <!-- Against the computer: how good a player it is (js/engine.js). Never rated. -->
+        <fieldset class="options" id="bot-level-field" hidden>
+          <legend>How good is the computer?</legend>
+          <div class="segmented">
+            <label><input type="radio" name="level" value="novice" checked><span>Novice</span></label>
+            <label><input type="radio" name="level" value="intermediate"><span>Intermediate</span></label>
+            <label><input type="radio" name="level" value="expert"><span>Expert</span></label>
+          </div>
+          <p class="hint bot-level-hint" id="bot-level-hint"></p>
         </fieldset>
         <!-- You never name your opponent: they name themselves when they join. Logged in, you can
              send one of your friends an invitation (then only they can join): one card per friend
@@ -121,7 +132,7 @@
             <label><input type="radio" name="side" value="random"><span>Random</span></label>
           </div>
         </fieldset>
-        <label class="check">
+        <label class="check" id="watchable-field">
           <input type="checkbox" name="watchable">
           <span>Let people watch from the lobby<br><small>Once you're both in, anyone can watch the board. They can't see the chat.</small></span>
         </label>
@@ -133,7 +144,7 @@
         <p class="error" id="start-error" role="alert"></p>
         <div class="row">
           <button class="btn" type="button" data-back>Back</button>
-          <button class="btn btn-primary" type="submit">Create game</button>
+          <button class="btn btn-primary" type="submit" id="start-submit">Create game</button>
         </div>
       </form>
     </section>
@@ -225,6 +236,9 @@
       </div>
       </div>
 
+      <!-- After the game: what the move on the board did, and what would have been better (js/review.js). -->
+      <div class="review-note" id="game-review-note" aria-live="polite" hidden></div>
+
       <div class="row actions">
         <button class="btn" id="clear-move" type="button" disabled>Clear</button>
         <button class="btn btn-primary" id="submit-move" type="button" disabled>Submit move</button>
@@ -237,12 +251,15 @@
         <div class="footer-buttons">
           <button class="btn btn-small btn-quiet" id="offer-draw" type="button" hidden>Offer draw</button>
           <button class="btn btn-small" id="replay-this" type="button" hidden>Replay</button>
+          <button class="btn btn-small btn-primary" id="bot-again" type="button" hidden>Play again</button>
           <button class="btn btn-small btn-quiet" id="leave" type="button">Leave game</button>
         </div>
       </div>
       </div>
 
       <div class="side">
+      <!-- When the game is over: every move graded, and each player's accuracy (js/review.js). -->
+      <section class="review-panel" id="game-review" aria-label="Game review" hidden></section>
       <aside class="chat" id="chat" aria-label="Chat">
         <h2 class="chat-title">Chat</h2>
         <ol class="chat-log" id="chat-log" aria-live="polite"></ol>
@@ -278,7 +295,9 @@
         <!-- Plays the game out one move at a time (press again to pause). -->
         <div class="play-row"><button class="btn btn-small btn-icon-only play-btn" id="replay-play" type="button" aria-label="Play through the moves" title="Play through the moves"><svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg></button></div>
       </div>
+      <div class="review-note" id="replay-review-note" aria-live="polite" hidden></div>
       <p class="hint replay-hint">Press play to watch the whole game, or use the ← and → arrow keys to step through the moves.</p>
+      <section class="review-panel" id="replay-review" aria-label="Game review" hidden></section>
       <div class="footer-row">
         <span class="meta" id="replay-meta"></span>
         <button class="btn" id="replay-back" type="button">Back</button>
@@ -606,6 +625,8 @@
         <li>Win three small boards in a row to win the game. If no moves are left, it's a draw.</li>
         <li>On a keyboard, the arrow keys pick a square and Enter plays it. Esc clears your pick.</li>
         <li>Either player can offer a draw. If the other accepts, the game ends in a draw.</li>
+        <li>Choose <strong>Computer</strong> when you start a game to play the computer as a Novice, Intermediate or Expert player. These games are never rated.</li>
+        <li>When a game ends, the game review grades every move from Best to Blunder, says why, and shows the better move on the board.</li>
         <li>Use the slider under the board to look back at earlier moves, or the play button under it to watch the game so far play out. You can play several games at once: × closes a game and it keeps going on the home screen.</li>
       </ul>
     </details>
@@ -665,6 +686,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=89"></script>
+  <script type="module" src="js/app.js?v=90"></script>
 </body>
 </html>

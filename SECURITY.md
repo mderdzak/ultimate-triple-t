@@ -92,7 +92,8 @@ its history contains no game data or secrets.
   - connections only to the game server and Google Analytics
   - `frame-ancestors 'none'`
   - Trusted Types, so no string can ever become HTML or script. Policies: `utt-sw` only allows
-    the app's own service worker, `sw.js`; `utt-ga` only Google's tag script for this site's ID;
+    the app's own service worker, `sw.js`; `utt-bot` only the computer player's background script,
+    `js/engine-worker.js`; `utt-ga` only Google's tag script for this site's ID;
     `default` (for Google's script loading its own pieces) only `www.googletagmanager.com`.
     None of them can make HTML or script from text.
 - The code has no `innerHTML` or `eval`. Every name and message is rendered as text.
