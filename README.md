@@ -1,6 +1,6 @@
 # Ultimate Tic Tac Toe
 
-Play Ultimate Tic Tac Toe with a friend in the browser. One player starts a game and gets a 6-digit code, and the other joins with it.
+Play Ultimate Tic Tac Toe with a friend in the browser, or against the computer. One player starts a game and gets a 6-digit code, and the other joins with it. Every game ends with a review that grades each move and says why.
 
 **Play:** https://ultimate-ttt.mkoinvent.com
 
@@ -15,6 +15,7 @@ Play Ultimate Tic Tac Toe with a friend in the browser. One player starts a game
 - `server/` is the game server, a Cloudflare Worker. Each game is a Durable Object holding the board, the chat and the live connections; nothing is stored on GitHub. Moves, chat, joins and the lobby are pushed to pages instantly.
 - The chat only goes to the two players (never to spectators) and is deleted with the game. Games are deleted 30 s after they end, 30 min after an open game's host left without anyone joining, or after 24 h abandoned.
 - `site/js/game.js` is the rules engine, shared by the page and the server.
+- `site/js/engine.js` is the computer player and the move review: it looks moves ahead in the browser (`site/js/engine-worker.js` runs it in the background; `site/js/coach.js` is how the page talks to it, and `site/js/review.js` draws the review). Games against the computer never touch the server.
 - `server/src/accounts.js` holds accounts, ratings, friends, messages and game history in a private SQLite database on Cloudflare (a Durable Object). `server/src/guard.js` rate-limits requests per address. Nothing goes to GitHub.
 
 ## Security and privacy
@@ -46,6 +47,7 @@ Anyone can still play by typing a name. Logging in adds:
 - **Profiles:** tap a player in Friends (requests, friends, blocked), the search list, Top players or the top of a conversation to see their profile: picture, bio, rating and record, with Add friend / Accept / Message / Play as fits. Back returns to where you were; your own name opens Your account. If a player has blocked you, their profile says "This player isn't available".
 - **Settings** (the gear in the top bar, or **Settings** on your account page): Appearance (light, dark or system; switching fades the colours quickly instead of flashing), Notifications, Change password, Recovery email, Your data and devices (**download your data**, **log out everywhere**), Delete account (rating, friends and messages go with it), and Log out.
 - **Same on every device:** logged in on several phones and computers, they all show the same things, live. Games you're playing show up in the list on every device's home screen (each device gets its own key to the game, so you can make a move on one and carry on on another); a game started before this existed joins the others' lists as soon as the device it's on opens the app. Messages, invitations, friends and requests, blocks, your rating, history, picture, bio, recovery email and Appearance (light, dark or system) also stay in step. Only notifications are set per device, since each phone or browser has to allow them itself.
+- **Logging out** takes the games you were playing as that account off the device's home screen, including invitations still waiting for a friend and games against the computer you were playing under your username, so the next person on the device doesn't see them. The online games aren't left: they carry on, and logging back in brings them back.
 - Tapping the top-bar button for the screen you're already on (Friends, your name or the gear) takes you back to the home screen.
 - **In-app notifications** (`site/js/banner.js`): while you're using the app or the website (any device, any browser), what would have been a notification drops in from the top of the screen instead, with the same words: a friend's message or game invitation, a friend request or a request accepted, a friend waiting in the lobby, a friend accepting or declining your game invitation, and moves, joins, draw offers, chat and results in your other games. Tap one to go there (or use its button: Join, View, Play, Go to game), swipe it up or tap × to close it. Up to three stack; a newer one from the same friend or game replaces the older. Anything that arrives while the page is hidden waits until you come back, unless notifications are on for that device.
 - **When notifications are sent:** to each device with notifications on that isn't showing the app right now (a device that is gets the in-app notification instead). Every open page tells the server when it's shown or hidden, and a page that stops pinging stops counting within about a minute, so a hidden tab, the app in the background or a locked phone gets the notification at once. "Your turn", game chat, and someone joining your game (an invited friend accepting, or anyone joining from the lobby or with the code or link) are the exception: none while you're looking at that game on any device. A friend declining your invitation is a notification too. Once turned on, a device's notifications stay on until its owner turns them off in Settings: logging out or switching accounts doesn't touch them (whoever logs in next there gets their own), and if the browser replaces or loses its notification address, or the push service says it stopped working, the app quietly sets up a new one the next time it opens (permission is already granted, so nothing is asked). **Settings → Notifications → Send a test notification** sends one to each of your devices and shows what Apple's or Google's push server answered.
@@ -53,10 +55,10 @@ Anyone can still play by typing a name. Logging in adds:
 ## Game options
 
 - **Start game:** the host chooses
-  - **who to play:** *a friend* (the host gets a code or link to send; logged in, they can instead pick one of their friends to invite, and then only that friend can join), or *anyone* (the game is listed in the lobby). The host never names the opponent: until someone joins, the seat says "Friend" (or the invited friend's username) or "Open seat", and whoever joins plays under their username if they're logged in, or types their own name if not;
+  - **who to play:** *a friend* (the host gets a code or link to send; logged in, they can instead pick one of their friends to invite, and then only that friend can join), *anyone* (the game is listed in the lobby), or *the computer* (see below). The host never names the opponent: until someone joins, the seat says "Friend" (or the invited friend's username) or "Open seat", and whoever joins plays under their username if they're logged in, or types their own name if not;
   - **their side:** X, O or random. X always moves first;
   - **whether people can watch:** once both players are in, the game is listed in the lobby for anyone to spectate (board only, never the chat).
-- **Sliding pickers** (X / O / Random, A friend / Anyone, Log in / Create account, and Light Mode / Dark Mode / System in Settings): tap an option, or press on the black highlight and drag it to the one you want. It follows your finger or mouse and snaps to the nearest option when you let go. Resting on an option for a quarter of a second while dragging picks it straight away, so sliding slowly across Appearance changes the look as you go. As the highlight slides, each letter changes colour the moment its edge passes over it, so words inside the highlight always stand out against it and words outside stand out against the box (`site/js/segmented.js`).
+- **Sliding pickers** (X / O / Random, A friend / Anyone / Computer, Novice / Intermediate / Expert, Log in / Create account, and Light Mode / Dark Mode / System in Settings): tap an option, or press on the black highlight and drag it to the one you want. It follows your finger or mouse and snaps to the nearest option when you let go. Resting on an option for a quarter of a second while dragging picks it straight away, so sliding slowly across Appearance changes the look as you go. As the highlight slides, each letter changes colour the moment its edge passes over it, so words inside the highlight always stand out against it and words outside stand out against the box (`site/js/segmented.js`).
 - **Keyboard:** the arrow keys pick a square, Enter plays it, Esc clears the pick.
 - **Join game:** enter the code, or open the host's **Copy link** link (`join.html?code=123456`), which messaging apps preview as "Join my game of Ultimate Tic Tac Toe".
 - **Lobby:** open games waiting for anyone to join (while the host has the page open), and live games whose players allowed watching. Private games never appear.
@@ -66,6 +68,28 @@ Anyone can still play by typing a name. Logging in adds:
 - **Is your opponent there?** Right after your opponent's name in a game, a small dot: **green** while they're looking at the game, **grey** when they aren't (they don't have it open, or it's open but not on screen: another tab, the app in the background, a locked phone). Hovering over the dot says which. While you wait for their move, the line above the board says when they're away or offline. Spectators see it for both players. A phone that goes to sleep without saying so shows as away within about two minutes.
 - **Nobody moves until both are in:** the board stays locked for both players until the opponent has joined.
 - **Leaving:** a player who leaves a game in progress forfeits, and the other player is shown the win.
+
+## Playing the computer
+
+Pick **Computer** under "Who are you playing?" on the start screen, then how good it is:
+
+- **Novice:** looks one move ahead and picks loosely. It always takes a win of the game when it sees one, but often misses what you're planning. Good for learning.
+- **Intermediate:** looks three moves ahead and plays one of its best moves (now and then a slightly weaker one).
+- **Expert:** thinks for about a second and a half before each move, looking as far ahead as it can (often 8 to 10 moves), and always plays the best move it finds.
+
+Choose your side (X, O or random) as usual. The game runs entirely on your device: nothing goes to the server, there's no chat, it works without a connection, and it's **never rated** and not saved to your game history. The computer thinks in the background (a Web Worker), so the page never freezes; if the browser can't start that, it thinks on the page instead, for a little less time. Unfinished games against the computer are kept on the device and come back after a reload (with the computer carrying on if it was its turn), and they're listed under **Your games** like any other. × leaves the game for later; **Leave game** ends it. When it's over, **Play again** starts another at the same level and side.
+
+## Game review
+
+Every game that ends with at least one move played gets a review, worked out on your device: games with friends, with anyone, against the computer, games you watched, and games from your history (opened with **Replay**). The engine looks at each position, scores every legal move (looking several moves ahead), and grades the move that was played by how much it lowered that player's chance of winning compared with the best move:
+
+**Best** · **Excellent** · **Good** · **Inaccuracy** · **Mistake** · **Blunder** (and **Forced** when it was the only legal move). Letting the opponent win the game straight away is always a Blunder, and letting them force a win, or missing a forced win, at least a Mistake.
+
+- **The review panel** (beside the board on wide screens, under it on phones) shows each player's **accuracy** (100% means every move was the best the computer found) and how many of each grade they had, then every move with its grade. Tap a move to show it on the board.
+- **The note under the board** says, in plain words, what the move on the board did and why it got its grade: it won or blocked a small board, sent the opponent to a board they could win straight away, sent them to a finished board so they could play anywhere, let them win the game, set up two in a row... and what the better move was, and why (for example, "Better: the top-right square of the left board, which wins that board").
+- **On the board**, the move is outlined in its grade's colour, and the better move (if there was one) is shown faintly in a dashed green ring.
+- The slider, ← and →, and the play button step through the moves and the review together.
+- It's worked out move by move (a few seconds for a whole game), with a progress bar; the last dozen reviews are kept on the device, so opening the same game again is instant.
 
 ## The old version
 

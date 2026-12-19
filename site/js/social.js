@@ -89,6 +89,7 @@ function signOutLocally() {
   // This device's notifications stay switched on: the server stops sending this account's to it
   // when it logs out, and whoever logs in next on this device gets their own (push.relink).
   // Turning them off is only ever done in Settings.
+  const was = me?.username || loadAuth()?.username || null;
   token = null;
   me = null;
   myEmail = undefined;
@@ -101,6 +102,9 @@ function signOutLocally() {
   if (live) live.close();
   live = null;
   renderNav();
+  // The games this account was playing leave this device's list (they carry on, and come back
+  // when the account logs in again).
+  if (was) hooks.signedOut?.(was);
   hooks.changed();
   if (['friends', 'dm', 'account', 'settings'].includes(screen)) hooks.back();
 }
