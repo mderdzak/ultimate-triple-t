@@ -10,8 +10,8 @@ import { isCreator } from './rules.js?v=7';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
 import { initSegmented } from './segmented.js?v=3';
-import { botMove } from './coach.js?v=1';
-import { reviewPanel } from './review.js?v=1';
+import { botMove } from './coach.js?v=2';
+import { reviewPanel } from './review.js?v=2';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
 const FOCUS_KEY = 'utt-focus';     // the one that was on screen, reopened when the app comes back
@@ -1549,15 +1549,18 @@ function antsSvg() {
 function renderBoard(myTurn, still = false) {
   const g = cur;
   const { session, state } = g;
-  const shown = g.view === null ? state : positions(g)[g.view];
+  const at = g.view ?? state.moves.length;
+  const hint = reviewable(state) ? gameReview.hint(at) : null;
+  // Showing the better move's line: the board as it was before the move.
+  const shown = hint?.back ? positions(g)[at - 1] : g.view === null ? state : positions(g)[g.view];
   drawBoard($('#board'), shown, {
     key: `${session.code}:${session.role || 'watch'}`,
     playable: myTurn && !g.busy ? playableBoards(state) : [],
     pending: myTurn ? g.pending : null,
     role: session.role,
     interactive: true,
-    still,
-    hint: reviewable(state) ? gameReview.hint(g.view ?? state.moves.length) : null,
+    still: still || Boolean(hint?.back),
+    hint,
   });
   $('#board').classList.toggle('reviewing', g.view !== null);
 }
@@ -1569,8 +1572,11 @@ function renderBoard(myTurn, still = false) {
 //   role         your mark, for the selected square and the hover preview
 //   interactive  squares are buttons (the live game) rather than plain boxes (a replay)
 //   still        new marks appear without animating (a replay jumping several moves)
-//   hint         from the game review: { best, role, grade }. The last move is outlined in its
-//                grade's colour, and the better move (if there was one) shown faintly, ringed.
+//   hint         from the game review: { best, role, grade, line, back }. The last move is
+//                outlined in its grade's colour, and the better move (if there was one) shown
+//                faintly, ringed. line: likely moves to come, [{ board, cell, role, n }], shown as
+//                faint numbered marks. back: the board is the position before the move reviewed
+//                (to show the better move's line), so the last move isn't outlined.
 function drawBoard(boardEl, st, { key, playable = [], pending: selected = null, role = null, interactive = false, still = false, hint = null }) {
   let anim = boardAnims.get(boardEl);
   const firstRender = !anim || anim.key !== key;
@@ -1606,8 +1612,19 @@ function drawBoard(boardEl, st, { key, playable = [], pending: selected = null, 
         cell.classList.add(value, 'filled');
         if (last && last.board === b && last.cell === c) {
           cell.classList.add('last');
-          if (hint) cell.classList.add('graded', `grade-${hint.grade}`);
+          if (hint && !hint.back) cell.classList.add('graded', `grade-${hint.grade}`);
         }
+      } else if (hint?.line?.some((s) => s.board === b && s.cell === c)) {
+        const step = hint.line.find((s) => s.board === b && s.cell === c);
+        const mark = markSvg(step.role, false);
+        mark.classList.add('line-mark');
+        const num = document.createElement('span');
+        num.className = 'line-num';
+        num.textContent = step.n;
+        cell.append(mark, num);
+        cell.classList.add(step.role, 'line-step');
+        if (step.n === 1 && hint.back) cell.classList.add('hint');
+        cell.title = hint.back && step.n === 1 ? 'The better move' : `Likely move ${step.n}`;
       } else if (hint?.best && hint.best.board === b && hint.best.cell === c) {
         const mark = markSvg(hint.role, false);
         mark.classList.add('hint-mark');
@@ -1628,7 +1645,7 @@ function drawBoard(boardEl, st, { key, playable = [], pending: selected = null, 
       }
       if (interactive) {
         cell.tabIndex = legal ? 0 : -1;
-        cell.setAttribute('aria-label', `Board ${b + 1}, square ${c + 1}: ${value || 'empty'}`);
+        cell.setAttribute('aria-label', `Board ${b + 1}, square ${c + 1}: ${value || 'empty'}${cell.title ? ` (${cell.title.toLowerCase()})` : ''}`);
       }
       small.append(cell);
     }
@@ -1716,7 +1733,8 @@ function renderReplay(still = false) {
   }
 
   replayReview.select(index);
-  drawBoard($('#replay-board'), st, { key: `replay:${game.id}`, still, hint: replayReview.hint(index) });
+  const hint = replayReview.hint(index);
+  drawBoard($('#replay-board'), hint?.back ? states[index - 1] : st, { key: `replay:${game.id}`, still: still || Boolean(hint?.back), hint });
 
   const status = $('#replay-status');
   status.className = 'status';

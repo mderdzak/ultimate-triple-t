@@ -22,7 +22,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=76">
+  <link rel="stylesheet" href="css/style.css?v=77">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -258,7 +258,7 @@
       </div>
 
       <div class="side">
-      <!-- When the game is over: every move graded, and each player's accuracy (js/review.js). -->
+      <!-- When the game is over: every move graded, each player's accuracy, a chart of the chances and the turning points (js/review.js). -->
       <section class="review-panel" id="game-review" aria-label="Game review" hidden></section>
       <aside class="chat" id="chat" aria-label="Chat">
         <h2 class="chat-title">Chat</h2>
@@ -626,7 +626,7 @@
         <li>On a keyboard, the arrow keys pick a square and Enter plays it. Esc clears your pick.</li>
         <li>Either player can offer a draw. If the other accepts, the game ends in a draw.</li>
         <li>Choose <strong>Computer</strong> when you start a game to play the computer as a Novice, Intermediate or Expert player. These games are never rated.</li>
-        <li>When a game ends, the game review grades every move from Best to Blunder, says why, and shows the better move on the board.</li>
+        <li>When a game ends, the game review grades every move from Great to Blunder, says why, shows the better move and what would likely follow on the board, and gives a tip for each weaker move.</li>
         <li>Use the slider under the board to look back at earlier moves, or the play button under it to watch the game so far play out. You can play several games at once: × closes a game and it keeps going on the home screen.</li>
       </ul>
     </details>
@@ -686,6 +686,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=90"></script>
+  <script type="module" src="js/app.js?v=91"></script>
 </body>
 </html>

@@ -15,7 +15,7 @@ Play Ultimate Tic Tac Toe with a friend in the browser, or against the computer.
 - `server/` is the game server, a Cloudflare Worker. Each game is a Durable Object holding the board, the chat and the live connections; nothing is stored on GitHub. Moves, chat, joins and the lobby are pushed to pages instantly.
 - The chat only goes to the two players (never to spectators) and is deleted with the game. Games are deleted 30 s after they end, 30 min after an open game's host left without anyone joining, or after 24 h abandoned.
 - `site/js/game.js` is the rules engine, shared by the page and the server.
-- `site/js/engine.js` is the computer player and the move review: it looks moves ahead in the browser (`site/js/engine-worker.js` runs it in the background; `site/js/coach.js` is how the page talks to it, and `site/js/review.js` draws the review). Games against the computer never touch the server.
+- `site/js/engine.js` is the computer player and the move review: the computer looks moves ahead, and the review plays out thousands of quick games from every position, all in the browser (`site/js/engine-worker.js` runs it in the background; `site/js/coach.js` is how the page talks to it, and `site/js/review.js` draws the review). Games against the computer never touch the server.
 - `server/src/accounts.js` holds accounts, ratings, friends, messages and game history in a private SQLite database on Cloudflare (a Durable Object). `server/src/guard.js` rate-limits requests per address. Nothing goes to GitHub.
 
 ## Security and privacy
@@ -81,15 +81,29 @@ Choose your side (X, O or random) as usual. The game runs entirely on your devic
 
 ## Game review
 
-Every game that ends with at least one move played gets a review, worked out on your device: games with friends, with anyone, against the computer, games you watched, and games from your history (opened with **Replay**). The engine looks at each position, scores every legal move (looking several moves ahead), and grades the move that was played by how much it lowered that player's chance of winning compared with the best move:
+Every game that ends with at least one move played gets a review, worked out on your device: games with friends, with anyone, against the computer, games you watched, and games from your history (opened with **Replay**). For each move, the engine plays out tens of thousands of quick games to the end from that position (a Monte Carlo tree search), so it sees how each possible move tends to work out many moves later, not just a few moves ahead. A short exact look-ahead first catches forced wins and losses. It then grades the move that was played by how much it lowered that player's chance of winning (a draw counting as half) compared with the best move:
 
-**Best** · **Excellent** · **Good** · **Inaccuracy** · **Mistake** · **Blunder** (and **Forced** when it was the only legal move). Letting the opponent win the game straight away is always a Blunder, and letting them force a win, or missing a forced win, at least a Mistake.
+**Great** · **Best** · **Excellent** (gave away at most 2%) · **Good** (at most 4.5%) · **Inaccuracy** (at most 9%) · **Mistake** (at most 18%) · **Blunder** (more), and **Forced** when it was the only legal move. **Great** is the best move when every other move was at least 15% worse (finding the only good move, in a game that wasn't already decided).
 
-- **The review panel** (beside the board on wide screens, under it on phones) shows each player's **accuracy** (100% means every move was the best the computer found) and how many of each grade they had, then every move with its grade. Tap a move to show it on the board.
-- **The note under the board** says, in plain words, what the move on the board did and why it got its grade: it won or blocked a small board, sent the opponent to a board they could win straight away, sent them to a finished board so they could play anywhere, let them win the game, set up two in a row... and what the better move was, and why (for example, "Better: the top-right square of the left board, which wins that board").
+- **The chances are calibrated:** the engine's raw numbers are slightly too cautious (checked against hundreds of games played to the end), so they're stretched to match, except in the first ten moves, where the numbers are least certain.
+- **Some moves are marked down whatever the numbers say,** because they break a rule worth learning:
+  - letting the opponent win the game straight away is a Blunder (a Mistake if the game was already lost);
+  - missing a win of the game is a Blunder;
+  - letting them force a win, or letting a forced win slip, is at least a Mistake;
+  - sending them to a small board they can win straight away (one that still helps them on the big board), when the best move didn't, is at least an Inaccuracy, even if the engine thinks it costs little; so is sending them to a finished board (so they can play anywhere) when the best move didn't. The note says so when the numbers barely moved.
+- The first two moves of each player are never worse than an Inaccuracy.
+- **The same game always gets the same review:** the quick games' random numbers start from the position itself, and each move gets a fixed number of them (a slow device stops a little early instead of taking too long).
+- **The review panel** (beside the board on wide screens, under it on phones) shows each player's **accuracy** (100% means every move was the best the computer found) and how many of each grade they had; then a **chart of how the chances swung** over the game (one line, shaded in X's colour while X is ahead and O's while O is, with dots at the mistakes and blunders; hover or tap to see a move, click to jump to it); the game's **turning points** (its biggest mistakes, with a few words on each, such as "You let Bob win the top-right board"); and every move with its grade. Tap a move to show it on the board.
+- **The note under the board** says, in plain words:
+  - what the move did: won or blocked a small board, made two in a row, sent the opponent to a board they could win straight away (or one that can't help them any more, or one where you have two in a row for them to deal with), let them play anywhere, let them win the game, missed a board win or a block;
+  - what it leads to, looking ahead along the likely play: a board won back, or a board the opponent wins a few moves later ("Looking ahead, with good play Bob then wins the bottom-right board within 3 moves");
+  - the better move and why ("Better: the right square of the left board. It sends Bob to the left board instead, where they can't win anything straight away"), including what it would likely win a few moves later, and what it gives up if it lets them win a board;
+  - the player's chances with the best move and after this one ("Your chances: 55% with the best move, 41% after this one");
+  - for an Inaccuracy, Mistake or Blunder, a **tip**: a short lesson for next time, matched to what went wrong.
+- **Show what happens next** draws the likely next moves on the board as faint numbered marks (and lists them under the note); **Show the better move** goes back to the board before the move and draws the better move and what would likely follow.
 - **On the board**, the move is outlined in its grade's colour, and the better move (if there was one) is shown faintly in a dashed green ring.
 - The slider, ← and →, and the play button step through the moves and the review together.
-- It's worked out move by move (a few seconds for a whole game), with a progress bar; the last dozen reviews are kept on the device, so opening the same game again is instant.
+- It's worked out move by move on up to three background workers at once (several seconds for a whole game), with a progress bar; the last ten reviews are kept on the device, so opening the same game again is instant.
 
 ## The old version
 
