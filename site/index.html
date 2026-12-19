@@ -22,7 +22,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=77">
+  <link rel="stylesheet" href="css/style.css?v=78">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -295,9 +295,13 @@
         <!-- Plays the game out one move at a time (press again to pause). -->
         <div class="play-row"><button class="btn btn-small btn-icon-only play-btn" id="replay-play" type="button" aria-label="Play through the moves" title="Play through the moves"><svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg></button></div>
       </div>
-      <div class="review-note" id="replay-review-note" aria-live="polite" hidden></div>
       <p class="hint replay-hint">Press play to watch the whole game, or use the ← and → arrow keys to step through the moves.</p>
-      <section class="review-panel" id="replay-review" aria-label="Game review" hidden></section>
+      <!-- The note about the move on the board and the review: under the board on phones, beside it
+           on wide screens (css/style.css). -->
+      <div class="replay-side">
+        <div class="review-note" id="replay-review-note" aria-live="polite" hidden></div>
+        <section class="review-panel" id="replay-review" aria-label="Game review" hidden></section>
+      </div>
       <div class="footer-row">
         <span class="meta" id="replay-meta"></span>
         <button class="btn" id="replay-back" type="button">Back</button>
@@ -686,6 +690,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=91"></script>
+  <script type="module" src="js/app.js?v=92"></script>
 </body>
 </html>

@@ -2208,12 +2208,15 @@ img.banner-pic { border-radius: 9px; }
 }
 
 /* Once there's a review, the column beside the board grows to fit it (the chat, now closed,
-   gets shorter under it), and on wide screens it's a little wider. */
+   gets shorter under it). On wide screens the note about the move on the board sits at the top
+   of that column, right beside the board (js/app.js moves it there), so the column is wider. */
 .app.in-game.has-review .side { position: static; height: auto; min-height: 0; }
 .app.in-game.has-review .chat { flex: none; height: 240px; }
 @media (min-width: 1000px) {
+  .app.in-game.has-review .game-layout,
   .app.in-game.has-review.watching .game-layout,
-  .app.in-game.has-review.vs-computer .game-layout { grid-template-columns: minmax(0, 1fr) 320px; }
+  .app.in-game.has-review.vs-computer .game-layout { grid-template-columns: minmax(0, 1fr) clamp(300px, 32vw, 420px); }
+  .side > .review-note { margin: 0; }
 }
 
 /* The grades' colours: violet for a great move, green for good moves, through yellow and orange,
@@ -2442,8 +2445,26 @@ img.banner-pic { border-radius: 9px; }
 .review-turn:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .review-foot { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
 
-/* The replay screen: the note and the panel under the board. */
+/* The replay screen: the note and the panel under the board on phones. */
 #screen-replay .review-panel { margin-top: 14px; }
+/* On a wide screen: the board on the left, and beside it the note about the move on the board
+   with the review under it. The left column's rows stay their own height (the last row takes
+   any spare room), however tall the review is. */
+@media (min-width: 1000px) {
+  .app.in-replay:has(#replay-review:not([hidden])) { max-width: 1040px; }
+  #screen-replay:not([hidden]):has(#replay-review:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 528px) clamp(320px, 34vw, 420px);
+    grid-template-rows: repeat(8, auto) 1fr;
+    column-gap: 32px;
+    justify-content: center;
+    align-items: start;
+  }
+  #screen-replay > * { grid-column: 1; }
+  #screen-replay > .replay-side { grid-column: 2; grid-row: 1 / -1; }
+  #screen-replay .replay-side .review-note { margin-top: 0; }
+  #screen-replay .replay-side .review-panel { margin-top: 12px; }
+}
 
 /* A phone held sideways keeps its two-column game layout (above) against the computer too. */
 @media (orientation: landscape) and (max-height: 500px) {
