@@ -20,11 +20,12 @@
 //   openReplay(id, from) -> Promise   open a game from your history (from: where Back returns to)
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
 //   syncGames(codes)         the games my account is playing on any device: pick up the missing ones
-import * as api from './api.js?v=28';
-import * as push from './push.js?v=16';
-import * as banner from './banner.js?v=11';
+import * as api from './api.js?v=29';
+import * as push from './push.js?v=17';
+import * as banner from './banner.js?v=12';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
-import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=7';
+import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=8';
+import { reactable, reactionsPill, openPicker } from './reactions.js?v=1';
 
 const AUTH_KEY = 'utt-auth';
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
@@ -144,7 +145,9 @@ function onLive(msg) {
   } else if (msg.type === 'message' && msg.message) {
     onMessage(msg.message);
   } else if (msg.type === 'message-update' && msg.message) {
-    updateMessage(msg.message); // a game invitation was accepted, turned down or finished
+    updateMessage(msg.message); // a game invitation was accepted, turned down or finished, or a reaction
+  } else if (msg.type === 'reaction' && typeof msg.from === 'string') {
+    reactionToast(msg);
   } else if (msg.type === 'friend-event' && (msg.kind === 'request' || msg.kind === 'accepted')) {
     friendEventToast(msg.kind, String(msg.from));
   } else if (msg.type === 'friend-game' && /^\d{6}$/.test(String(msg.code))) {
@@ -190,12 +193,32 @@ function onMessage(m) {
   if (!mine) toast(m);
 }
 
-// A message already shown changed (how a game invitation stands): redraw it if it's on screen.
+// A message already shown changed (how a game invitation stands, its reactions): redraw it if
+// it's on screen.
 function updateMessage(m) {
   const i = dmMessages.findIndex((x) => x.id === m.id);
   if (screen !== 'dm' || i < 0) return;
-  dmMessages[i] = { ...dmMessages[i], invite: m.invite };
+  dmMessages[i] = { ...dmMessages[i], invite: m.invite, reactions: m.reactions || [] };
   renderDm();
+}
+
+// React to a message in the conversation on screen (emoji '' takes mine off). It shows at once,
+// and goes back if the server says no.
+async function reactToDm(m, emoji) {
+  const name = dmWith;
+  const myName = me ? me.username : '';
+  const before = m.reactions || [];
+  const others = before.filter((r) => r.from.toLowerCase() !== myName.toLowerCase());
+  updateMessage({ ...m, reactions: emoji ? [...others, { from: myName, emoji }] : others });
+  $('#dm-error').textContent = '';
+  try {
+    const { message } = await api.reactToMessage(name, m.id, emoji);
+    if (dmWith === name) updateMessage(message);
+  } catch (err) {
+    if (dmWith !== name) return;
+    updateMessage({ ...m, reactions: before });
+    $('#dm-error').textContent = err.message;
+  }
 }
 
 // Back to the tab: catch up on messages read meanwhile, and reconnect at once.
@@ -264,6 +287,19 @@ function toast(m) {
     user: friend || { username: m.from },
     onOpen: () => openDm(m.from),
     action: m.code ? { label: 'Accept', onClick: () => hooks.joinInvite(m.code).catch((err) => openDm(m.from, inviteError(err))) } : null,
+  });
+}
+
+// A friend reacted to one of my messages while I'm in the app but not in that conversation.
+function reactionToast(r) {
+  if (screen === 'dm' && dmWith && dmWith.toLowerCase() === r.from.toLowerCase() && !document.hidden) return;
+  const friend = friendNamed(r.from);
+  banner.show({
+    key: `dm-${r.from.toLowerCase()}`,
+    title: r.from,
+    body: String(r.body || ''),
+    user: friend || { username: r.from },
+    onOpen: () => openDm(r.from),
   });
 }
 
@@ -1373,6 +1409,18 @@ function renderDm(scrollToEnd = false) {
       text.append(inviteActions(m, mine));
     } else {
       text.textContent = m.text;
+    }
+    // Reactions: double-tap or right-click a message to react (not one still being sent).
+    if (!m.pending) {
+      const current = () => (m.reactions || []).find((r) => r.from.toLowerCase() === myName)?.emoji || '';
+      const pick = (emoji) => reactToDm(m, emoji);
+      reactable(text, { key: `dm-${m.id}`, current, pick });
+      const pill = reactionsPill((m.reactions || []).map((r) => ({
+        emoji: r.emoji,
+        mine: r.from.toLowerCase() === myName,
+        who: r.from.toLowerCase() === myName ? 'You' : r.from,
+      })), () => openPicker(text, current(), pick));
+      if (pill) { text.append(pill); li.classList.add('has-reactions'); }
     }
     li.append(text);
     log.append(li);

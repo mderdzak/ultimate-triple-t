@@ -105,6 +105,8 @@ export const getMessages = (username, before) =>
   request('GET', `/messages/${encodeURIComponent(username)}${before ? `?before=${before}` : ''}`);
 export const sendMessage = (username, text) => request('POST', `/messages/${encodeURIComponent(username)}`, { text });
 export const markRead = (username) => request('POST', `/messages/${encodeURIComponent(username)}/read`, {});
+// React to a message (its id) with one of REACTIONS in rules.js, or take my reaction off with ''.
+export const reactToMessage = (username, id, emoji) => request('POST', `/messages/${encodeURIComponent(username)}/react`, { id, emoji });
 // Turn down a friend's game invitation (the invitation message's id).
 export const rejectInvite = (username, id) => request('POST', `/messages/${encodeURIComponent(username)}/reject`, { id });
 

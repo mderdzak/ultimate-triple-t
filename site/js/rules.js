@@ -24,6 +24,12 @@ export function cleanBio(text) {
     .trim();
 }
 
+// Reactions to a message (friends' messages and game chat), in the order the picker shows them.
+// Each player can leave one reaction on a message; picking it again takes it off.
+export const REACTIONS = ['❤️', '👍', '👎', '😂', '‼️', '❓'];
+export const REACTION_NAMES = { '❤️': 'Love', '👍': 'Like', '👎': 'Dislike', '😂': 'Haha', '‼️': 'Emphasize', '❓': 'Question' };
+export const isReaction = (emoji) => REACTIONS.includes(emoji);
+
 // Names that could be mistaken for the site itself.
 const RESERVED = new Set([
   'admin', 'administrator', 'root', 'system', 'sysadmin', 'support', 'help', 'helpdesk', 'staff',

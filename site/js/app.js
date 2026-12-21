@@ -1,17 +1,18 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=28'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=42';
+import * as api from './api.js?v=29'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=43';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
-import * as banner from './banner.js?v=11';
+import * as banner from './banner.js?v=12';
 import { avatarEl } from './avatars.js?v=3';
-import { isCreator } from './rules.js?v=7';
+import { isCreator } from './rules.js?v=8';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
 import { initSegmented } from './segmented.js?v=3';
 import { botMove } from './coach.js?v=2';
 import { reviewPanel } from './review.js?v=2';
+import { reactable, reactionsPill, openPicker } from './reactions.js?v=1';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
 const FOCUS_KEY = 'utt-focus';     // the one that was on screen, reopened when the app comes back
@@ -1842,6 +1843,7 @@ function mergeChat(g, list) {
 // all: redraw from scratch and scroll to the end (another game was put on screen).
 function renderChat(all = false) {
   if (!cur || cur.session.watching) return;
+  const g = cur;
   const { session, state, chat, outbox } = cur;
   const log = $('#chat-log');
   const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
@@ -1874,6 +1876,18 @@ function renderChat(all = false) {
     const text = document.createElement('p');
     text.className = 'msg-text';
     text.textContent = m.text;
+    // Reactions ({ X?: emoji, O?: emoji }): double-tap or right-click a message to react, while
+    // the game is on (not to one still being sent).
+    const open = !m.pending && state?.status === 'active';
+    const current = () => (m.reactions || {})[session.role] || '';
+    const pick = (emoji) => reactToChat(g, m, emoji);
+    if (open) reactable(text, { key: `chat-${session.code}-${m.id}`, current, pick });
+    const pill = reactionsPill(Object.entries(m.reactions || {}).map(([role, emoji]) => ({
+      emoji,
+      mine: role === session.role,
+      who: role === session.role ? 'You' : (state?.players[role].name || 'Your opponent'),
+    })), open ? () => openPicker(text, current(), pick) : null);
+    if (pill) { text.append(pill); li.classList.add('has-reactions'); }
     li.append(text);
     log.append(li);
   });
@@ -1883,6 +1897,30 @@ function renderChat(all = false) {
 
   renderTyping();
   updateChatEnabled();
+}
+
+// React to a chat message (emoji '' takes mine off). It shows at once, and goes back if the
+// server says no.
+async function reactToChat(g, m, emoji) {
+  if (!g || !g.live || g.session.watching) return;
+  const role = g.session.role;
+  const set = (reactions) => {
+    g.chat = g.chat.map((x) => (x.id === m.id ? { ...x, reactions } : x));
+    if (g === cur) renderChat();
+  };
+  const before = m.reactions || {};
+  const next = { ...before };
+  delete next[role];
+  if (emoji) next[role] = emoji;
+  set(next);
+  $('#chat-error').textContent = '';
+  try {
+    const { chat: list } = await g.live.send({ type: 'react', chatId: m.id, emoji });
+    mergeChat(g, list);
+  } catch (err) {
+    set(before);
+    if (g === cur) $('#chat-error').textContent = err.message;
+  }
 }
 
 // "Bob is typing" under the chat of the game on screen.
