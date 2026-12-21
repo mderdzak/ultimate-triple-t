@@ -74,13 +74,16 @@
 //   GET    /messages/:name?before=<id>             -> { messages, hasMore }
 //   POST   /messages/:name { text }                -> { message }
 //   POST   /messages/:name/read
+//   POST   /messages/:name/react { id, emoji }    -> { message }  react to a message (emoji: one of
+//                                                   REACTIONS in site/js/rules.js, or '' to take it off)
 //   POST   /messages/:name/reject { id }           turn down their game invitation (message id): the
 //                                                   game is closed, and its host's page says so
 // WebSockets (tokens go in the Sec-WebSocket-Protocol header as "utt.v1, utt.token.<token>", never in
 // the URL; older pages' ?token= still works):
 //   /games/:code/live                 a player (game token). Gets { type: 'sync', state, chat, spectators } on connecting, then
 //                                     'state', 'chat' and 'spectators' messages. Sends
-//                                     { id, type: 'move', board, cell }, { id, type: 'chat', text } and
+//                                     { id, type: 'move', board, cell }, { id, type: 'chat', text },
+//                                     { id, type: 'react', chatId, emoji } (emoji '' takes my reaction off) and
 //                                     { id, type: 'draw', action: 'offer' | 'accept' | 'decline' }, and gets
 //                                     { type: 'reply', id, ok: true, ... } or { type: 'reply', id, error, status } back.
 //                                     Every page also sends { type: 'presence', visible } (no reply) when it's
@@ -114,6 +117,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { newBoardState, applyMove } from '../../site/js/game.js';
+import { isReaction } from '../../site/js/rules.js';
 import { Accounts, socketToken, upgradeResponse, lookingAt } from './accounts.js';
 import { Guard } from './guard.js';
 import { stakes as eloStakes } from './rating.js';
@@ -133,6 +137,7 @@ const MAX_CHAT_LENGTH = 500;
 const MAX_CHAT_MESSAGES = 100;
 const CHAT_BURST = 5;                 // at most this many messages...
 const CHAT_BURST_MS = 5 * 1000;       // ...per this long, per player
+const REACT_BURST = 10;                // reactions per player in that time
 const TYPING_BURST = 20;              // "typing…" signals per player...
 const TYPING_BURST_MS = 10 * 1000;    // ...per this long
 const PRESENCE_CHECK_MS = 60 * 1000;  // while a player is looking at the game, how often "online" is checked again
@@ -328,6 +333,10 @@ async function accountRoute(request, url, parts, env, ip) {
     if (parts.length === 2 && method === 'GET') return a.messages(token, name, url.searchParams.get('before'));
     if (parts.length === 2 && method === 'POST') return a.sendMessage(token, name, (await readJson(request)).text);
     if (parts.length === 3 && third === 'read' && method === 'POST') return a.markRead(token, name);
+    if (parts.length === 3 && third === 'react' && method === 'POST') {
+      const body = await readJson(request);
+      return a.react(token, name, body.id, body.emoji);
+    }
     if (parts.length === 3 && third === 'reject' && method === 'POST') {
       const result = await a.rejectInvite(token, name, (await readJson(request)).id);
       if (result.error) return result;
@@ -553,7 +562,11 @@ export class Game extends DurableObject {
     [g.players.X, g.players.O] = [g.players.O, g.players.X];
     g.host = otherRole(oldHost);
     // Anything the host said while waiting moves to their new side.
-    this.chat = this.chat.map((m) => ({ ...m, from: otherRole(m.from) }));
+    this.chat = this.chat.map((m) => ({
+      ...m,
+      from: otherRole(m.from),
+      ...(m.reactions ? { reactions: Object.fromEntries(Object.entries(m.reactions).map(([r, e]) => [otherRole(r), e])) } : {}),
+    }));
     for (const ws of this.ctx.getWebSockets(oldHost)) {
       try { ws.close(4000, 'Sides picked'); } catch {}
     }
@@ -636,6 +649,7 @@ export class Game extends DurableObject {
     if (msg.type === 'typing') { this.typing(role, msg.typing !== false); return; } // no reply needed
     if (msg.type === 'move') reply(await this.move(role, msg.board, msg.cell));
     else if (msg.type === 'chat') reply(await this.say(role, msg.text));
+    else if (msg.type === 'react') reply(await this.react(role, msg.chatId, msg.emoji));
     else if (msg.type === 'draw') reply(await this.draw(role, msg.action));
     else reply(fail(400, 'Unknown request'));
   }
@@ -696,6 +710,31 @@ export class Game extends DurableObject {
       this.ctx.waitUntil(accounts(this.env).gameChat(this.game.players[other].user, this.game.code, this.game.players[role].name, clean.text)
         .catch((err) => console.error('chat notification failed', err)));
     }
+    return { ok: true, chat: this.chat };
+  }
+
+  // React to a chat message (either player's), or take my reaction off (emoji ''). One reaction
+  // per player per message, kept on the message as reactions: { X?: emoji, O?: emoji }.
+  async react(role, chatId, emoji) {
+    if (this.game.status !== 'active') return fail(409, 'The game is over');
+    const e = String(emoji ?? '');
+    if (e && !isReaction(e)) return fail(400, 'Not a reaction');
+    const now = Date.now();
+    const key = `react:${role}`;
+    const recent = (this.recentChats.get(key) || []).filter((t) => now - t < CHAT_BURST_MS);
+    if (recent.length >= REACT_BURST) return fail(429, 'Slow down a little');
+    recent.push(now);
+    this.recentChats.set(key, recent);
+    const i = this.chat.findIndex((m) => m.id === chatId);
+    if (i < 0) return fail(404, 'That message is gone');
+    const reactions = { ...(this.chat[i].reactions || {}) };
+    delete reactions[role];
+    if (e) reactions[role] = e;
+    const { reactions: _old, ...rest } = this.chat[i];
+    this.chat[i] = Object.keys(reactions).length ? { ...rest, reactions } : rest;
+    this.game.lastActivity = now;
+    await this.ctx.storage.put({ chat: this.chat, game: this.game });
+    this.broadcast({ type: 'chat', chat: this.chat }, ['X', 'O']);
     return { ok: true, chat: this.chat };
   }
 

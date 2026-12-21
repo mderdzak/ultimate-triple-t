@@ -14,7 +14,8 @@
 //   sessions  a SHA-256 hash of each sign-in token (the token itself is only ever on the device)
 //   friends   one row per pair (a < b): 'pending' (requested by `requester`) or 'accepted'
 //   blocks    who has blocked whom: blocked players can't send requests, find you, or join your games
-//   messages  messages between friends: text, or an invitation to a game (code)
+//   messages  messages between friends: text, or an invitation to a game (code). reactions:
+//             who reacted with what (JSON: account id -> one of REACTIONS in site/js/rules.js)
 //   games     every finished game with at least one signed-in player: who played, the result,
 //             the rating changes and all the moves, for the game history and replays
 //   push_subs devices that asked for notifications (a push-service address and that device's
@@ -50,6 +51,8 @@
 //   { type: 'me', user }                                       my rating / record / picture changed
 //   { type: 'friends', friends, incoming, outgoing, blocked }  my friends list changed
 //   { type: 'message', message }                               a new message to or from me
+//   { type: 'message-update', message }                        a message changed (an invitation's state, reactions)
+//   { type: 'reaction', from, body }                           a friend reacted to a message of mine
 //   { type: 'history' }                                        one of my games was saved
 //   { type: 'typing', from, typing }                           a friend started or stopped typing to me
 //   { type: 'games', codes }                                   the games I'm playing, on any device (so
@@ -79,6 +82,7 @@ import { DEFAULT_AVATAR, mayUseAvatar } from '../../site/js/avatars.js';
 import { checkPassword, checkEmail, normalizeEmail, USERNAME_RE, isReservedUsername, MAX_PASSWORD, CREATOR, MAX_BIO, cleanBio } from './passwords.js';
 import { cleanSubscription, makeVapidKeys, sendPush, pushService } from './webpush.js';
 import { sendMail, emails } from './mailer.js';
+import { isReaction } from '../../site/js/rules.js';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -137,6 +141,7 @@ const BURSTS = {
   search: [30, 10 * 1000],               // searches per player
   export: [5, HOUR],                     // data downloads per player
   typing: [30, 10 * 1000],               // "typing…" signals per player
+  react: [20, 10 * 1000],                // reactions per player
   pushTest: [3, MINUTE],                 // test notifications per player
   bio: [10, MINUTE],                     // bio changes per player
 };
@@ -215,6 +220,8 @@ export class Accounts extends DurableObject {
     // invite_settings: how the game was set up (JSON: the invited friend's side, rated,
     // spectators), so they can see it before they accept. Older invitations have none.
     if (!messageColumns.includes('invite_settings')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite_settings TEXT');
+    // reactions: who reacted to the message with what (JSON: account id -> emoji), or none.
+    if (!messageColumns.includes('reactions')) this.sql.exec('ALTER TABLE messages ADD COLUMN reactions TEXT');
     if (!this.row("SELECT value FROM meta WHERE key = 'inviteBackfill'")) this.backfillFinishedInvites();
     // No two accounts with the same email (older accounts with none don't count).
     this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email) WHERE email IS NOT NULL');
@@ -1032,7 +1039,7 @@ export class Accounts extends DurableObject {
     const other = String(username || '').toLowerCase();
     if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
     const beforeId = Number.isInteger(Number(before)) && Number(before) > 0 ? Number(before) : Number.MAX_SAFE_INTEGER;
-    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read, invite, invite_game, invite_winner, invite_settings FROM messages
+    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read, invite, invite_game, invite_winner, invite_settings, reactions FROM messages
       WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id < ?
       ORDER BY id DESC LIMIT ?`, me, other, other, me, beforeId, MESSAGE_PAGE + 1);
     const hasMore = rows.length > MESSAGE_PAGE;
@@ -1106,7 +1113,46 @@ export class Accounts extends DurableObject {
         settings: parseInviteSettings(m.invite_settings),
       };
     }
+    // Reactions: [{ from: username, emoji }], in the order they were left.
+    const reactions = parseReactions(m.reactions);
+    message.reactions = Object.entries(reactions).map(([id, emoji]) => ({ from: name(id), emoji }));
     return message;
+  }
+
+  // React to a message in the conversation with a friend (theirs or mine), or take my reaction
+  // off: emoji is one of REACTIONS, or '' to remove. One reaction per player per message: a new
+  // one replaces the old. Both players' pages are told; the friend gets a notification when I
+  // react to a message of theirs (unless they're looking at the app). -> { message }
+  async react(token, username, id, emoji) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    const other = String(username || '').toLowerCase();
+    if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
+    const e = String(emoji ?? '');
+    if (e && !isReaction(e)) return fail(400, 'Not a reaction');
+    if (!this.burst(`react:${me}`, BURSTS.react)) return fail(429, 'Slow down a little');
+    const m = this.row(`SELECT * FROM messages WHERE id = ? AND ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?))`,
+      Number(id) || 0, me, other, other, me);
+    if (!m) return fail(404, 'That message is gone');
+    const reactions = parseReactions(m.reactions);
+    const before = reactions[me] || '';
+    delete reactions[me]; // a changed reaction goes to the end
+    if (e) reactions[me] = e;
+    this.sql.exec('UPDATE messages SET reactions = ? WHERE id = ?', Object.keys(reactions).length ? JSON.stringify(reactions) : null, m.id);
+    const message = this.inviteChanged(m.id);
+    if (e && e !== before && m.sender === other) {
+      const from = this.publicUser(me).username;
+      const quoted = m.code ? 'your game invitation' : `“${m.body.length > 100 ? `${m.body.slice(0, 99)}…` : m.body}”`;
+      const body = `Reacted ${e} to ${quoted}`;
+      this.push(other, { type: 'reaction', from, body }); // the in-app notification, if they're elsewhere in the app
+      this.ctx.waitUntil(this.notify(other, {
+        title: from,
+        body,
+        url: `./?dm=${encodeURIComponent(from)}`,
+        tag: `dm-${from}`,
+      }));
+    }
+    return { message };
   }
 
   // ---------- game invitations ----------
@@ -1190,7 +1236,7 @@ export class Accounts extends DurableObject {
     return old.length === 50; // more to do
   }
 
-  // Tell both players' open pages how an invitation now stands.
+  // Tell both players' open pages how a message now stands (an invitation's state, reactions).
   inviteChanged(id) {
     const m = this.row('SELECT * FROM messages WHERE id = ?', id);
     const message = this.publicMessage(m);
@@ -1585,6 +1631,14 @@ const unauthorized = () => fail(401, 'Please log in again');
 // Control characters and invisible direction / override marks (which can make text look like
 // something else) are removed from messages.
 const INVISIBLE = /[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+
+// A message's reactions column -> { account id: emoji } (anything unexpected is dropped).
+function parseReactions(json) {
+  let r;
+  try { r = JSON.parse(json || '{}'); } catch { return {}; }
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return {};
+  return Object.fromEntries(Object.entries(r).filter(([, e]) => isReaction(e)));
+}
 
 function cleanText(text) {
   return typeof text === 'string' ? text.replace(INVISIBLE, '').trim() : '';
