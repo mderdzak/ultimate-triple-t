@@ -1,6 +1,6 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=31'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=48';
+import * as social from './social.js?v=49';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
@@ -14,8 +14,8 @@ import { botMove } from './coach.js?v=2';
 import { reviewPanel } from './review.js?v=2';
 import { messageTools, setServerTime } from './message-edit.js?v=1';
 import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
-import { receiptLabels, receiptLine } from './receipts.js?v=3';
-import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=1';
+import { receiptLabels, receiptLine } from './receipts.js?v=4';
+import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=2';
 import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]

@@ -27,8 +27,8 @@ import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.j
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=9';
 import { messageTools, setServerTime } from './message-edit.js?v=1';
 import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
-import { receiptLabels, receiptLine } from './receipts.js?v=3';
-import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=1';
+import { receiptLabels, receiptLine } from './receipts.js?v=4';
+import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=2';
 import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
 
 const AUTH_KEY = 'utt-auth';

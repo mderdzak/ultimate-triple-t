@@ -6,7 +6,7 @@
 //   - the day is Today, Yesterday, the weekday for the last week ("Monday 3:42 PM"), then the date
 //     ("Mon, Dec 7 at 3:42 PM"), with the year if it isn't this one ("Dec 7, 2025 at 3:42 PM")
 //   - every message's own time is hidden on the right: slide the conversation to the left and hold
-//     to see them all, let go and they slide away. On a trackpad, swipe left with two fingers. With
+//     to see them all (the same finger still scrolls up and down), let go and they slide away. On a trackpad, swipe left with two fingers. With
 //     a mouse, rest the pointer on a message.
 //
 // needsStamp(at, before)   does a message sent at `at` get a line above it? before: when the one
@@ -59,7 +59,8 @@ export function slideForTimes(log) {
   let times = [];     // the time labels, only there while sliding
   let width = 0;      // how far it slides: the widest time
   let slide = 0;
-  let touch = null;   // { id, x, y, on }
+  let touch = null;   // { id, x, y, on, at, speed } (y, at, speed: for scrolling meanwhile)
+  let gliding = 0;    // the scroll still running on after a flick
   let wheelTimer = null;
   let clearTimer = null;
 
@@ -107,12 +108,38 @@ export function slideForTimes(log) {
     if (log.classList.contains('sliding') && times.length && !times[0].isConnected) open();
   }).observe(log, { childList: true });
 
+  // Once a touch is sliding, the browser leaves the rest of it to us, so scrolling up and down with
+  // the same finger is done here, including running on for a moment after a flick.
+  function scrollWith(e) {
+    const dy = touch.y - e.clientY;
+    const ms = Math.max(1, e.timeStamp - touch.at);
+    log.scrollTop += dy;
+    touch.speed = touch.speed * 0.6 + (dy / ms) * 0.4; // pixels per millisecond, smoothed
+    touch.y = e.clientY;
+    touch.at = e.timeStamp;
+  }
+  function glide(speed) {
+    let last = performance.now();
+    let top = log.scrollTop;
+    const step = (now) => {
+      const ms = Math.min(50, Math.max(0, now - last));
+      last = now;
+      top += speed * ms;
+      speed *= 0.997 ** ms;
+      log.scrollTop = top;
+      const stuck = Math.abs(log.scrollTop - top) > 2; // the top or the end
+      gliding = Math.abs(speed) > 0.03 && !stuck ? requestAnimationFrame(step) : 0;
+    };
+    gliding = requestAnimationFrame(step);
+  }
+
   const canSlide = () => !log.classList.contains('editing') && Boolean(log.querySelector('.msg[data-time]'));
 
   log.addEventListener('pointerdown', (e) => {
+    cancelAnimationFrame(gliding);
     if (e.pointerType === 'mouse') return; // dragging with a mouse selects text
     if (touch) { if (touch.on) close(); touch = null; return; } // a second finger
-    if (canSlide()) touch = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
+    if (canSlide()) touch = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, at: 0, speed: 0 };
   });
   log.addEventListener('pointermove', (e) => {
     if (!touch || e.pointerId !== touch.id) return;
@@ -123,19 +150,29 @@ export function slideForTimes(log) {
       if (dx < dy) { touch = null; return; } // scrolling, or sliding the other way
       touch.on = true;
       touch.x = e.clientX; // from here, so it doesn't jump
+      touch.y = e.clientY;
+      touch.at = e.timeStamp;
       log.setPointerCapture(e.pointerId); // (and the message doesn't take it for a tap)
     }
     moveTo(touch.x - e.clientX);
+    scrollWith(e);
   });
+  // Keeps the browser from starting its own scroll halfway through (which would end the slide).
+  log.addEventListener('touchmove', (e) => { if (touch?.on && e.cancelable) e.preventDefault(); }, { passive: false });
   const end = (e) => {
     if (!touch || e.pointerId !== touch.id) return;
-    if (touch.on) close();
+    if (touch.on) {
+      close();
+      // Still moving when the finger lifted (not held still first).
+      if (e.type === 'pointerup' && e.timeStamp - touch.at < 60 && Math.abs(touch.speed) > 0.1) glide(touch.speed);
+    }
     touch = null;
   };
   log.addEventListener('pointerup', end);
   log.addEventListener('pointercancel', end);
 
   log.addEventListener('wheel', (e) => {
+    cancelAnimationFrame(gliding);
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || e.ctrlKey || !canSlide()) return;
     if (!slide && e.deltaX < 0) return; // the other way: the browser's own "back" swipe
     e.preventDefault();
