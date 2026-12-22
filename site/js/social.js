@@ -27,7 +27,7 @@ import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.j
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=9';
 import { messageTools, setServerTime } from './message-edit.js?v=1';
 import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
-import { receiptLabels, receiptLine } from './receipts.js?v=1';
+import { receiptLabels, receiptLine } from './receipts.js?v=2';
 
 const AUTH_KEY = 'utt-auth';
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
@@ -187,10 +187,7 @@ document.addEventListener('utt-theme-change', (e) => {
 function onMessage(m) {
   const mine = m.from.toLowerCase() === me?.username.toLowerCase();
   const other = mine ? m.to : m.from;
-  if (!mine) {
-    setTyping(m.from, false); // their message arrived: they've stopped typing
-    live?.notify({ type: 'delivered', id: m.id }); // they see "Delivered"
-  }
+  if (!mine) setTyping(m.from, false); // their message arrived: they've stopped typing
   if (screen === 'dm' && dmWith && other.toLowerCase() === dmWith.toLowerCase()) {
     if (!dmMessages.some((x) => x.id === m.id)) dmMessages.push(m);
     renderDm();
@@ -213,12 +210,12 @@ function updateMessage(m) {
   renderDm();
 }
 
-// A friend got, or read, my messages up to the one with id upTo.
-function onReceipt({ by, upTo, at, read }) {
+// A friend has read my messages, up to the one with id upTo.
+function onReceipt({ by, upTo, at }) {
   if (screen !== 'dm' || !dmWith || by.toLowerCase() !== dmWith.toLowerCase()) return;
   dmMessages = dmMessages.map((m) => {
     if (m.id > upTo || m.read || m.from.toLowerCase() === by.toLowerCase()) return m;
-    return read ? { ...m, delivered: true, read: true, readAt: at } : { ...m, delivered: true };
+    return { ...m, read: true, readAt: at };
   });
   renderDm();
 }

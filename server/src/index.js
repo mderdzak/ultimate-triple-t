@@ -74,7 +74,6 @@
 //   GET    /messages/:name?before=<id>             -> { messages, hasMore }
 //   POST   /messages/:name { text }                -> { message }
 //   POST   /messages/:name/read { upTo }           I've read their messages, up to the one with this id
-//   POST   /push/delivered { id, key }             a message's notification reached a device (sent by site/sw.js)
 //   POST   /messages/:name/react { id, emoji }    -> { message }  react to a message (emoji: one of
 //                                                   REACTIONS in site/js/rules.js, or '' to take it off)
 //   POST   /messages/:name/edit { id, text }       -> { message }  change my message (within 15 minutes, 5 times
@@ -95,10 +94,10 @@
 //                                     shown or hidden, so "your turn", chat and joins are notifications when nobody's looking.
 //                                     Also { type: 'typing', typing } (no reply) while typing in the chat: the other
 //                                     player gets { type: 'typing', from, typing }.
-//                                     And { type: 'seen', chatId, read } (no reply) when chat messages up to chatId have
-//                                     arrived (read: true once they're on screen). Both players get { type: 'receipts', receipts }
-//                                     whenever that changes, and in the sync: receipts is { X?, O? }, each { delivered, read, readAt },
-//                                     the last message (id) that player got and read, and when they read it.
+//                                     And { type: 'seen', chatId, read: true } (no reply) once chat messages up to chatId are
+//                                     on screen. Both players get { type: 'receipts', receipts } whenever that changes, and in
+//                                     the sync: receipts is { X?, O? }, each { read, readAt }, the last message (id) that
+//                                     player has read, and when.
 //                                     The sync also has presence: { X, O }, each 'online' (looking at the game),
 //                                     'away' (open but hidden) or 'offline' (not open), and { type: 'presence', presence }
 //                                     comes whenever that changes.
@@ -296,10 +295,6 @@ async function accountRoute(request, url, parts, env, ip) {
   }
   if (first === 'me' && second === 'export' && method === 'GET' && parts.length === 2) return a.exportData(token);
   if (first === 'push' && second === 'key' && method === 'GET' && parts.length === 2) return a.pushKey();
-  if (first === 'push' && second === 'delivered' && method === 'POST' && parts.length === 2) {
-    const body = await readJson(request);
-    return a.pushDelivered(body.id, body.key);
-  }
   if (first === 'me' && second === 'push' && third === 'test' && parts.length === 3 && method === 'POST') return a.testPush(token);
   if (first === 'me' && second === 'push' && parts.length === 2) {
     if (method === 'POST') return a.subscribePush(token, (await readJson(request)).subscription);
@@ -383,7 +378,7 @@ export class Game extends DurableObject {
     super(ctx, env);
     this.game = null;   // the stored game (see create()), or null if there is none
     this.chat = [];
-    this.receipts = {}; // role -> { delivered, read, readAt }: how far each player has got in the chat (see seen())
+    this.receipts = {}; // role -> { read, readAt }: how far each player has read in the chat (see seen())
     this.lobbyKey = undefined; // what we last told the lobby, so it isn't told the same thing twice
     this.recentChats = new Map(); // role -> times of that player's latest messages
     this.shownPresence = undefined; // what pages were last told about who's online (see presenceChanged)
@@ -814,16 +809,13 @@ export class Game extends DurableObject {
     return { ok: true, chat: this.chat };
   }
 
-  // Chat messages up to chatId reached a page of this player's (read: they're on its screen):
-  // kept, and shown to the other player as "Delivered" or "Read".
+  // Chat messages up to chatId are on this player's screen: kept, and shown to the other player
+  // as "Read". (Pages from before also say when messages only arrived, without read: ignored.)
   async seen(role, chatId, read) {
-    if (!Number.isInteger(chatId) || !this.chat.length) return;
+    if (!read || !Number.isInteger(chatId) || !this.chat.length) return;
     const upTo = Math.min(chatId, this.chat[this.chat.length - 1].id);
-    const was = this.receipts[role] || { delivered: 0, read: 0, readAt: null };
-    const now = { ...was, delivered: Math.max(was.delivered, upTo) };
-    if (read && upTo > was.read) { now.read = upTo; now.readAt = new Date().toISOString(); }
-    if (now.delivered === was.delivered && now.read === was.read) return;
-    this.receipts = { ...this.receipts, [role]: now };
+    if (upTo <= (this.receipts[role]?.read || 0)) return;
+    this.receipts = { ...this.receipts, [role]: { read: upTo, readAt: new Date().toISOString() } };
     await this.ctx.storage.put('receipts', this.receipts);
     this.broadcast({ type: 'receipts', receipts: this.receipts }, ['X', 'O']);
   }

@@ -1,19 +1,18 @@
 // "Delivered" and "Read 3:42 PM" under your own messages, for friends' messages (social.js) and
 // game chat (app.js). It works like iMessage: "Read" shows only under the last message the other
-// person has read, and "Delivered" only under the last one that reached a device of theirs, if
-// that's a newer one. A message with neither hasn't reached them yet.
+// person has read, and "Delivered" under my newest message if they haven't read that one yet. A
+// message is delivered as soon as the game server has it (whichever devices they use).
 //
 // receiptLabels(list) -> Map of message id -> label
-//   list     my messages in the conversation, oldest first: [{ id, delivered, read, readAt }]
+//   list     my messages in the conversation, oldest first: [{ id, read, readAt }]
 //            (leave out unsent ones and ones still being sent)
 // receiptLine(label) -> the element to put under that message
 export function receiptLabels(list) {
   const labels = new Map();
-  const last = (test) => list.reduce((found, m, i) => (test(m) ? i : found), -1);
-  const read = last((m) => m.read);
-  const delivered = last((m) => m.delivered);
+  const read = list.reduce((found, m, i) => (m.read ? i : found), -1);
+  const newest = list.length - 1;
   if (read >= 0) labels.set(list[read].id, { word: 'Read', when: list[read].readAt ? whenText(new Date(list[read].readAt)) : '' });
-  if (delivered > read) labels.set(list[delivered].id, { word: 'Delivered', when: '' });
+  if (newest > read) labels.set(list[newest].id, { word: 'Delivered', when: '' });
   return labels;
 }
 

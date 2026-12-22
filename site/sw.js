@@ -14,18 +14,13 @@
 //   - Requests to the game server (another address) are never touched or stored: games, chats,
 //     messages and sign-ins always go straight to the server.
 //   - Push messages (a friend's message or game invitation, see server/src/webpush.js) become
-//     notifications; tapping one opens that conversation in the app. For a friend's message, the
-//     game server is told it arrived, so the friend sees "Delivered".
+//     notifications; tapping one opens that conversation in the app.
 
 // Changing this empties every device's cache of files when the new service worker starts. It went
 // to v2 to clear copies fetched while an update was going live (see above).
 const VERSION = 'v2';
 const SHELL_CACHE = `utt-shell-${VERSION}`;
 const ASSET_CACHE = `utt-assets-${VERSION}`;
-// The game server (the same address as in js/config.js, which a service worker can't import).
-const SERVER_URL = ['localhost', '127.0.0.1'].includes(self.location.hostname)
-  ? 'http://localhost:8787'
-  : 'https://ultimate-triple-t-server.mderdzak.workers.dev';
 const OFFLINE_URL = 'offline.html';
 const PRECACHE = [
   OFFLINE_URL,
@@ -130,7 +125,6 @@ self.addEventListener('push', (event) => {
   // Only ever open a page of this app.
   const target = new URL(typeof data.url === 'string' ? data.url : './', self.registration.scope);
   const url = target.origin === self.location.origin ? target.href : self.registration.scope;
-  if (data.delivered) event.waitUntil(tellDelivered(data.delivered));
   event.waitUntil(self.registration.showNotification(title, {
     body,
     icon: 'icons/icon-192.png',
@@ -140,17 +134,6 @@ self.addEventListener('push', (event) => {
     data: { url },
   }));
 });
-
-// Offline or an error: nothing lost, the app says so itself the next time it opens.
-async function tellDelivered({ id, key }) {
-  try {
-    await fetch(`${SERVER_URL}/push/delivered`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, key }),
-    });
-  } catch {}
-}
 
 // The browser replaced (or dropped) this device's notification address: subscribe again with the
 // same settings, so notifications stay on. The app tells the server the new address the next
