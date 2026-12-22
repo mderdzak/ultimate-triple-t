@@ -991,10 +991,47 @@ body {
 .msg.mine .msg-reactions { right: auto; left: 6px; }
 .msg-reaction { display: inline-flex; align-items: baseline; }
 .msg-reaction small { font-size: 10px; color: var(--muted); margin-left: 1px; font-variant-numeric: tabular-nums; }
-/* The bubble with the six reactions, under the message (above it if there's no room). */
-.reaction-picker {
+/* The bubble with the six reactions and the menu under it, under the message (above it if there's
+   no room, with the reactions still nearest the message). */
+.msg-menu {
   position: fixed;
   z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  animation: reaction-pop .16s ease-out;
+}
+.msg-menu.mine { align-items: flex-end; }
+.msg-menu.above { flex-direction: column-reverse; }
+.msg-actions {
+  min-width: 190px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .22), 0 1px 3px rgba(0, 0, 0, .12);
+}
+.msg-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.msg-action + .msg-action { border-top: 1px solid var(--line); }
+.msg-action:hover, .msg-action:focus-visible { background: var(--bg); }
+.msg-action:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; border-radius: 13px; }
+.msg-action svg, .msg-edit-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.reaction-picker {
   display: flex;
   gap: 2px;
   padding: 5px;
@@ -1002,7 +1039,6 @@ body {
   border: 1px solid var(--line);
   border-radius: 999px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .22), 0 1px 3px rgba(0, 0, 0, .12);
-  animation: reaction-pop .16s ease-out;
 }
 .reaction-choice {
   width: 40px;
@@ -1022,9 +1058,76 @@ body {
 @keyframes reaction-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: scale(1); } }
 @media (max-width: 360px) { .reaction-choice { width: 36px; height: 36px; font-size: 21px; } }
 @media (prefers-reduced-motion: reduce) {
-  .reaction-picker { animation: none; }
+  .msg-menu { animation: none; }
   .msg-text, .reaction-choice { transition: none; }
 }
+
+/* Unsending and editing messages (js/message-edit.js). */
+/* What stays where an unsent message was, in the middle like the day. */
+.msg-unsent { align-self: center; max-width: 100%; padding: 2px 8px; font-size: 12px; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+/* The bubble bursting as it's unsent. */
+.msg { position: relative; }
+.msg-text.popping { pointer-events: none; animation: msg-pop .32s ease-in forwards; transform-origin: left center; }
+.msg.mine .msg-text.popping { transform-origin: right center; }
+.chat-log { overflow-x: hidden; }
+@keyframes msg-pop { 35% { opacity: 1; transform: scale(1.1); } 60%, 100% { opacity: 0; transform: scale(1.25); } }
+.pop-bits { position: absolute; width: 0; height: 0; pointer-events: none; }
+.pop-bits i { position: absolute; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--o); opacity: 0; animation: pop-bit .22s .1s ease-out; }
+@keyframes pop-bit { from { opacity: 1; transform: translate(calc(var(--dx) * .6), calc(var(--dy) * .6)); } to { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); } }
+/* "Edited" under a message, and its earlier versions above it. */
+.msg-edited {
+  display: block;
+  margin: 1px 4px 0;
+  padding: 2px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--o);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.msg.mine .msg-edited { margin-left: auto; }
+.msg.has-reactions.has-edits { margin-bottom: 0; }
+.msg.has-reactions .msg-edited { margin-top: 13px; }
+.msg-versions { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0 0 4px; padding: 0; list-style: none; }
+.msg.mine .msg-versions { align-items: flex-end; }
+.msg-versions li {
+  max-width: 100%;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  font-size: .88em;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Editing: the message is a text box between × and ✓, and the other messages fade back. */
+.chat-log > li { transition: opacity .15s; }
+.chat-log.editing > li:not(.being-edited) { opacity: .4; }
+.msg.being-edited { width: 100%; max-width: 100%; }
+.msg-editor { display: flex; align-items: flex-end; gap: 8px; margin: 0; }
+.msg-editor textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 160px;
+  box-sizing: border-box;
+  padding: 6px 11px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1.5px solid var(--o);
+  border-radius: 16px;
+  resize: none;
+}
+.msg-editor textarea:focus { outline: none; }
+.msg-edit-button { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 2px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; }
+.msg-edit-button svg { stroke-width: 2.4; }
+.msg-edit-cancel { color: var(--muted); background: var(--line); }
+.msg-edit-save { color: var(--surface); background: var(--o); }
+.msg-edit-save:disabled { opacity: .4; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .chat-log > li { transition: none; } }
 
 /* Spectators: no chat, just the number of spectators. */
 #leave { white-space: nowrap; }

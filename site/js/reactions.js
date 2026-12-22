@@ -3,19 +3,23 @@
 // Double-tap a message on a touch screen, or right-click it with a mouse, and a bubble opens just
 // under it with ❤️ 👍 👎 😂 ‼️ ❓ (REACTIONS in rules.js). Tap one to react; the one you already
 // left is highlighted, and tapping it again takes it off. Each player leaves at most one reaction
-// per message. Reactions show as a little pill on the bottom corner of the message; tapping the
+// per message. Under the reactions is a menu of what else can be done with the message (Undo Send,
+// Edit, Copy: message-edit.js). Reactions show as a little pill on the bottom corner of the message; tapping the
 // pill opens the bubble too (that's also the way in with a keyboard).
 //
-// reactable(bubble, { key, current, pick })
+// reactable(bubble, { key, current, pick, actions, focusable })
 //   bubble   the message's .msg-text element
 //   key      a name for the message that stays the same when the list is redrawn (so a
 //            double-tap still counts if a new message redraws the list between the two taps)
 //   current  () => the reaction I left on it, or ''
 //   pick     (emoji) => react with emoji, or take mine off with ''
+//   actions  () => [{ label, icon, run }], the menu under the reactions
+//   focusable  the bubble can be reached with Tab, and Enter opens this
 // reactionsPill(list, open)
 //   list     [{ emoji, mine, who }] (who: the player's name, or 'You')
 //   open     opens the bubble (for the pill's own tap)
-import { REACTIONS, REACTION_NAMES } from './rules.js?v=8';
+import { icon } from './message-edit.js?v=1';
+import { REACTIONS, REACTION_NAMES } from './rules.js?v=9';
 
 const DOUBLE_TAP_MS = 350;
 const DOUBLE_TAP_PX = 30;
@@ -25,9 +29,9 @@ let lastTap = null; // { key, at, x, y }
 let lastPointer = 'mouse';
 let picker = null; // { el, bubble, pick, current }
 
-export function reactable(bubble, { key, current, pick }) {
+export function reactable(bubble, { key, current, pick, actions = () => [], focusable = false }) {
   bubble.classList.add('reactable');
-  const open = () => openPicker(bubble, current(), pick);
+  const open = () => openPicker(bubble, current(), pick, actions());
   bubble.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; });
   bubble.addEventListener('pointerup', (e) => {
     if (e.pointerType === 'mouse' || e.target.closest('button, a, input')) return;
@@ -42,6 +46,14 @@ export function reactable(bubble, { key, current, pick }) {
       lastTap = { key, at: now, x: e.clientX, y: e.clientY };
     }
   });
+  if (focusable) {
+    bubble.tabIndex = 0;
+    bubble.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.target !== bubble) return;
+      e.preventDefault();
+      open();
+    });
+  }
   bubble.addEventListener('contextmenu', (e) => {
     // A long press on a touch screen keeps doing what it normally does (select or copy text).
     if (lastPointer === 'touch' || e.target.closest('button, a, input')) return;
@@ -81,13 +93,16 @@ export function reactionsPill(list, open) {
   return pill;
 }
 
-// Opens the bubble under `bubble` (above it if there's no room below).
-export function openPicker(bubble, current, pick) {
+// Opens the bubble, and the menu if there are any actions, under `bubble` (above it if there's no
+// room below).
+export function openPicker(bubble, current, pick, actions = []) {
   closePicker();
   const el = document.createElement('div');
-  el.className = 'reaction-picker';
-  el.setAttribute('role', 'toolbar');
-  el.setAttribute('aria-label', 'React to this message');
+  el.className = 'msg-menu';
+  const row = document.createElement('div');
+  row.className = 'reaction-picker';
+  row.setAttribute('role', 'toolbar');
+  row.setAttribute('aria-label', 'React to this message');
   for (const emoji of REACTIONS) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -100,14 +115,31 @@ export function openPicker(bubble, current, pick) {
       closePicker();
       pick(emoji === current ? '' : emoji);
     });
-    el.append(b);
+    row.append(b);
+  }
+  el.append(row);
+  if (actions.length) {
+    const menu = document.createElement('div');
+    menu.className = 'msg-actions';
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', 'Message options');
+    for (const a of actions) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'msg-action';
+      b.append(a.label, icon(a.icon));
+      b.addEventListener('click', (e) => { e.stopPropagation(); closePicker(); a.run(); });
+      menu.append(b);
+    }
+    el.append(menu);
   }
   el.addEventListener('keydown', (e) => {
     const buttons = [...el.querySelectorAll('button')];
     const i = buttons.indexOf(document.activeElement);
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (step) {
       e.preventDefault();
-      const n = (i + (e.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+      const n = (i + step + buttons.length) % buttons.length;
       buttons[n].focus();
     }
   });
@@ -115,7 +147,7 @@ export function openPicker(bubble, current, pick) {
   picker = { el, bubble };
   place();
   bubble.classList.add('reacting');
-  // From the keyboard (the pill), focus moves into the bubble.
+  // From the keyboard (the pill, or the message itself), focus moves into the bubble.
   if (bubble.contains(document.activeElement)) (el.querySelector('.chosen') || el.querySelector('button')).focus();
 }
 
@@ -141,8 +173,10 @@ function place() {
   let top = r.bottom + GAP;
   let below = true;
   if (top + h > vh - 8 && r.top - GAP - h > 8) { top = r.top - GAP - h; below = false; }
+  top = Math.max(8, Math.min(top, vh - h - 8)); // no room either side: over the message
   el.style.left = `${Math.round(left)}px`;
   el.style.top = `${Math.round(top)}px`;
+  el.classList.toggle('mine', mine);
   el.classList.toggle('above', !below);
   el.style.transformOrigin = `${mine ? 'right' : 'left'} ${below ? 'top' : 'bottom'}`;
 }
@@ -155,7 +189,7 @@ document.addEventListener('keydown', (e) => {
   if (picker && e.key === 'Escape') {
     const bubble = picker.bubble;
     closePicker();
-    bubble.querySelector('.msg-reactions')?.focus();
+    (bubble.querySelector('.msg-reactions') || bubble).focus();
   }
 });
 document.addEventListener('scroll', (e) => {

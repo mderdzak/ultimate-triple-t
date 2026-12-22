@@ -1,18 +1,19 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=29'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=43';
+import * as api from './api.js?v=30'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=44';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
-import * as banner from './banner.js?v=12';
+import * as banner from './banner.js?v=13';
 import { avatarEl } from './avatars.js?v=3';
-import { isCreator } from './rules.js?v=8';
+import { isCreator } from './rules.js?v=9';
 import { markSvg, strikeSvg } from './marks.js?v=2';
 import * as hero from './hero.js?v=9';
 import { initSegmented } from './segmented.js?v=3';
 import { botMove } from './coach.js?v=2';
 import { reviewPanel } from './review.js?v=2';
-import { reactable, reactionsPill, openPicker } from './reactions.js?v=1';
+import { messageTools, setServerTime } from './message-edit.js?v=1';
+import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
 const FOCUS_KEY = 'utt-focus';     // the one that was on screen, reopened when the app comes back
@@ -589,7 +590,7 @@ function enterGame(session, state) {
 // Put a game on screen.
 function openGame(g) {
   if (cur && cur !== g && cur.session.watching) stopWatching();
-  if (cur !== g) { lastStatus = null; stakesKey = null; drawKey = null; }
+  if (cur !== g) { chatTools.reset(); lastStatus = null; stakesKey = null; drawKey = null; }
   cur = g;
   g.unseen = 0;
   g.view = null;
@@ -675,6 +676,7 @@ function onServerMessage(g, msg) {
     saveGames();
   }
   if (msg.type === 'typing' && !g.session.watching && msg.from !== g.session.role) setTheyType(g, msg.typing !== false);
+  if (msg.now) setServerTime(msg.now);
   if (msg.chat && !g.session.watching) mergeChat(g, msg.chat);
   if (msg.state) applyState(g, msg.state);
 }
@@ -783,6 +785,7 @@ function announce(g, prev, next) {
 // An in-app notification at the top of the screen (js/banner.js) that takes you to that game.
 function showNotice(g, { title, body }) {
   const them = g.state?.players[opponentRole(g)];
+  g.noticeChat = null; // mergeChat sets it when the notice is a chat message
   const open = () => { if (games.has(g.session.code)) openGame(g); };
   banner.show({
     key: `game-${g.session.code}`,
@@ -1822,7 +1825,7 @@ function updateTitle() {
 // `list` is the server's full message list for game `g`.
 function mergeChat(g, list) {
   const known = g.chat.length ? g.chat[g.chat.length - 1].id : 0;
-  const fresh = list.filter((m) => m.id > known && m.from !== g.session.role);
+  const fresh = list.filter((m) => m.id > known && m.from !== g.session.role && !m.unsent);
   const first = !g.chatLoaded; // the messages already there when the connection opened
   if (fresh.length) setTheyType(g, false); // their message arrived: they've stopped typing
   g.chat = list;
@@ -1835,9 +1838,44 @@ function mergeChat(g, list) {
     g.unseen += fresh.length;
     const m = fresh[fresh.length - 1];
     showNotice(g, { title: g.state?.players[m.from].name || 'Your opponent', body: m.text });
+    g.noticeChat = m.id;
     renderMyGames();
   }
+  // The message in this game's in-app notification was unsent: the notification goes too.
+  if (g.noticeChat && list.some((m) => m.id === g.noticeChat && m.unsent)) {
+    g.noticeChat = null;
+    banner.hide(`game-${g.session.code}`);
+  }
   if (g === cur) renderChat();
+}
+
+// Unsending and editing my chat messages (js/message-edit.js).
+const chatTools = messageTools({
+  log: () => $('#chat-log'),
+  redraw: () => renderChat(),
+  error: (text) => { $('#chat-error').textContent = text; },
+});
+
+// A message of game g's chat, as message-edit.js wants it.
+function chatMessage(g, m, open) {
+  const send = async (request) => {
+    if (!g.live) throw new Error('The game is over');
+    mergeChat(g, (await g.live.send({ ...request, chatId: m.id })).chat);
+  };
+  return {
+    key: `chat-${g.session.code}-${m.id}`,
+    m,
+    mine: m.from === g.session.role,
+    open,
+    who: g.state?.players[m.from].name || 'Your opponent',
+    latest: () => (g === cur ? g.chat.find((x) => x.id === m.id) : undefined),
+    change: (fields) => {
+      g.chat = g.chat.map((x) => (x.id === m.id ? { ...x, ...fields } : x));
+      if (g === cur) renderChat();
+    },
+    edit: (text) => send({ type: 'edit', text }),
+    unsend: () => send({ type: 'unsend' }),
+  };
 }
 
 // all: redraw from scratch and scroll to the end (another game was put on screen).
@@ -1853,6 +1891,7 @@ function renderChat(all = false) {
   const lastId = chat.length ? chat[chat.length - 1].id : 0;
   const waiting = outbox.filter((o) => !chat.some((m) => m.id > o.afterId && m.from === o.from && m.text === o.text));
 
+  const redrawn = chatTools.beforeRedraw();
   log.replaceChildren();
   const list = [...chat, ...waiting];
   if (!list.length) {
@@ -1863,8 +1902,11 @@ function renderChat(all = false) {
   }
   list.forEach((m, i) => {
     const mine = m.from === session.role;
+    const open = !m.pending && state?.status === 'active';
+    const x = m.pending ? null : chatMessage(g, m, open);
+    if (m.unsent) { log.append(chatTools.unsentLine(x)); return; }
     // Consecutive messages from the same person share one name label.
-    const continued = i > 0 && list[i - 1].from === m.from;
+    const continued = i > 0 && !list[i - 1].unsent && list[i - 1].from === m.from;
     const li = document.createElement('li');
     li.className = `msg from-${m.from}${mine ? ' mine' : ''}${m.pending ? ' sending' : ''}${continued ? ' continued' : ''}`;
     if (!continued) {
@@ -1873,24 +1915,33 @@ function renderChat(all = false) {
       name.textContent = state ? state.players[m.from].name : m.from;
       li.append(name);
     }
+    const editor = x && chatTools.editor(x);
+    if (editor) {
+      li.classList.add('being-edited');
+      li.append(editor);
+      log.append(li);
+      return;
+    }
     const text = document.createElement('p');
     text.className = 'msg-text';
     text.textContent = m.text;
     // Reactions ({ X?: emoji, O?: emoji }): double-tap or right-click a message to react, while
     // the game is on (not to one still being sent).
-    const open = !m.pending && state?.status === 'active';
     const current = () => (m.reactions || {})[session.role] || '';
     const pick = (emoji) => reactToChat(g, m, emoji);
-    if (open) reactable(text, { key: `chat-${session.code}-${m.id}`, current, pick });
+    const actions = () => chatTools.actions(x, text);
+    if (open) reactable(text, { key: x.key, current, pick, actions, focusable: chatTools.canChange(x) });
     const pill = reactionsPill(Object.entries(m.reactions || {}).map(([role, emoji]) => ({
       emoji,
       mine: role === session.role,
       who: role === session.role ? 'You' : (state?.players[role].name || 'Your opponent'),
-    })), open ? () => openPicker(text, current(), pick) : null);
+    })), open ? () => openPicker(text, current(), pick, actions()) : null);
     if (pill) { text.append(pill); li.classList.add('has-reactions'); }
     li.append(text);
+    if (x) chatTools.addEdits(x, li, text);
     log.append(li);
   });
+  redrawn();
   if (all || nearBottom || waiting.length || lastId === 0) log.scrollTop = log.scrollHeight;
   else log.scrollTop = previousTop;
   if (all) { $('#chat-error').textContent = ''; $('#game-error').textContent = ''; }

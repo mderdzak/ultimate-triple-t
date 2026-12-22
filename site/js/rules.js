@@ -30,6 +30,20 @@ export const REACTIONS = ['❤️', '👍', '👎', '😂', '‼️', '❓'];
 export const REACTION_NAMES = { '❤️': 'Love', '👍': 'Like', '👎': 'Dislike', '😂': 'Haha', '‼️': 'Emphasize', '❓': 'Question' };
 export const isReaction = (emoji) => REACTIONS.includes(emoji);
 
+// Taking back or changing a message you sent (friends' messages and game chat), with the same
+// limits as iMessage: unsend it within 2 minutes, edit it within 15 minutes, at most 5 times.
+export const UNSEND_MS = 2 * 60 * 1000;
+export const EDIT_MS = 15 * 60 * 1000;
+export const MAX_EDITS = 5;
+// Why a message (sent at `at`, edited `edits` times) can't be changed any more, or '' if it can.
+export function whyNoUnsend(at, now = Date.now()) {
+  return now - Number(new Date(at)) > UNSEND_MS ? 'You can only unsend a message within 2 minutes of sending it' : '';
+}
+export function whyNoEdit(at, edits, now = Date.now()) {
+  if (edits >= MAX_EDITS) return `You can only edit a message ${MAX_EDITS} times`;
+  return now - Number(new Date(at)) > EDIT_MS ? 'You can only edit a message within 15 minutes of sending it' : '';
+}
+
 // Names that could be mistaken for the site itself.
 const RESERVED = new Set([
   'admin', 'administrator', 'root', 'system', 'sysadmin', 'support', 'help', 'helpdesk', 'staff',

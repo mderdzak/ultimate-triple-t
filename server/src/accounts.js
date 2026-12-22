@@ -15,7 +15,9 @@
 //   friends   one row per pair (a < b): 'pending' (requested by `requester`) or 'accepted'
 //   blocks    who has blocked whom: blocked players can't send requests, find you, or join your games
 //   messages  messages between friends: text, or an invitation to a game (code). reactions:
-//             who reacted with what (JSON: account id -> one of REACTIONS in site/js/rules.js)
+//             who reacted with what (JSON: account id -> one of REACTIONS in site/js/rules.js).
+//             edits: what an edited message said before, oldest first (JSON). unsent: when its
+//             sender took it back (its text, earlier versions and reactions are deleted)
 //   games     every finished game with at least one signed-in player: who played, the result,
 //             the rating changes and all the moves, for the game history and replays
 //   push_subs devices that asked for notifications (a push-service address and that device's
@@ -51,7 +53,8 @@
 //   { type: 'me', user }                                       my rating / record / picture changed
 //   { type: 'friends', friends, incoming, outgoing, blocked }  my friends list changed
 //   { type: 'message', message }                               a new message to or from me
-//   { type: 'message-update', message }                        a message changed (an invitation's state, reactions)
+//   { type: 'message-update', message }                        a message changed (an invitation's state,
+//                                                              reactions, edited or unsent)
 //   { type: 'reaction', from, body }                           a friend reacted to a message of mine
 //   { type: 'history' }                                        one of my games was saved
 //   { type: 'typing', from, typing }                           a friend started or stopped typing to me
@@ -82,7 +85,7 @@ import { DEFAULT_AVATAR, mayUseAvatar } from '../../site/js/avatars.js';
 import { checkPassword, checkEmail, normalizeEmail, USERNAME_RE, isReservedUsername, MAX_PASSWORD, CREATOR, MAX_BIO, cleanBio } from './passwords.js';
 import { cleanSubscription, makeVapidKeys, sendPush, pushService } from './webpush.js';
 import { sendMail, emails } from './mailer.js';
-import { isReaction } from '../../site/js/rules.js';
+import { isReaction, whyNoEdit, whyNoUnsend } from '../../site/js/rules.js';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -142,6 +145,7 @@ const BURSTS = {
   export: [5, HOUR],                     // data downloads per player
   typing: [30, 10 * 1000],               // "typing…" signals per player
   react: [20, 10 * 1000],                // reactions per player
+  change: [10, 10 * 1000],               // messages edited or unsent per player
   pushTest: [3, MINUTE],                 // test notifications per player
   bio: [10, MINUTE],                     // bio changes per player
 };
@@ -222,6 +226,12 @@ export class Accounts extends DurableObject {
     if (!messageColumns.includes('invite_settings')) this.sql.exec('ALTER TABLE messages ADD COLUMN invite_settings TEXT');
     // reactions: who reacted to the message with what (JSON: account id -> emoji), or none.
     if (!messageColumns.includes('reactions')) this.sql.exec('ALTER TABLE messages ADD COLUMN reactions TEXT');
+    // edits: earlier versions of an edited message, oldest first (JSON: [{ text, at }], at: when
+    // that version was written). unsent: when the message was taken back, or none.
+    if (!messageColumns.includes('edits')) this.sql.exec('ALTER TABLE messages ADD COLUMN edits TEXT');
+    // edited_at: when the version showing now was written.
+    if (!messageColumns.includes('edited_at')) this.sql.exec('ALTER TABLE messages ADD COLUMN edited_at INTEGER');
+    if (!messageColumns.includes('unsent')) this.sql.exec('ALTER TABLE messages ADD COLUMN unsent INTEGER');
     if (!this.row("SELECT value FROM meta WHERE key = 'inviteBackfill'")) this.backfillFinishedInvites();
     // No two accounts with the same email (older accounts with none don't count).
     this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email) WHERE email IS NOT NULL');
@@ -1039,11 +1049,11 @@ export class Accounts extends DurableObject {
     const other = String(username || '').toLowerCase();
     if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
     const beforeId = Number.isInteger(Number(before)) && Number(before) > 0 ? Number(before) : Number.MAX_SAFE_INTEGER;
-    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read, invite, invite_game, invite_winner, invite_settings, reactions FROM messages
+    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read, invite, invite_game, invite_winner, invite_settings, reactions, edits, unsent FROM messages
       WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id < ?
       ORDER BY id DESC LIMIT ?`, me, other, other, me, beforeId, MESSAGE_PAGE + 1);
     const hasMore = rows.length > MESSAGE_PAGE;
-    return { messages: rows.slice(0, MESSAGE_PAGE).reverse().map((m) => this.publicMessage(m)), hasMore };
+    return { messages: rows.slice(0, MESSAGE_PAGE).reverse().map((m) => this.publicMessage(m)), hasMore, now: Date.now() };
   }
 
   async sendMessage(token, username, text) {
@@ -1116,7 +1126,55 @@ export class Accounts extends DurableObject {
     // Reactions: [{ from: username, emoji }], in the order they were left.
     const reactions = parseReactions(m.reactions);
     message.reactions = Object.entries(reactions).map(([id, emoji]) => ({ from: name(id), emoji }));
+    // Edited: what it said before, oldest first ([{ text, at }]). Unsent: only that it was sent.
+    message.edits = parseEdits(m.edits).map((v) => ({ text: v.text, at: new Date(v.at).toISOString() }));
+    message.unsent = Boolean(m.unsent);
     return message;
+  }
+
+  // One of my own text messages to a friend, to edit or unsend. -> { me, other, m } or an error
+  async myMessage(token, username, id) {
+    const me = await this.auth(token);
+    if (!me) return unauthorized();
+    const other = String(username || '').toLowerCase();
+    if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
+    if (!this.burst(`change:${me}`, BURSTS.change)) return fail(429, 'Slow down a little');
+    const m = this.row('SELECT * FROM messages WHERE id = ? AND sender = ? AND recipient = ?', Number(id) || 0, me, other);
+    if (!m || m.unsent) return fail(404, 'That message is gone');
+    if (m.code) return fail(400, "Game invitations can't be edited or unsent");
+    return { me, other, m };
+  }
+
+  // Change what one of my messages says, within the limits in site/js/rules.js. The earlier
+  // version is kept, and both players can see it. No new notification. -> { message }
+  async editMessage(token, username, id, text) {
+    const found = await this.myMessage(token, username, id);
+    if (found.error) return found;
+    const { m } = found;
+    const clean = cleanText(text);
+    if (!clean) return fail(400, 'Type a message first');
+    if (clean.length > MAX_MESSAGE) return fail(400, `Messages can be at most ${MAX_MESSAGE} characters`);
+    if (clean === m.body) return { message: this.publicMessage(m) };
+    const edits = parseEdits(m.edits);
+    const why = whyNoEdit(m.at, edits.length);
+    if (why) return fail(409, why);
+    edits.push({ text: m.body, at: m.edited_at || m.at });
+    this.sql.exec('UPDATE messages SET body = ?, edits = ?, edited_at = ? WHERE id = ?', clean, JSON.stringify(edits), Date.now(), m.id);
+    return { message: this.inviteChanged(m.id) };
+  }
+
+  // Take back one of my messages, within the limit in site/js/rules.js. Its text, earlier versions
+  // and reactions are deleted for good; only "… unsent a message" stays in its place, and it
+  // no longer counts as unread. -> { message }
+  async unsendMessage(token, username, id) {
+    const found = await this.myMessage(token, username, id);
+    if (found.error) return found;
+    const { other, m } = found;
+    const why = whyNoUnsend(m.at);
+    if (why) return fail(409, why);
+    this.sql.exec("UPDATE messages SET body = '', edits = NULL, edited_at = NULL, reactions = NULL, read = 1, unsent = ? WHERE id = ?", Date.now(), m.id);
+    if (!m.read) this.pushFriends(other); // their unread count
+    return { message: this.inviteChanged(m.id) };
   }
 
   // React to a message in the conversation with a friend (theirs or mine), or take my reaction
@@ -1133,7 +1191,7 @@ export class Accounts extends DurableObject {
     if (!this.burst(`react:${me}`, BURSTS.react)) return fail(429, 'Slow down a little');
     const m = this.row(`SELECT * FROM messages WHERE id = ? AND ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?))`,
       Number(id) || 0, me, other, other, me);
-    if (!m) return fail(404, 'That message is gone');
+    if (!m || m.unsent) return fail(404, 'That message is gone');
     const reactions = parseReactions(m.reactions);
     const before = reactions[me] || '';
     delete reactions[me]; // a changed reaction goes to the end
@@ -1236,7 +1294,8 @@ export class Accounts extends DurableObject {
     return old.length === 50; // more to do
   }
 
-  // Tell both players' open pages how a message now stands (an invitation's state, reactions).
+  // Tell both players' open pages how a message now stands (an invitation's state, reactions,
+  // edited or unsent).
   inviteChanged(id) {
     const m = this.row('SELECT * FROM messages WHERE id = ?', id);
     const message = this.publicMessage(m);
@@ -1638,6 +1697,13 @@ function parseReactions(json) {
   try { r = JSON.parse(json || '{}'); } catch { return {}; }
   if (!r || typeof r !== 'object' || Array.isArray(r)) return {};
   return Object.fromEntries(Object.entries(r).filter(([, e]) => isReaction(e)));
+}
+
+// A message's edits column -> [{ text, at }], oldest first.
+function parseEdits(json) {
+  let list;
+  try { list = JSON.parse(json || '[]'); } catch { return []; }
+  return Array.isArray(list) ? list.filter((v) => v && typeof v.text === 'string' && Number.isFinite(v.at)) : [];
 }
 
 function cleanText(text) {
