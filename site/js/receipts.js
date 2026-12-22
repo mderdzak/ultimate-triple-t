@@ -7,7 +7,7 @@
 //   list     my messages in the conversation, oldest first: [{ id, read, readAt }]
 //            (leave out unsent ones and ones still being sent)
 // receiptLine(label) -> the element to put under that message
-import { shortWhen } from './timestamps.js?v=1';
+import { shortWhen } from './timestamps.js?v=2';
 
 export function receiptLabels(list) {
   const labels = new Map();
