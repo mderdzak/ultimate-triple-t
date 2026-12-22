@@ -27,7 +27,8 @@ import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.j
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=9';
 import { messageTools, setServerTime } from './message-edit.js?v=1';
 import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
-import { receiptLabels, receiptLine } from './receipts.js?v=2';
+import { receiptLabels, receiptLine } from './receipts.js?v=3';
+import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=1';
 import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
 
 const AUTH_KEY = 'utt-auth';
@@ -236,6 +237,7 @@ function markDmRead() {
   api.markRead(name, last).catch(() => { if (dmWith === name && dmReadUpTo === last) dmReadUpTo = before; });
 }
 onLook(markDmRead);
+slideForTimes($('#dm-log'));
 
 // Get the latest messages of the open conversation again: whatever arrived, changed or was read
 // while the app was in the background or the connection was down. Then they've been read.
@@ -1480,25 +1482,21 @@ function renderDm(scrollToEnd = false) {
     log.append(empty);
   }
   const receipts = receiptLabels(dmMessages.filter((m) => m.from.toLowerCase() === myName && !m.unsent));
-  let lastDay = null;
+  let before = null; // when the message above was sent
   all.forEach((m, i) => {
     const mine = m.from.toLowerCase() === myName;
     const at = m.at ? new Date(m.at) : new Date();
-    const day = at.toDateString();
-    if (day !== lastDay) {
-      lastDay = day;
-      const sep = document.createElement('li');
-      sep.className = 'dm-day';
-      sep.textContent = dayLabel(at);
-      log.append(sep);
-    }
+    const stamped = needsStamp(at, before);
+    if (stamped) log.append(stampLine(at));
+    before = at;
     const prev = all[i - 1];
     const x = m.pending || m.code ? null : dmMessage(m, mine);
     if (m.unsent) { log.append(dmTools.unsentLine(x)); return; }
-    const continued = prev && !prev.unsent && prev.from === m.from && (!prev.at || new Date(prev.at).toDateString() === day);
+    const continued = prev && !prev.unsent && prev.from === m.from && !stamped;
     const li = document.createElement('li');
     li.className = `msg${mine ? ' mine' : ''}${m.pending ? ' sending' : ''}${continued ? ' continued' : ''}${m.code ? ' invite' : ''}`;
     if (!m.pending) li.dataset.id = m.id;
+    li.dataset.time = timeText(at);
     const editor = x && dmTools.editor(x);
     if (editor) {
       li.classList.add('being-edited');
@@ -1623,14 +1621,6 @@ function inviteActions(m, mine) {
     box.append(tag(invite.status === 'unfinished' ? 'Not finished' : 'Cancelled'));
   }
   return box;
-}
-
-function dayLabel(d) {
-  const today = new Date();
-  const yesterday = new Date(Date.now() - 86400000);
-  if (d.toDateString() === today.toDateString()) return 'Today';
-  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
 
 async function submitDm(e) {

@@ -7,11 +7,13 @@
 //   list     my messages in the conversation, oldest first: [{ id, read, readAt }]
 //            (leave out unsent ones and ones still being sent)
 // receiptLine(label) -> the element to put under that message
+import { shortWhen } from './timestamps.js?v=1';
+
 export function receiptLabels(list) {
   const labels = new Map();
   const read = list.reduce((found, m, i) => (m.read ? i : found), -1);
   const newest = list.length - 1;
-  if (read >= 0) labels.set(list[read].id, { word: 'Read', when: list[read].readAt ? whenText(new Date(list[read].readAt)) : '' });
+  if (read >= 0) labels.set(list[read].id, { word: 'Read', when: list[read].readAt ? shortWhen(new Date(list[read].readAt)) : '' });
   if (newest > read) labels.set(list[newest].id, { word: 'Delivered', when: '' });
   return labels;
 }
@@ -24,13 +26,4 @@ export function receiptLine({ word, when }) {
   el.append(strong);
   if (when) el.append(` ${when}`);
   return el;
-}
-
-// The time if it was today, "Yesterday", or else the date.
-function whenText(d) {
-  const now = new Date();
-  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
 }
