@@ -18,7 +18,7 @@
 //             who reacted with what (JSON: account id -> one of REACTIONS in site/js/rules.js).
 //             edits: what an edited message said before, oldest first (JSON). unsent: when its
 //             sender took it back (its text, earlier versions and reactions are deleted).
-//             delivered_at / read_at: when it first reached a device of theirs, and was read
+//             read_at: when it was read
 //   games     every finished game with at least one signed-in player: who played, the result,
 //             the rating changes and all the moves, for the game history and replays
 //   push_subs devices that asked for notifications (a push-service address and that device's
@@ -56,8 +56,8 @@
 //   { type: 'message', message }                               a new message to or from me
 //   { type: 'message-update', message }                        a message changed (an invitation's state,
 //                                                              reactions, edited or unsent)
-//   { type: 'receipt', by, upTo, at, read }                    a friend got (or, read: true, has read) my
-//                                                              messages up to the one with id upTo
+//   { type: 'receipt', by, upTo, at, read: true }              a friend has read my messages, up to the
+//                                                              one with id upTo
 //   { type: 'reaction', from, body }                           a friend reacted to a message of mine
 //   { type: 'history' }                                        one of my games was saved
 //   { type: 'typing', from, typing }                           a friend started or stopped typing to me
@@ -66,9 +66,8 @@
 //   { type: 'settings', theme }                                my appearance setting ('light' | 'dark' |
 //                                                              'system', or null if none saved yet)
 //   { type: 'email', email }                                   my recovery email changed
-// and sends { type: 'typing', to, typing } while I type a message to a friend,
-// { type: 'presence', visible } whenever the page is shown or hidden, and { type: 'delivered', id }
-// when a friend's message arrives (id: that message).
+// and sends { type: 'typing', to, typing } while I type a message to a friend, and
+// { type: 'presence', visible } whenever the page is shown or hidden.
 //
 // Notifications vs. pop-ups: decided per device (a device = a sign-in: its pages' live
 // connections and its notification address carry the same sign-in). A device showing the app
@@ -236,10 +235,13 @@ export class Accounts extends DurableObject {
     // edited_at: when the version showing now was written.
     if (!messageColumns.includes('edited_at')) this.sql.exec('ALTER TABLE messages ADD COLUMN edited_at INTEGER');
     if (!messageColumns.includes('unsent')) this.sql.exec('ALTER TABLE messages ADD COLUMN unsent INTEGER');
-    // Receipts: when the message first reached a device of the recipient's, and when they read it.
-    // Messages read before this have no time (only read = 1).
-    if (!messageColumns.includes('delivered_at')) this.sql.exec('ALTER TABLE messages ADD COLUMN delivered_at INTEGER');
+    // read_at: when it was read. Messages read before this was kept have no time (only read = 1).
     if (!messageColumns.includes('read_at')) this.sql.exec('ALTER TABLE messages ADD COLUMN read_at INTEGER');
+    // A column briefly used to note when a message reached one of the recipient's devices. Now a
+    // message counts as delivered as soon as it's stored here.
+    if (messageColumns.includes('delivered_at')) {
+      try { this.sql.exec('ALTER TABLE messages DROP COLUMN delivered_at'); } catch (err) { console.error('dropping delivered_at failed', err); }
+    }
     if (!this.row("SELECT value FROM meta WHERE key = 'inviteBackfill'")) this.backfillFinishedInvites();
     // No two accounts with the same email (older accounts with none don't count).
     this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email) WHERE email IS NOT NULL');
@@ -1057,7 +1059,7 @@ export class Accounts extends DurableObject {
     const other = String(username || '').toLowerCase();
     if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
     const beforeId = Number.isInteger(Number(before)) && Number(before) > 0 ? Number(before) : Number.MAX_SAFE_INTEGER;
-    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read, invite, invite_game, invite_winner, invite_settings, reactions, edits, unsent, delivered_at, read_at FROM messages
+    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read, invite, invite_game, invite_winner, invite_settings, reactions, edits, unsent, read_at FROM messages
       WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id < ?
       ORDER BY id DESC LIMIT ?`, me, other, other, me, beforeId, MESSAGE_PAGE + 1);
     const hasMore = rows.length > MESSAGE_PAGE;
@@ -1080,7 +1082,7 @@ export class Accounts extends DurableObject {
     return this.deliver(String(from).toLowerCase(), String(to).toLowerCase(), 'Invited you to a game', String(code), cleanInviteSettings(settings));
   }
 
-  async deliver(me, other, body, code, settings = null) {
+  deliver(me, other, body, code, settings = null) {
     if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
     if (!this.burst(`msg:${me}`, BURSTS.message)) return fail(429, 'Slow down a little');
     const at = Date.now();
@@ -1100,13 +1102,11 @@ export class Accounts extends DurableObject {
     // A notification on each of their devices that isn't showing the app right now (if they
     // turned them on there).
     const from = message.from;
-    const key = await this.deliveredKey(id);
     this.ctx.waitUntil(this.notify(other, {
       title: from,
       body: code ? inviteText(settings) : body.length > 140 ? `${body.slice(0, 139)}…` : body,
       url: `./?dm=${encodeURIComponent(from)}`,
       tag: `dm-${from}`,
-      delivered: { id, key }, // the device sends this back when the notification arrives (pushDelivered)
     }));
     return { message };
   }
@@ -1121,44 +1121,17 @@ export class Accounts extends DurableObject {
     const last = this.row('SELECT MAX(id) AS id FROM messages WHERE sender = ? AND recipient = ? AND read = 0 AND id <= ?', other, me, max).id;
     if (last) {
       const at = Date.now();
-      this.sql.exec(`UPDATE messages SET read = 1, read_at = ?, delivered_at = COALESCE(delivered_at, ?)
-        WHERE sender = ? AND recipient = ? AND read = 0 AND id <= ?`, at, at, other, me, last);
-      this.pushReceipt(other, me, last, at, true);
+      this.sql.exec(`UPDATE messages SET read = 1, read_at = ?
+        WHERE sender = ? AND recipient = ? AND read = 0 AND id <= ?`, at, other, me, last);
+      this.pushReceipt(other, me, last, at);
     }
     this.pushFriends(me);
     return { ok: true };
   }
 
-  // Friends' messages to `me` (up to id `upTo`) have reached one of my devices: note when, and
-  // tell whoever sent them. sender: only theirs.
-  markDelivered(me, upTo = Number.MAX_SAFE_INTEGER, sender = null) {
-    const at = Date.now();
-    const rows = this.rows(`SELECT sender, MAX(id) AS id FROM messages
-      WHERE recipient = ? AND read = 0 AND delivered_at IS NULL AND id <= ? GROUP BY sender`, me, upTo);
-    for (const r of rows) {
-      if (sender && r.sender !== sender) continue;
-      this.sql.exec(`UPDATE messages SET delivered_at = ?
-        WHERE sender = ? AND recipient = ? AND read = 0 AND delivered_at IS NULL AND id <= ?`, at, r.sender, me, r.id);
-      this.pushReceipt(r.sender, me, r.id, at, false);
-    }
-  }
-
-  pushReceipt(to, by, upTo, at, read) {
-    this.push(to, { type: 'receipt', by: this.publicUser(by)?.username || by, upTo, at: new Date(at).toISOString(), read });
-  }
-
-  // A notification about a message arrived on a device whose app may be closed: its service
-  // worker (site/sw.js) says so. It has no sign-in, so it sends back the key that came inside the
-  // (encrypted) notification, which only works for that one message.
-  async pushDelivered(id, key) {
-    if (!Number.isInteger(id) || typeof key !== 'string' || !safeEqual(key, await this.deliveredKey(id))) return fail(403, 'Not allowed');
-    const m = this.row('SELECT sender, recipient FROM messages WHERE id = ?', id);
-    if (m) this.markDelivered(m.recipient, id, m.sender);
-    return { ok: true };
-  }
-
-  deliveredKey(id) {
-    return hmacHex(this.ipKey, `delivered:${id}`);
+  // `by` has read the messages from `to`, up to id `upTo`.
+  pushReceipt(to, by, upTo, at) {
+    this.push(to, { type: 'receipt', by: this.publicUser(by)?.username || by, upTo, at: new Date(at).toISOString(), read: true });
   }
 
   publicMessage(m) {
@@ -1180,9 +1153,7 @@ export class Accounts extends DurableObject {
     // Edited: what it said before, oldest first ([{ text, at }]). Unsent: only that it was sent.
     message.edits = parseEdits(m.edits).map((v) => ({ text: v.text, at: new Date(v.at).toISOString() }));
     message.unsent = Boolean(m.unsent);
-    // Receipts: whether it reached a device of the recipient's, and when they read it (null: not
-    // read, or read before the time was kept).
-    message.delivered = Boolean(m.delivered_at || m.read);
+    // When it was read (null: not read, or read before the time was kept).
     message.readAt = m.read_at ? new Date(m.read_at).toISOString() : null;
     return message;
   }
@@ -1603,14 +1574,12 @@ export class Accounts extends DurableObject {
     server.send(JSON.stringify({ type: 'friends', ...this.friendList(me) }));
     server.send(JSON.stringify({ type: 'games', codes: this.gameCodes(me) }));
     server.send(JSON.stringify({ type: 'settings', theme: this.row('SELECT theme FROM users WHERE id = ?', me)?.theme ?? null }));
-    this.markDelivered(me); // whatever arrived while no page of theirs was open
     this.presenceChanged(me); // (the page says straight away if it's hidden, which is checked again)
     return upgradeResponse(request, client);
   }
 
-  // What the page sends here: whether it's shown, that a friend's message arrived, and that I'm
-  // typing a message to a friend (or stopped), which is passed on to that friend if they're in
-  // the app, and never stored.
+  // What the page sends here: whether it's shown, and that I'm typing a message to a friend (or
+  // stopped), which is passed on to that friend if they're in the app, and never stored.
   async webSocketMessage(ws, message) {
     if (typeof message !== 'string' || message.length > 200) return;
     let msg;
@@ -1619,11 +1588,6 @@ export class Accounts extends DurableObject {
       const att = ws.deserializeAttachment() || {};
       ws.serializeAttachment({ ...att, visible: msg.visible !== false, since: Date.now() });
       if (att.user) this.presenceChanged(att.user);
-      return;
-    }
-    if (msg && msg.type === 'delivered') {
-      const user = (ws.deserializeAttachment() || {}).user;
-      if (user && Number.isInteger(msg.id)) this.markDelivered(user, msg.id);
       return;
     }
     if (!msg || msg.type !== 'typing' || typeof msg.to !== 'string') return;
