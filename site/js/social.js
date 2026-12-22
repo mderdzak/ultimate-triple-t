@@ -28,6 +28,7 @@ import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailPr
 import { messageTools, setServerTime } from './message-edit.js?v=1';
 import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
 import { receiptLabels, receiptLine } from './receipts.js?v=2';
+import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
 
 const AUTH_KEY = 'utt-auth';
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
@@ -191,8 +192,8 @@ function onMessage(m) {
   if (screen === 'dm' && dmWith && other.toLowerCase() === dmWith.toLowerCase()) {
     if (!dmMessages.some((x) => x.id === m.id)) dmMessages.push(m);
     renderDm();
-    if (!mine && !document.hidden) markDmRead();
-    else if (!mine) toast(m);
+    if (!mine && document.hidden) toast(m);
+    else if (!mine) markDmRead();
     return;
   }
   if (!mine) toast(m);
@@ -220,11 +221,21 @@ function onReceipt({ by, upTo, at }) {
   renderDm();
 }
 
-// The messages on screen have been read (the friend sees "Read").
+// The friend's messages somebody is really looking at in the open conversation have been read (the
+// friend sees "Read"): see attention.js.
+let dmReadUpTo = 0; // the last message (id) I've told the server I read, in this conversation
 function markDmRead() {
-  if (screen !== 'dm' || !dmWith || document.hidden || !dmMessages.length) return;
-  api.markRead(dmWith, dmMessages[dmMessages.length - 1].id).catch(() => {});
+  if (screen !== 'dm' || !dmWith || !someoneHere()) return;
+  const name = dmWith;
+  const seen = lastSeen($('#dm-log'));
+  const theirs = dmMessages.filter((m) => m.id <= seen && m.from.toLowerCase() === name.toLowerCase());
+  const last = theirs.length ? theirs[theirs.length - 1].id : 0;
+  if (last <= dmReadUpTo) return;
+  const before = dmReadUpTo;
+  dmReadUpTo = last;
+  api.markRead(name, last).catch(() => { if (dmWith === name && dmReadUpTo === last) dmReadUpTo = before; });
 }
+onLook(markDmRead);
 
 // Get the latest messages of the open conversation again: whatever arrived, changed or was read
 // while the app was in the background or the connection was down. Then they've been read.
@@ -1366,6 +1377,7 @@ export async function openDm(username, errorText = '') {
   showScreen('dm');
   dmWith = f.username;
   dmMessages = [];
+  dmReadUpTo = 0;
   dmOutbox = [];
   dmTools.reset();
   dmHasMore = false;
@@ -1486,6 +1498,7 @@ function renderDm(scrollToEnd = false) {
     const continued = prev && !prev.unsent && prev.from === m.from && (!prev.at || new Date(prev.at).toDateString() === day);
     const li = document.createElement('li');
     li.className = `msg${mine ? ' mine' : ''}${m.pending ? ' sending' : ''}${continued ? ' continued' : ''}${m.code ? ' invite' : ''}`;
+    if (!m.pending) li.dataset.id = m.id;
     const editor = x && dmTools.editor(x);
     if (editor) {
       li.classList.add('being-edited');
