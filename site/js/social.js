@@ -20,12 +20,13 @@
 //   openReplay(id, from) -> Promise   open a game from your history (from: where Back returns to)
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
 //   syncGames(codes)         the games my account is playing on any device: pick up the missing ones
-import * as api from './api.js?v=29';
-import * as push from './push.js?v=17';
-import * as banner from './banner.js?v=12';
+import * as api from './api.js?v=30';
+import * as push from './push.js?v=18';
+import * as banner from './banner.js?v=13';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
-import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=8';
-import { reactable, reactionsPill, openPicker } from './reactions.js?v=1';
+import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=9';
+import { messageTools, setServerTime } from './message-edit.js?v=1';
+import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
 
 const AUTH_KEY = 'utt-auth';
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
@@ -145,7 +146,7 @@ function onLive(msg) {
   } else if (msg.type === 'message' && msg.message) {
     onMessage(msg.message);
   } else if (msg.type === 'message-update' && msg.message) {
-    updateMessage(msg.message); // a game invitation was accepted, turned down or finished, or a reaction
+    updateMessage(msg.message); // a game invitation was accepted, turned down or finished, a reaction, edited or unsent
   } else if (msg.type === 'reaction' && typeof msg.from === 'string') {
     reactionToast(msg);
   } else if (msg.type === 'friend-event' && (msg.kind === 'request' || msg.kind === 'accepted')) {
@@ -193,12 +194,23 @@ function onMessage(m) {
   if (!mine) toast(m);
 }
 
-// A message already shown changed (how a game invitation stands, its reactions): redraw it if
-// it's on screen.
+// A message already shown changed (how a game invitation stands, its reactions, edited or unsent):
+// redraw it if it's on screen.
 function updateMessage(m) {
+  // Unsent before I opened it: its in-app notification goes too.
+  const from = m.from.toLowerCase();
+  if (m.unsent && toastShows.get(from) === m.id) { toastShows.delete(from); banner.hide(`dm-${from}`); }
   const i = dmMessages.findIndex((x) => x.id === m.id);
   if (screen !== 'dm' || i < 0) return;
-  dmMessages[i] = { ...dmMessages[i], invite: m.invite, reactions: m.reactions || [] };
+  dmMessages[i] = { ...dmMessages[i], text: m.text, invite: m.invite, reactions: m.reactions || [], edits: m.edits || [], unsent: Boolean(m.unsent) };
+  renderDm();
+}
+
+// Change some fields of a message in the conversation with `name`, if it's still on screen.
+function patchDm(name, id, fields) {
+  const i = dmMessages.findIndex((x) => x.id === id);
+  if (dmWith !== name || i < 0) return;
+  dmMessages[i] = { ...dmMessages[i], ...fields };
   renderDm();
 }
 
@@ -209,14 +221,14 @@ async function reactToDm(m, emoji) {
   const myName = me ? me.username : '';
   const before = m.reactions || [];
   const others = before.filter((r) => r.from.toLowerCase() !== myName.toLowerCase());
-  updateMessage({ ...m, reactions: emoji ? [...others, { from: myName, emoji }] : others });
+  patchDm(name, m.id, { reactions: emoji ? [...others, { from: myName, emoji }] : others });
   $('#dm-error').textContent = '';
   try {
     const { message } = await api.reactToMessage(name, m.id, emoji);
     if (dmWith === name) updateMessage(message);
   } catch (err) {
     if (dmWith !== name) return;
-    updateMessage({ ...m, reactions: before });
+    patchDm(name, m.id, { reactions: before });
     $('#dm-error').textContent = err.message;
   }
 }
@@ -276,10 +288,14 @@ function sendTyping(on) {
 
 // ---------- toasts: a new message while you're elsewhere ----------
 
+// The message each friend's in-app notification shows (lower-case name -> message id).
+const toastShows = new Map();
+
 // A message (or game invitation) from a friend while you're in the app: an in-app notification
 // at the top (js/banner.js), saying what the phone notification would.
 function toast(m) {
   const friend = friendNamed(m.from);
+  toastShows.set(m.from.toLowerCase(), m.id);
   banner.show({
     key: `dm-${m.from.toLowerCase()}`,
     title: m.from,
@@ -294,6 +310,7 @@ function toast(m) {
 function reactionToast(r) {
   if (screen === 'dm' && dmWith && dmWith.toLowerCase() === r.from.toLowerCase() && !document.hidden) return;
   const friend = friendNamed(r.from);
+  toastShows.delete(r.from.toLowerCase());
   banner.show({
     key: `dm-${r.from.toLowerCase()}`,
     title: r.from,
@@ -360,7 +377,7 @@ function inviteError(err) {
 export function onShow(name) {
   if (name !== 'dm') sendTyping(false);
   screen = name;
-  if (name !== 'dm') { dmWith = null; dmMessages = []; dmOutbox = []; }
+  if (name !== 'dm') { dmWith = null; dmMessages = []; dmOutbox = []; dmTools.reset(); }
   if (name !== 'friends') { hideSearch(); $('#friend-search-input').value = ''; }
   if (name !== 'account') $('#bio-form').hidden = true;
   document.querySelectorAll('.account-bar .btn').forEach((b) => b.classList.remove('current'));
@@ -1310,6 +1327,7 @@ export async function openDm(username, errorText = '') {
   dmWith = f.username;
   dmMessages = [];
   dmOutbox = [];
+  dmTools.reset();
   dmHasMore = false;
   $('#dm-error').textContent = errorText;
   $('#dm-input').value = '';
@@ -1317,7 +1335,8 @@ export async function openDm(username, errorText = '') {
   renderDm();
   renderDmTyping();
   try {
-    const { messages, hasMore } = await api.getMessages(f.username);
+    const { messages, hasMore, now } = await api.getMessages(f.username);
+    setServerTime(now);
     if (dmWith !== f.username) return;
     dmMessages = messages;
     dmHasMore = hasMore;
@@ -1363,12 +1382,37 @@ function renderDmHead() {
   meta.append(dot, `${isCreator(f.username) ? 'Site creator · ' : ''}${f.online ? 'Online' : 'Offline'} · rating ${f.rating} · ${record(f)}`);
 }
 
+// Unsending and editing my messages (js/message-edit.js).
+const dmTools = messageTools({
+  log: () => $('#dm-log'),
+  redraw: () => renderDm(),
+  error: (text) => { $('#dm-error').textContent = text; },
+});
+
+// A message of the open conversation, as message-edit.js wants it.
+function dmMessage(m, mine) {
+  const name = dmWith;
+  const done = ({ message }) => { if (dmWith === name) updateMessage(message); };
+  return {
+    key: `dm-${m.id}`,
+    m,
+    mine,
+    open: true,
+    who: m.from,
+    latest: () => (dmWith === name ? dmMessages.find((x) => x.id === m.id) : undefined),
+    change: (fields) => patchDm(name, m.id, fields),
+    edit: async (text) => done(await api.editMessage(name, m.id, text)),
+    unsend: async () => done(await api.unsendMessage(name, m.id)),
+  };
+}
+
 function renderDm(scrollToEnd = false) {
   const log = $('#dm-log');
   const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   const myName = me ? me.username.toLowerCase() : '';
   const waiting = dmOutbox.filter((o) => !dmMessages.some((m) => m.id > o.afterId && m.from.toLowerCase() === myName && m.text === o.text));
   const all = [...dmMessages, ...waiting];
+  const redrawn = dmTools.beforeRedraw();
   log.textContent = '';
 
   if (dmHasMore) {
@@ -1396,9 +1440,18 @@ function renderDm(scrollToEnd = false) {
       log.append(sep);
     }
     const prev = all[i - 1];
-    const continued = prev && prev.from === m.from && (!prev.at || new Date(prev.at).toDateString() === day);
+    const x = m.pending || m.code ? null : dmMessage(m, mine);
+    if (m.unsent) { log.append(dmTools.unsentLine(x)); return; }
+    const continued = prev && !prev.unsent && prev.from === m.from && (!prev.at || new Date(prev.at).toDateString() === day);
     const li = document.createElement('li');
     li.className = `msg${mine ? ' mine' : ''}${m.pending ? ' sending' : ''}${continued ? ' continued' : ''}${m.code ? ' invite' : ''}`;
+    const editor = x && dmTools.editor(x);
+    if (editor) {
+      li.classList.add('being-edited');
+      li.append(editor);
+      log.append(li);
+      return;
+    }
     const text = document.createElement('p');
     text.className = 'msg-text';
     text.title = at.toLocaleString();
@@ -1414,17 +1467,20 @@ function renderDm(scrollToEnd = false) {
     if (!m.pending) {
       const current = () => (m.reactions || []).find((r) => r.from.toLowerCase() === myName)?.emoji || '';
       const pick = (emoji) => reactToDm(m, emoji);
-      reactable(text, { key: `dm-${m.id}`, current, pick });
+      const actions = () => (x ? dmTools.actions(x, text) : []);
+      reactable(text, { key: `dm-${m.id}`, current, pick, actions, focusable: Boolean(x) && dmTools.canChange(x) });
       const pill = reactionsPill((m.reactions || []).map((r) => ({
         emoji: r.emoji,
         mine: r.from.toLowerCase() === myName,
         who: r.from.toLowerCase() === myName ? 'You' : r.from,
-      })), () => openPicker(text, current(), pick));
+      })), () => openPicker(text, current(), pick, actions()));
       if (pill) { text.append(pill); li.classList.add('has-reactions'); }
     }
     li.append(text);
+    if (x) dmTools.addEdits(x, li, text);
     log.append(li);
   });
+  redrawn();
   if (scrollToEnd || nearBottom || waiting.length) log.scrollTop = log.scrollHeight;
 }
 

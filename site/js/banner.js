@@ -18,7 +18,7 @@
 // so they wait. When you come back they show, unless notifications are on for this device: then
 // you've already had them as notifications.
 import { avatarEl } from './avatars.js?v=3';
-import * as push from './push.js?v=17';
+import * as push from './push.js?v=18';
 
 const SHOW_MS = 7000;
 const ACTION_MS = 12000;
@@ -42,6 +42,7 @@ export function show(card) {
 
 // Close the card for `key` (for example once you've opened that game anyway).
 export function hide(key) {
+  pending = pending.filter((p) => p.key !== String(key));
   const s = shown.get(String(key));
   if (s) dismiss(String(key));
 }
