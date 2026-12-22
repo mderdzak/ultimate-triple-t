@@ -1,6 +1,6 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=31'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=47';
+import * as social from './social.js?v=48';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
@@ -14,7 +14,8 @@ import { botMove } from './coach.js?v=2';
 import { reviewPanel } from './review.js?v=2';
 import { messageTools, setServerTime } from './message-edit.js?v=1';
 import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
-import { receiptLabels, receiptLine } from './receipts.js?v=2';
+import { receiptLabels, receiptLine } from './receipts.js?v=3';
+import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=1';
 import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
@@ -1872,6 +1873,7 @@ function sendSeen(g) {
   g.live.notify({ type: 'seen', chatId: last, read: true });
 }
 onLook(() => sendSeen(cur));
+slideForTimes($('#chat-log'));
 
 // Unsending and editing my chat messages (js/message-edit.js).
 const chatTools = messageTools({
@@ -1927,16 +1929,22 @@ function renderChat(all = false) {
   const got = cur.receipts[opponentRole(cur)] || { read: 0, readAt: null };
   const receipts = receiptLabels(chat.filter((m) => m.from === session.role && !m.unsent)
     .map((m) => ({ id: m.id, read: m.id <= got.read, readAt: got.readAt })));
+  let before = null; // when the message above was sent
   list.forEach((m, i) => {
     const mine = m.from === session.role;
+    const at = m.at ? new Date(m.at) : new Date();
+    const stamped = needsStamp(at, before);
+    if (stamped) log.append(stampLine(at));
+    before = at;
     const open = !m.pending && state?.status === 'active';
     const x = m.pending ? null : chatMessage(g, m, open);
     if (m.unsent) { log.append(chatTools.unsentLine(x)); return; }
     // Consecutive messages from the same person share one name label.
-    const continued = i > 0 && !list[i - 1].unsent && list[i - 1].from === m.from;
+    const continued = i > 0 && !stamped && !list[i - 1].unsent && list[i - 1].from === m.from;
     const li = document.createElement('li');
     li.className = `msg from-${m.from}${mine ? ' mine' : ''}${m.pending ? ' sending' : ''}${continued ? ' continued' : ''}`;
     if (!m.pending) li.dataset.id = m.id;
+    li.dataset.time = timeText(at);
     if (!continued) {
       const name = document.createElement('div');
       name.className = 'msg-name';
@@ -1952,6 +1960,7 @@ function renderChat(all = false) {
     }
     const text = document.createElement('p');
     text.className = 'msg-text';
+    text.title = at.toLocaleString();
     text.textContent = m.text;
     // Reactions ({ X?: emoji, O?: emoji }): double-tap or right-click a message to react, while
     // the game is on (not to one still being sent).
