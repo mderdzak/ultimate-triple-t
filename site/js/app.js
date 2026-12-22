@@ -1,6 +1,6 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=31'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=46';
+import * as social from './social.js?v=47';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
@@ -15,6 +15,7 @@ import { reviewPanel } from './review.js?v=2';
 import { messageTools, setServerTime } from './message-edit.js?v=1';
 import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
 import { receiptLabels, receiptLine } from './receipts.js?v=2';
+import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
 const FOCUS_KEY = 'utt-focus';     // the one that was on screen, reopened when the app comes back
@@ -728,7 +729,6 @@ document.addEventListener('visibilitychange', () => {
   updateTitle();
   for (const g of games.values()) if (g.live) g.live.reconnectNow();
   if (cur?.live) cur.live.reconnectNow();
-  sendSeen(cur);
   if (lobbyLive) lobbyLive.reconnectNow();
 });
 
@@ -1859,21 +1859,19 @@ function mergeChat(g, list) {
   sendSeen(g);
 }
 
-// Tell the opponent how far I've read in the chat ("Read"), once it's really on screen (on a phone
-// it's under the board, so you may have to scroll down to it).
-let chatInView = false;
+// Tell the opponent how far I've read in the chat ("Read"): only messages somebody is really
+// looking at, in the chat itself (attention.js). On a phone it's under the board, so you may have
+// to scroll down to it.
 function sendSeen(g) {
-  if (!g?.live || g.session.watching || !onGameScreen(g) || !chatInView || document.hidden) return;
-  const theirs = g.chat.filter((m) => m.from !== g.session.role);
+  if (!g?.live || g.session.watching || !onGameScreen(g) || !someoneHere()) return;
+  const seen = lastSeen($('#chat-log'));
+  const theirs = g.chat.filter((m) => m.id <= seen && m.from !== g.session.role);
   const last = theirs.length ? theirs[theirs.length - 1].id : 0;
   if (last <= g.seenSent) return;
   g.seenSent = last;
   g.live.notify({ type: 'seen', chatId: last, read: true });
 }
-new IntersectionObserver((entries) => {
-  chatInView = entries[entries.length - 1].isIntersecting;
-  if (chatInView) sendSeen(cur);
-}, { threshold: 0.5 }).observe($('#chat-log'));
+onLook(() => sendSeen(cur));
 
 // Unsending and editing my chat messages (js/message-edit.js).
 const chatTools = messageTools({
@@ -1938,6 +1936,7 @@ function renderChat(all = false) {
     const continued = i > 0 && !list[i - 1].unsent && list[i - 1].from === m.from;
     const li = document.createElement('li');
     li.className = `msg from-${m.from}${mine ? ' mine' : ''}${m.pending ? ' sending' : ''}${continued ? ' continued' : ''}`;
+    if (!m.pending) li.dataset.id = m.id;
     if (!continued) {
       const name = document.createElement('div');
       name.className = 'msg-name';
