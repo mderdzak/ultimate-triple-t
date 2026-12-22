@@ -104,7 +104,8 @@ export const removeFriend = (username) => request('DELETE', `/friends/${encodeUR
 export const getMessages = (username, before) =>
   request('GET', `/messages/${encodeURIComponent(username)}${before ? `?before=${before}` : ''}`);
 export const sendMessage = (username, text) => request('POST', `/messages/${encodeURIComponent(username)}`, { text });
-export const markRead = (username) => request('POST', `/messages/${encodeURIComponent(username)}/read`, {});
+// upTo: the id of the newest message on screen.
+export const markRead = (username, upTo) => request('POST', `/messages/${encodeURIComponent(username)}/read`, { upTo });
 // React to a message (its id) with one of REACTIONS in rules.js, or take my reaction off with ''.
 export const reactToMessage = (username, id, emoji) => request('POST', `/messages/${encodeURIComponent(username)}/react`, { id, emoji });
 // Change what one of my messages says, or take it back (the limits are in rules.js).

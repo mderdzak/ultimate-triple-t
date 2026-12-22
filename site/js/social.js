@@ -20,13 +20,14 @@
 //   openReplay(id, from) -> Promise   open a game from your history (from: where Back returns to)
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
 //   syncGames(codes)         the games my account is playing on any device: pick up the missing ones
-import * as api from './api.js?v=30';
-import * as push from './push.js?v=18';
-import * as banner from './banner.js?v=13';
+import * as api from './api.js?v=31';
+import * as push from './push.js?v=19';
+import * as banner from './banner.js?v=14';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=9';
 import { messageTools, setServerTime } from './message-edit.js?v=1';
 import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
+import { receiptLabels, receiptLine } from './receipts.js?v=1';
 
 const AUTH_KEY = 'utt-auth';
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
@@ -117,6 +118,7 @@ function connectLive() {
   if (live) live.close();
   live = api.connect(api.mePath(token), {
     message: onLive,
+    status(s) { if (s === 'live') refreshDm(); }, // reconnected: anything missed meanwhile
     closed(code) {
       live = null;
       if (code === api.SIGNED_OUT) signOutLocally();
@@ -147,6 +149,8 @@ function onLive(msg) {
     onMessage(msg.message);
   } else if (msg.type === 'message-update' && msg.message) {
     updateMessage(msg.message); // a game invitation was accepted, turned down or finished, a reaction, edited or unsent
+  } else if (msg.type === 'receipt' && typeof msg.by === 'string') {
+    onReceipt(msg);
   } else if (msg.type === 'reaction' && typeof msg.from === 'string') {
     reactionToast(msg);
   } else if (msg.type === 'friend-event' && (msg.kind === 'request' || msg.kind === 'accepted')) {
@@ -183,11 +187,14 @@ document.addEventListener('utt-theme-change', (e) => {
 function onMessage(m) {
   const mine = m.from.toLowerCase() === me?.username.toLowerCase();
   const other = mine ? m.to : m.from;
-  if (!mine) setTyping(m.from, false); // their message arrived: they've stopped typing
+  if (!mine) {
+    setTyping(m.from, false); // their message arrived: they've stopped typing
+    live?.notify({ type: 'delivered', id: m.id }); // they see "Delivered"
+  }
   if (screen === 'dm' && dmWith && other.toLowerCase() === dmWith.toLowerCase()) {
     if (!dmMessages.some((x) => x.id === m.id)) dmMessages.push(m);
     renderDm();
-    if (!mine && !document.hidden) api.markRead(dmWith).catch(() => {});
+    if (!mine && !document.hidden) markDmRead();
     else if (!mine) toast(m);
     return;
   }
@@ -204,6 +211,42 @@ function updateMessage(m) {
   if (screen !== 'dm' || i < 0) return;
   dmMessages[i] = { ...dmMessages[i], text: m.text, invite: m.invite, reactions: m.reactions || [], edits: m.edits || [], unsent: Boolean(m.unsent) };
   renderDm();
+}
+
+// A friend got, or read, my messages up to the one with id upTo.
+function onReceipt({ by, upTo, at, read }) {
+  if (screen !== 'dm' || !dmWith || by.toLowerCase() !== dmWith.toLowerCase()) return;
+  dmMessages = dmMessages.map((m) => {
+    if (m.id > upTo || m.read || m.from.toLowerCase() === by.toLowerCase()) return m;
+    return read ? { ...m, delivered: true, read: true, readAt: at } : { ...m, delivered: true };
+  });
+  renderDm();
+}
+
+// The messages on screen have been read (the friend sees "Read").
+function markDmRead() {
+  if (screen !== 'dm' || !dmWith || document.hidden || !dmMessages.length) return;
+  api.markRead(dmWith, dmMessages[dmMessages.length - 1].id).catch(() => {});
+}
+
+// Get the latest messages of the open conversation again: whatever arrived, changed or was read
+// while the app was in the background or the connection was down. Then they've been read.
+async function refreshDm() {
+  const name = dmWith;
+  if (screen !== 'dm' || !name || !dmMessages.length) return; // (still opening: openDm gets them)
+  try {
+    const { messages, hasMore } = await api.getMessages(name);
+    if (dmWith !== name || !messages.length) return;
+    const first = messages[0].id;
+    const last = messages[messages.length - 1].id;
+    // Keep the earlier pages, unless so much arrived that there'd be a gap after them.
+    const joinsUp = !hasMore || dmMessages.some((m) => m.id >= first);
+    const older = joinsUp ? dmMessages.filter((m) => m.id < first) : [];
+    if (!older.length) dmHasMore = hasMore;
+    dmMessages = [...older, ...messages, ...dmMessages.filter((m) => m.id > last)];
+    renderDm();
+    markDmRead();
+  } catch {}
 }
 
 // Change some fields of a message in the conversation with `name`, if it's still on screen.
@@ -237,7 +280,7 @@ async function reactToDm(m, emoji) {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (live) live.reconnectNow();
-  if (screen === 'dm' && dmWith) api.markRead(dmWith).catch(() => {});
+  refreshDm();
 });
 
 // ---------- "typing…" ----------
@@ -1341,7 +1384,7 @@ export async function openDm(username, errorText = '') {
     dmMessages = messages;
     dmHasMore = hasMore;
     renderDm(true);
-    api.markRead(f.username).catch(() => {});
+    markDmRead();
   } catch (err) {
     $('#dm-error').textContent = err.message;
   }
@@ -1427,6 +1470,7 @@ function renderDm(scrollToEnd = false) {
     empty.textContent = `Say hi to ${dmWith}.`;
     log.append(empty);
   }
+  const receipts = receiptLabels(dmMessages.filter((m) => m.from.toLowerCase() === myName && !m.unsent));
   let lastDay = null;
   all.forEach((m, i) => {
     const mine = m.from.toLowerCase() === myName;
@@ -1478,6 +1522,7 @@ function renderDm(scrollToEnd = false) {
     }
     li.append(text);
     if (x) dmTools.addEdits(x, li, text);
+    if (receipts.has(m.id)) { li.append(receiptLine(receipts.get(m.id))); li.classList.add('has-receipt'); }
     log.append(li);
   });
   redrawn();

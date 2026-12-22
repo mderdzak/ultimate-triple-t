@@ -1,10 +1,10 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=30'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=44';
+import * as api from './api.js?v=31'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=45';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
-import * as banner from './banner.js?v=13';
+import * as banner from './banner.js?v=14';
 import { avatarEl } from './avatars.js?v=3';
 import { isCreator } from './rules.js?v=9';
 import { markSvg, strikeSvg } from './marks.js?v=2';
@@ -14,6 +14,7 @@ import { botMove } from './coach.js?v=2';
 import { reviewPanel } from './review.js?v=2';
 import { messageTools, setServerTime } from './message-edit.js?v=1';
 import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
+import { receiptLabels, receiptLine } from './receipts.js?v=1';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
 const FOCUS_KEY = 'utt-focus';     // the one that was on screen, reopened when the app comes back
@@ -49,6 +50,8 @@ const TYPING_SEND_MS = 3000;  // while you type, "I'm typing" is sent again this
 //   busy         a move is being submitted
 //   drawBusy     a draw offer or answer is being sent
 //   view         looking back through the moves: the move number shown, or null for now
+//   receipts     how far each player has got in the chat, from the server: { X?, O? }, each
+//                { delivered, read, readAt }; seenSent: what I last told it about me
 //   theyType     the opponent is typing in the chat (a timer that clears it), or null
 //   typingSentAt when I last told the opponent I'm typing (0: I'm not)
 //   thinking     (against the computer) it's working out its move
@@ -64,7 +67,7 @@ function gameRecord(session, state = null) {
   const g = {
     session, state, live: null, connection: 'connecting', spectators: null, presence: null,
     chat: [], outbox: [], unseen: 0, pending: null, busy: false, drawBusy: false, view: null, positions: null,
-    theyType: null, typingSentAt: 0,
+    theyType: null, typingSentAt: 0, receipts: {}, seenSent: '',
   };
   // Resolves once the server has said what the game looks like (or that it's gone).
   g.ready = new Promise((resolve) => { g.markReady = resolve; });
@@ -598,7 +601,7 @@ function openGame(g) {
   saveFocus();
   show('game');
   render(true);
-  if (!g.session.watching) renderChat(true);
+  if (!g.session.watching) { renderChat(true); sendSeen(g); }
   renderMyGames();
 }
 
@@ -677,6 +680,11 @@ function onServerMessage(g, msg) {
   }
   if (msg.type === 'typing' && !g.session.watching && msg.from !== g.session.role) setTheyType(g, msg.typing !== false);
   if (msg.now) setServerTime(msg.now);
+  if (msg.receipts && !g.session.watching) {
+    g.receipts = msg.receipts;
+    if (g === cur && !msg.chat) renderChat();
+  }
+  if (msg.type === 'sync') g.seenSent = ''; // a new connection: say again how far I've read
   if (msg.chat && !g.session.watching) mergeChat(g, msg.chat);
   if (msg.state) applyState(g, msg.state);
 }
@@ -720,6 +728,7 @@ document.addEventListener('visibilitychange', () => {
   updateTitle();
   for (const g of games.values()) if (g.live) g.live.reconnectNow();
   if (cur?.live) cur.live.reconnectNow();
+  sendSeen(cur);
   if (lobbyLive) lobbyLive.reconnectNow();
 });
 
@@ -1847,7 +1856,27 @@ function mergeChat(g, list) {
     banner.hide(`game-${g.session.code}`);
   }
   if (g === cur) renderChat();
+  sendSeen(g);
 }
+
+// Tell the opponent how far I've got in the chat: "Delivered" once their messages are in the app,
+// "Read" once the chat is really on screen (on a phone it's under the board, so you may have to
+// scroll down to it).
+let chatInView = false;
+function sendSeen(g) {
+  if (!g?.live || g.session.watching) return;
+  const theirs = g.chat.filter((m) => m.from !== g.session.role);
+  if (!theirs.length) return;
+  const seen = { chatId: theirs[theirs.length - 1].id, read: onGameScreen(g) && chatInView && !document.hidden };
+  const key = JSON.stringify(seen);
+  if (key === g.seenSent) return;
+  g.seenSent = key;
+  g.live.notify({ type: 'seen', ...seen });
+}
+new IntersectionObserver((entries) => {
+  chatInView = entries[entries.length - 1].isIntersecting;
+  if (chatInView) sendSeen(cur);
+}, { threshold: 0.5 }).observe($('#chat-log'));
 
 // Unsending and editing my chat messages (js/message-edit.js).
 const chatTools = messageTools({
@@ -1900,6 +1929,9 @@ function renderChat(all = false) {
     empty.textContent = 'Say hi to your opponent.';
     log.append(empty);
   }
+  const got = cur.receipts[opponentRole(cur)] || { delivered: 0, read: 0, readAt: null };
+  const receipts = receiptLabels(chat.filter((m) => m.from === session.role && !m.unsent)
+    .map((m) => ({ id: m.id, delivered: m.id <= got.delivered, read: m.id <= got.read, readAt: got.readAt })));
   list.forEach((m, i) => {
     const mine = m.from === session.role;
     const open = !m.pending && state?.status === 'active';
@@ -1939,6 +1971,7 @@ function renderChat(all = false) {
     if (pill) { text.append(pill); li.classList.add('has-reactions'); }
     li.append(text);
     if (x) chatTools.addEdits(x, li, text);
+    if (receipts.has(m.id)) { li.append(receiptLine(receipts.get(m.id))); li.classList.add('has-receipt'); }
     log.append(li);
   });
   redrawn();
