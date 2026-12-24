@@ -1732,8 +1732,13 @@ function parseEdits(json) {
   return Array.isArray(list) ? list.filter((v) => v && typeof v.text === 'string' && Number.isFinite(v.at)) : [];
 }
 
-function cleanText(text) {
-  return typeof text === 'string' ? text.replace(INVISIBLE, '').trim() : '';
+// The invisible joiner stays only where it joins two emoji into one (a family, a heart on fire).
+const EMOJI_JOINER = /(?<=\p{Extended_Pictographic}[\u{fe0f}\u{1f3fb}-\u{1f3ff}]?)\u200d(?=\p{Extended_Pictographic})/u;
+
+// (Also cleans game chat, in index.js.)
+export function cleanText(text) {
+  if (typeof text !== 'string') return '';
+  return text.split(EMOJI_JOINER).map((part) => part.replace(INVISIBLE, '')).join('\u200d').trim();
 }
 
 // algo 1: PBKDF2-SHA256, 100,000 rounds. algo 2: six of those chained (600,000 rounds), each link

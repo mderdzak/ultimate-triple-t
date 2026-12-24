@@ -1,6 +1,6 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=31'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=49';
+import * as social from './social.js?v=50';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
@@ -17,6 +17,7 @@ import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
 import { receiptLabels, receiptLine } from './receipts.js?v=4';
 import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=2';
 import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
+import { sizeEmoji } from './big-emoji.js?v=1';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
 const FOCUS_KEY = 'utt-focus';     // the one that was on screen, reopened when the app comes back
@@ -1962,6 +1963,7 @@ function renderChat(all = false) {
     text.className = 'msg-text';
     text.title = at.toLocaleString();
     text.textContent = m.text;
+    sizeEmoji(text, m.text);
     // Reactions ({ X?: emoji, O?: emoji }): double-tap or right-click a message to react, while
     // the game is on (not to one still being sent).
     const current = () => (m.reactions || {})[session.role] || '';

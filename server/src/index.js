@@ -126,7 +126,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { newBoardState, applyMove } from '../../site/js/game.js';
 import { isReaction, whyNoEdit, whyNoUnsend } from '../../site/js/rules.js';
-import { Accounts, socketToken, upgradeResponse, lookingAt } from './accounts.js';
+import { Accounts, socketToken, upgradeResponse, lookingAt, cleanText } from './accounts.js';
 import { Guard } from './guard.js';
 import { stakes as eloStakes } from './rating.js';
 
@@ -1231,7 +1231,7 @@ function cleanName(value) {
 }
 
 function cleanMessage(value) {
-  const text = typeof value === 'string' ? value.replace(INVISIBLE, '').trim() : '';
+  const text = cleanText(value);
   if (!text) return fail(400, 'Type a message first');
   if (text.length > MAX_CHAT_LENGTH) return fail(400, `Messages can be at most ${MAX_CHAT_LENGTH} characters`);
   return { text };
