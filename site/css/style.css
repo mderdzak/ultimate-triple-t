@@ -1067,6 +1067,10 @@ body {
    just one. */
 .msg .msg-text.big-emoji { padding: 0 2px; background: none; font-size: 2em; line-height: 1.2; }
 .msg .msg-text.big-emoji.one { font-size: 3.2em; }
+/* The same sizes in the box while typing (and editing), with Send staying its usual height. */
+.app .chat-form input.big-emoji, .msg-editor textarea.big-emoji { font-size: 2em; line-height: 1.2; padding-top: 4px; padding-bottom: 4px; }
+.app .chat-form input.big-emoji.one, .msg-editor textarea.big-emoji.one { font-size: 3.2em; }
+.chat-form:has(.big-emoji) { align-items: flex-end; }
 /* Room for the reactions pill, which is wider than one emoji. */
 .msg.has-reactions .msg-text.big-emoji { min-width: 58px; }
 .msg.mine.has-reactions .msg-text.big-emoji { text-align: right; }

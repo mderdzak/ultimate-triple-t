@@ -24,6 +24,7 @@
 //   change   (fields) => change those fields of it on this page, and redraw
 //   edit     async (text) => tell the server; unsend: async () => the same
 import { whyNoEdit, whyNoUnsend } from './rules.js?v=9';
+import { sizeTyped } from './big-emoji.js?v=2';
 
 const POP_MS = 320;
 const MAX_LENGTH = 500;
@@ -205,8 +206,9 @@ export function messageTools({ log, redraw, error }) {
   return { actions, canChange: (x) => canEdit(x) || canUnsend(x), unsentLine, editor, addEdits, beforeRedraw, reset };
 }
 
-// As tall as what's typed.
+// As tall as what's typed (and emoji on their own show big, as they will in the message).
 function fit(box) {
+  sizeTyped(box);
   box.style.height = 'auto';
   box.style.height = `${box.scrollHeight}px`;
 }

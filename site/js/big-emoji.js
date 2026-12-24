@@ -1,9 +1,11 @@
 // Big emoji in a conversation, for friends' messages (social.js) and game chat (app.js). It works
 // like iMessage: a message that's nothing but one emoji shows very big, two or three next to each
 // other show big, and neither has a bubble behind it. Four or more, or any with words, spaces or
-// punctuation, are an ordinary message. The sizes are in css/style.css (.big-emoji).
+// punctuation, are an ordinary message. The box you type in shows the same sizes before you send.
+// The sizes are in css/style.css (.big-emoji).
 //
 // sizeEmoji(el, text)   el: the message's .msg-text element, text: what the message says
+// sizeTyped(box)        the same for a box being typed in: call it whenever what's in it changes
 const MOST = 3;
 
 // One emoji, as people count them. Some are built from several parts: a flag is two letters, a
@@ -26,6 +28,14 @@ export function emojiCount(text) {
 
 export function sizeEmoji(el, text) {
   const n = emojiCount(text);
-  if (n) el.classList.add('big-emoji');
-  if (n === 1) el.classList.add('one');
+  el.classList.toggle('big-emoji', n > 0);
+  el.classList.toggle('one', n === 1);
+}
+
+export function sizeTyped(box) {
+  // A taller box leaves less room for the conversation: if it was at the end, keep it there.
+  const log = box.closest('.chat-form')?.parentElement.querySelector('.chat-log');
+  const atEnd = log && log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  sizeEmoji(box, box.value.trim());
+  if (atEnd) log.scrollTop = log.scrollHeight;
 }

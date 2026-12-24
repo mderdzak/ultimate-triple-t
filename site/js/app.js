@@ -1,6 +1,6 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
 import * as api from './api.js?v=31'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=50';
+import * as social from './social.js?v=51';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
@@ -12,12 +12,12 @@ import * as hero from './hero.js?v=9';
 import { initSegmented } from './segmented.js?v=3';
 import { botMove } from './coach.js?v=2';
 import { reviewPanel } from './review.js?v=2';
-import { messageTools, setServerTime } from './message-edit.js?v=1';
-import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
+import { messageTools, setServerTime } from './message-edit.js?v=2';
+import { reactable, reactionsPill, openPicker } from './reactions.js?v=3';
 import { receiptLabels, receiptLine } from './receipts.js?v=4';
 import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=2';
 import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
-import { sizeEmoji } from './big-emoji.js?v=1';
+import { sizeEmoji, sizeTyped } from './big-emoji.js?v=2';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
 const FOCUS_KEY = 'utt-focus';     // the one that was on screen, reopened when the app comes back
@@ -2044,7 +2044,7 @@ function sendTyping(g, on) {
     g.live.notify({ type: 'typing', typing: false });
   }
 }
-$('#chat-input').addEventListener('input', (e) => sendTyping(cur, Boolean(e.target.value.trim())));
+$('#chat-input').addEventListener('input', (e) => { sizeTyped(e.target); sendTyping(cur, Boolean(e.target.value.trim())); });
 $('#chat-input').addEventListener('blur', () => sendTyping(cur, false));
 
 // Chat closes when the game ends.
@@ -2062,6 +2062,7 @@ $('#chat-form').addEventListener('submit', async (e) => {
   const text = input.value.trim();
   if (!text || !g || g.session.watching || g.state?.status !== 'active' || !g.live) return;
   input.value = '';
+  sizeTyped(input);
   $('#chat-error').textContent = '';
   g.typingSentAt = 0; // the message itself tells them I stopped typing
 
@@ -2082,6 +2083,7 @@ $('#chat-form').addEventListener('submit', async (e) => {
     g.outbox = g.outbox.filter((m) => m !== local);
     if (g === cur) {
       input.value = text;
+      sizeTyped(input);
       $('#chat-error').textContent = err.message;
       renderChat();
     }
