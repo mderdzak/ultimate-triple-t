@@ -30,6 +30,7 @@ import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
 import { receiptLabels, receiptLine } from './receipts.js?v=4';
 import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=2';
 import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
+import { sizeEmoji } from './big-emoji.js?v=1';
 
 const AUTH_KEY = 'utt-auth';
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
@@ -1514,6 +1515,7 @@ function renderDm(scrollToEnd = false) {
       text.append(inviteActions(m, mine));
     } else {
       text.textContent = m.text;
+      sizeEmoji(text, m.text);
     }
     // Reactions: double-tap or right-click a message to react (not one still being sent).
     if (!m.pending) {
