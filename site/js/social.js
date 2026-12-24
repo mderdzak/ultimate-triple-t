@@ -25,12 +25,12 @@ import * as push from './push.js?v=19';
 import * as banner from './banner.js?v=14';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=9';
-import { messageTools, setServerTime } from './message-edit.js?v=1';
-import { reactable, reactionsPill, openPicker } from './reactions.js?v=2';
+import { messageTools, setServerTime } from './message-edit.js?v=2';
+import { reactable, reactionsPill, openPicker } from './reactions.js?v=3';
 import { receiptLabels, receiptLine } from './receipts.js?v=4';
 import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=2';
 import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
-import { sizeEmoji } from './big-emoji.js?v=1';
+import { sizeEmoji, sizeTyped } from './big-emoji.js?v=2';
 
 const AUTH_KEY = 'utt-auth';
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
@@ -1386,6 +1386,7 @@ export async function openDm(username, errorText = '') {
   dmHasMore = false;
   $('#dm-error').textContent = errorText;
   $('#dm-input').value = '';
+  sizeTyped($('#dm-input'));
   renderDmHead();
   renderDm();
   renderDmTyping();
@@ -1631,6 +1632,7 @@ async function submitDm(e) {
   const text = input.value.trim();
   if (!text || !dmWith) return;
   input.value = '';
+  sizeTyped(input);
   $('#dm-error').textContent = '';
   typingTo = null; // the message itself tells them I stopped typing
   const local = { id: `local-${++localId}`, from: me.username, text, pending: true, afterId: dmMessages.length ? dmMessages[dmMessages.length - 1].id : 0 };
@@ -1646,6 +1648,7 @@ async function submitDm(e) {
     dmOutbox = dmOutbox.filter((m) => m !== local);
     if (dmWith === name) {
       input.value = text;
+      sizeTyped(input);
       $('#dm-error').textContent = err.message;
       renderDm();
     }
@@ -2240,7 +2243,7 @@ export async function init(h) {
   $('#friend-search-results').addEventListener('mousedown', (e) => e.preventDefault());
   $('#avatar-picker').addEventListener('keydown', pickerKeys(() => me?.avatar, chooseAvatar, () => me?.username));
   $('#dm-form').addEventListener('submit', submitDm);
-  $('#dm-input').addEventListener('input', (e) => sendTyping(Boolean(e.target.value.trim())));
+  $('#dm-input').addEventListener('input', (e) => { sizeTyped(e.target); sendTyping(Boolean(e.target.value.trim())); });
   $('#dm-input').addEventListener('blur', () => sendTyping(false));
   $('#dm-back').addEventListener('click', () => showScreen('friends'));
   $('#profile-back').addEventListener('click', leaveProfile);
