@@ -20,17 +20,18 @@
 //   openReplay(id, from) -> Promise   open a game from your history (from: where Back returns to)
 //   changed()                sign-in state, rating or unread count changed (redraw names, title)
 //   syncGames(codes)         the games my account is playing on any device: pick up the missing ones
-import * as api from './api.js?v=31';
-import * as push from './push.js?v=19';
-import * as banner from './banner.js?v=14';
+import * as api from './api.js?v=32';
+import { replyTools } from './replies.js?v=1';
+import * as push from './push.js?v=20';
+import * as banner from './banner.js?v=15';
 import { avatarEl, avatarsFor, AVATAR_LABELS, DEFAULT_AVATAR } from './avatars.js?v=3';
 import { passwordProblem, USERNAME_RE, MIN_PASSWORD, isReservedUsername, emailProblem, normalizeEmail, isCreator, MAX_BIO, cleanBio } from './rules.js?v=9';
-import { messageTools, setServerTime } from './message-edit.js?v=2';
-import { reactable, reactionsPill, openPicker } from './reactions.js?v=3';
+import { messageTools, setServerTime } from './message-edit.js?v=3';
+import { reactable, reactionsPill, openPicker } from './reactions.js?v=4';
 import { receiptLabels, receiptLine } from './receipts.js?v=4';
 import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=2';
 import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
-import { sizeEmoji, sizeTyped } from './big-emoji.js?v=2';
+import { sizeEmoji, sizeTyped } from './big-emoji.js?v=3';
 
 const AUTH_KEY = 'utt-auth';
 const TYPING_SHOW_MS = 6000;  // "typing…" disappears this long after the last sign of typing
@@ -207,8 +208,12 @@ function updateMessage(m) {
   // Unsent before I opened it: its in-app notification goes too.
   const from = m.from.toLowerCase();
   if (m.unsent && toastShows.get(from) === m.id) { toastShows.delete(from); banner.hide(`dm-${from}`); }
+  if (screen !== 'dm') return;
+  // Replies show the message they answer, which may be further back than what's loaded here.
+  const quoted = dmMessages.some((x) => x.replyTo?.id === m.id);
+  if (quoted) dmMessages = dmMessages.map((x) => (x.replyTo?.id === m.id ? { ...x, replyTo: { ...x.replyTo, text: m.text, unsent: Boolean(m.unsent) } } : x));
   const i = dmMessages.findIndex((x) => x.id === m.id);
-  if (screen !== 'dm' || i < 0) return;
+  if (i < 0) { if (quoted) renderDm(); return; }
   dmMessages[i] = { ...dmMessages[i], text: m.text, invite: m.invite, reactions: m.reactions || [], edits: m.edits || [], unsent: Boolean(m.unsent) };
   renderDm();
 }
@@ -229,8 +234,9 @@ let dmReadUpTo = 0; // the last message (id) I've told the server I read, in thi
 function markDmRead() {
   if (screen !== 'dm' || !dmWith || !someoneHere()) return;
   const name = dmWith;
-  const seen = lastSeen($('#dm-log'));
-  const theirs = dmMessages.filter((m) => m.id <= seen && m.from.toLowerCase() === name.toLowerCase());
+  const fromThem = dmMessages.filter((m) => m.from.toLowerCase() === name.toLowerCase());
+  const seen = dmReplies.lastRead(lastSeen(dmReplies.log()), fromThem, dmReadUpTo);
+  const theirs = fromThem.filter((m) => m.id <= seen);
   const last = theirs.length ? theirs[theirs.length - 1].id : 0;
   if (last <= dmReadUpTo) return;
   const before = dmReadUpTo;
@@ -431,7 +437,7 @@ function inviteError(err) {
 export function onShow(name) {
   if (name !== 'dm') sendTyping(false);
   screen = name;
-  if (name !== 'dm') { dmWith = null; dmMessages = []; dmOutbox = []; dmTools.reset(); }
+  if (name !== 'dm') { dmWith = null; dmMessages = []; dmOutbox = []; dmTools.reset(); dmReplies.reset(); }
   if (name !== 'friends') { hideSearch(); $('#friend-search-input').value = ''; }
   if (name !== 'account') $('#bio-form').hidden = true;
   document.querySelectorAll('.account-bar .btn').forEach((b) => b.classList.remove('current'));
@@ -1383,6 +1389,7 @@ export async function openDm(username, errorText = '') {
   dmReadUpTo = 0;
   dmOutbox = [];
   dmTools.reset();
+  dmReplies.reset();
   dmHasMore = false;
   $('#dm-error').textContent = errorText;
   $('#dm-input').value = '';
@@ -1412,7 +1419,7 @@ async function loadOlder() {
     if (dmWith !== name) return;
     const log = $('#dm-log');
     const fromBottom = log.scrollHeight - log.scrollTop;
-    dmMessages = [...messages, ...dmMessages];
+    dmMessages = [...messages.filter((m) => m.id < dmMessages[0].id), ...dmMessages];
     dmHasMore = hasMore;
     renderDm();
     log.scrollTop = log.scrollHeight - fromBottom; // stay where you were
@@ -1440,10 +1447,34 @@ function renderDmHead() {
 
 // Unsending and editing my messages (js/message-edit.js).
 const dmTools = messageTools({
-  log: () => $('#dm-log'),
+  log: () => dmReplies.log(),
   redraw: () => renderDm(),
   error: (text) => { $('#dm-error').textContent = text; },
 });
+
+// Replies (js/replies.js).
+const dmReplies = replyTools({
+  log: $('#dm-log'),
+  input: $('#dm-input'),
+  redraw: () => renderDm(),
+  find: (id) => dmMessages.find((m) => m.id === id),
+  // Opening a thread that starts further back than what's loaded: load back to its start.
+  load: async (id) => {
+    const name = dmWith;
+    while (dmWith === name && dmReplies.thread() === id && dmHasMore && dmMessages.length && dmMessages[0].id > id) {
+      const first = dmMessages[0].id;
+      await loadOlder();
+      if (dmMessages[0]?.id === first) return; // couldn't load any more
+    }
+  },
+});
+
+// The message a thread started from, as the line above a reply shows it.
+function dmQuote(m) {
+  const first = dmMessages.find((x) => x.id === m.replyTo.id) || m.replyTo;
+  const mine = Boolean(first.from) && first.from.toLowerCase() === me?.username.toLowerCase();
+  return { gone: first.gone, unsent: first.unsent, text: first.code ? 'Game invitation' : first.text, mine, who: mine ? 'you' : first.from };
+}
 
 // A message of the open conversation, as message-edit.js wants it.
 function dmMessage(m, mine) {
@@ -1463,15 +1494,25 @@ function dmMessage(m, mine) {
 }
 
 function renderDm(scrollToEnd = false) {
-  const log = $('#dm-log');
-  const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   const myName = me ? me.username.toLowerCase() : '';
   const waiting = dmOutbox.filter((o) => !dmMessages.some((m) => m.id > o.afterId && m.from.toLowerCase() === myName && m.text === o.text));
   const all = [...dmMessages, ...waiting];
   const redrawn = dmTools.beforeRedraw();
+  const toEnd = scrollToEnd || waiting.length > 0;
+  drawDm($('#dm-log'), all, toEnd);
+  const thread = dmReplies.pick(all);
+  if (thread) drawDm(dmReplies.log(), thread, toEnd, true);
+  redrawn();
+}
+
+// Fills a box with messages: the conversation, or the thread open over it (inThread).
+function drawDm(log, all, toEnd, inThread = false) {
+  const myName = me ? me.username.toLowerCase() : '';
+  const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const previousTop = log.scrollTop;
   log.textContent = '';
 
-  if (dmHasMore) {
+  if (dmHasMore && !inThread) {
     const li = document.createElement('li');
     li.className = 'dm-older';
     li.append(button('Show earlier messages', false, loadOlder));
@@ -1494,12 +1535,14 @@ function renderDm(scrollToEnd = false) {
     const prev = all[i - 1];
     const x = m.pending || m.code ? null : dmMessage(m, mine);
     if (m.unsent) { log.append(dmTools.unsentLine(x)); return; }
-    const continued = prev && !prev.unsent && prev.from === m.from && !stamped;
+    const continued = prev && !prev.unsent && prev.from === m.from && !stamped && (inThread || !m.replyTo);
+    if (m.replyTo && !inThread) log.append(dmReplies.lead(m, stamped ? null : prev, mine, prev?.from.toLowerCase() === myName, () => dmQuote(m)));
     const li = document.createElement('li');
     li.className = `msg${mine ? ' mine' : ''}${m.pending ? ' sending' : ''}${continued ? ' continued' : ''}${m.code ? ' invite' : ''}`;
     if (!m.pending) li.dataset.id = m.id;
     li.dataset.time = timeText(at);
-    const editor = x && dmTools.editor(x);
+    if (!m.pending) li.classList.add('can-reply');
+    const editor = x && inThread === Boolean(dmReplies.thread()) && dmTools.editor(x);
     if (editor) {
       li.classList.add('being-edited');
       li.append(editor);
@@ -1522,8 +1565,8 @@ function renderDm(scrollToEnd = false) {
     if (!m.pending) {
       const current = () => (m.reactions || []).find((r) => r.from.toLowerCase() === myName)?.emoji || '';
       const pick = (emoji) => reactToDm(m, emoji);
-      const actions = () => (x ? dmTools.actions(x, text) : []);
-      reactable(text, { key: `dm-${m.id}`, current, pick, actions, focusable: Boolean(x) && dmTools.canChange(x) });
+      const actions = () => [...dmReplies.actions(m), ...(x ? dmTools.actions(x, text) : [])];
+      reactable(text, { key: `dm-${m.id}`, current, pick, actions, focusable: true });
       const pill = reactionsPill((m.reactions || []).map((r) => ({
         emoji: r.emoji,
         mine: r.from.toLowerCase() === myName,
@@ -1533,11 +1576,11 @@ function renderDm(scrollToEnd = false) {
     }
     li.append(text);
     if (x) dmTools.addEdits(x, li, text);
+    if (!inThread) dmReplies.addCount(li, m, all);
     if (receipts.has(m.id)) { li.append(receiptLine(receipts.get(m.id))); li.classList.add('has-receipt'); }
     log.append(li);
   });
-  redrawn();
-  if (scrollToEnd || nearBottom || waiting.length) log.scrollTop = log.scrollHeight;
+  log.scrollTop = toEnd || nearBottom ? log.scrollHeight : previousTop;
 }
 
 // How the invited game is set up, so the friend knows before accepting: which side they play,
@@ -1635,20 +1678,21 @@ async function submitDm(e) {
   sizeTyped(input);
   $('#dm-error').textContent = '';
   typingTo = null; // the message itself tells them I stopped typing
-  const local = { id: `local-${++localId}`, from: me.username, text, pending: true, afterId: dmMessages.length ? dmMessages[dmMessages.length - 1].id : 0 };
+  const thread = dmReplies.thread();
+  const replyTo = dmReplies.target(dmMessages);
+  const local = { id: `local-${++localId}`, from: me.username, text, pending: true, ...(thread ? { replyTo: dmMessages.find((m) => m.replyTo?.id === thread)?.replyTo || { id: thread } } : {}), afterId: dmMessages.length ? dmMessages[dmMessages.length - 1].id : 0 };
   dmOutbox.push(local);
   renderDm();
   const name = dmWith;
   try {
-    const { message } = await api.sendMessage(name, text);
+    const { message } = await api.sendMessage(name, text, replyTo);
     dmOutbox = dmOutbox.filter((m) => m !== local);
     if (dmWith === name && !dmMessages.some((m) => m.id === message.id)) dmMessages.push(message);
     renderDm();
   } catch (err) {
     dmOutbox = dmOutbox.filter((m) => m !== local);
     if (dmWith === name) {
-      input.value = text;
-      sizeTyped(input);
+      dmReplies.putBack(text, thread);
       $('#dm-error').textContent = err.message;
       renderDm();
     }

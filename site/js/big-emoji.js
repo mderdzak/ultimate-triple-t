@@ -34,7 +34,8 @@ export function sizeEmoji(el, text) {
 
 export function sizeTyped(box) {
   // A taller box leaves less room for the conversation: if it was at the end, keep it there.
-  const log = box.closest('.chat-form')?.parentElement.querySelector('.chat-log');
+  const chat = box.closest('.chat-form')?.parentElement;
+  const log = chat?.querySelector('.thread:not([hidden]) .chat-log') || chat?.querySelector('.chat-log');
   const atEnd = log && log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   sizeEmoji(box, box.value.trim());
   if (atEnd) log.scrollTop = log.scrollHeight;

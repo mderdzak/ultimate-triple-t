@@ -103,7 +103,8 @@ export const addFriend = (username) => request('POST', '/friends', { username })
 export const removeFriend = (username) => request('DELETE', `/friends/${encodeURIComponent(username)}`);
 export const getMessages = (username, before) =>
   request('GET', `/messages/${encodeURIComponent(username)}${before ? `?before=${before}` : ''}`);
-export const sendMessage = (username, text) => request('POST', `/messages/${encodeURIComponent(username)}`, { text });
+// replyTo: the message (id) this one answers, if it's a reply.
+export const sendMessage = (username, text, replyTo) => request('POST', `/messages/${encodeURIComponent(username)}`, { text, ...(replyTo ? { replyTo } : {}) });
 // upTo: the id of the newest message on screen.
 export const markRead = (username, upTo) => request('POST', `/messages/${encodeURIComponent(username)}/read`, { upTo });
 // React to a message (its id) with one of REACTIONS in rules.js, or take my reaction off with ''.

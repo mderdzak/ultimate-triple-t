@@ -18,7 +18,7 @@
 // reactionsPill(list, open)
 //   list     [{ emoji, mine, who }] (who: the player's name, or 'You')
 //   open     opens the bubble (for the pill's own tap)
-import { icon } from './message-edit.js?v=2';
+import { icon } from './message-edit.js?v=3';
 import { REACTIONS, REACTION_NAMES } from './rules.js?v=9';
 
 const DOUBLE_TAP_MS = 350;
