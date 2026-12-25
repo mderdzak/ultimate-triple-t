@@ -72,7 +72,7 @@
 //   POST   /blocks         { username }            block a player
 //   DELETE /blocks/:name                           unblock
 //   GET    /messages/:name?before=<id>             -> { messages, hasMore }
-//   POST   /messages/:name { text }                -> { message }
+//   POST   /messages/:name { text, replyTo }       -> { message }  replyTo: the message (id) it answers, if it's a reply
 //   POST   /messages/:name/read { upTo }           I've read their messages, up to the one with this id
 //   POST   /messages/:name/react { id, emoji }    -> { message }  react to a message (emoji: one of
 //                                                   REACTIONS in site/js/rules.js, or '' to take it off)
@@ -85,7 +85,7 @@
 // the URL; older pages' ?token= still works):
 //   /games/:code/live                 a player (game token). Gets { type: 'sync', state, chat, spectators } on connecting, then
 //                                     'state', 'chat' and 'spectators' messages. Sends
-//                                     { id, type: 'move', board, cell }, { id, type: 'chat', text },
+//                                     { id, type: 'move', board, cell }, { id, type: 'chat', text, replyTo } (replyTo: the message it answers, if any),
 //                                     { id, type: 'react', chatId, emoji } (emoji '' takes my reaction off),
 //                                     { id, type: 'edit', chatId, text }, { id, type: 'unsend', chatId } (my own messages) and
 //                                     { id, type: 'draw', action: 'offer' | 'accept' | 'decline' }, and gets
@@ -339,7 +339,10 @@ async function accountRoute(request, url, parts, env, ip) {
   }
   if (first === 'messages' && second) {
     if (parts.length === 2 && method === 'GET') return a.messages(token, name, url.searchParams.get('before'));
-    if (parts.length === 2 && method === 'POST') return a.sendMessage(token, name, (await readJson(request)).text);
+    if (parts.length === 2 && method === 'POST') {
+      const body = await readJson(request);
+      return a.sendMessage(token, name, body.text, body.replyTo);
+    }
     if (parts.length === 3 && third === 'read' && method === 'POST') return a.markRead(token, name, (await readJson(request)).upTo);
     if (parts.length === 3 && third === 'react' && method === 'POST') {
       const body = await readJson(request);
@@ -667,7 +670,7 @@ export class Game extends DurableObject {
     if (msg.type === 'typing') { this.typing(role, msg.typing !== false); return; } // no reply needed
     if (msg.type === 'seen') { await this.seen(role, msg.chatId, msg.read === true); return; } // nor here
     if (msg.type === 'move') reply(await this.move(role, msg.board, msg.cell));
-    else if (msg.type === 'chat') reply(await this.say(role, msg.text));
+    else if (msg.type === 'chat') reply(await this.say(role, msg.text, msg.replyTo));
     else if (msg.type === 'react') reply(await this.react(role, msg.chatId, msg.emoji));
     else if (msg.type === 'edit') reply(await this.editChat(role, msg.chatId, msg.text));
     else if (msg.type === 'unsend') reply(await this.unsendChat(role, msg.chatId));
@@ -707,10 +710,18 @@ export class Game extends DurableObject {
     return { ok: true, state };
   }
 
-  async say(role, text) {
+  // replyTo: the chat message (id) this one answers, if it's a reply. It's kept with the message its
+  // thread started from (a reply to a reply joins the same thread, like iMessage).
+  async say(role, text, replyTo) {
     if (this.game.status !== 'active') return fail(409, 'The game is over');
     const clean = cleanMessage(text);
     if (clean.error) return clean;
+    let thread = null;
+    if (replyTo != null) {
+      const m = this.chat.find((c) => c.id === replyTo);
+      if (!m || m.unsent) return fail(404, 'The message you replied to is gone');
+      thread = m.replyTo || m.id;
+    }
     const now = Date.now();
     const recent = (this.recentChats.get(role) || []).filter((t) => now - t < CHAT_BURST_MS);
     if (recent.length >= CHAT_BURST) return fail(429, 'Slow down a little');
@@ -718,7 +729,7 @@ export class Game extends DurableObject {
     this.recentChats.set(role, recent);
 
     const last = this.chat[this.chat.length - 1];
-    this.chat.push({ id: (last ? last.id : 0) + 1, from: role, text: clean.text, at: new Date(now).toISOString() });
+    this.chat.push({ id: (last ? last.id : 0) + 1, from: role, text: clean.text, at: new Date(now).toISOString(), ...(thread ? { replyTo: thread } : {}) });
     if (this.chat.length > MAX_CHAT_MESSAGES) this.chat.splice(0, this.chat.length - MAX_CHAT_MESSAGES);
     this.game.lastActivity = now;
     await this.ctx.storage.put({ chat: this.chat, game: this.game });

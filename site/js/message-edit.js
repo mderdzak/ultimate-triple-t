@@ -24,7 +24,7 @@
 //   change   (fields) => change those fields of it on this page, and redraw
 //   edit     async (text) => tell the server; unsend: async () => the same
 import { whyNoEdit, whyNoUnsend } from './rules.js?v=9';
-import { sizeTyped } from './big-emoji.js?v=2';
+import { sizeTyped } from './big-emoji.js?v=3';
 
 const POP_MS = 320;
 const MAX_LENGTH = 500;
@@ -203,7 +203,7 @@ export function messageTools({ log, redraw, error }) {
     showing.clear();
   }
 
-  return { actions, canChange: (x) => canEdit(x) || canUnsend(x), unsentLine, editor, addEdits, beforeRedraw, reset };
+  return { actions, unsentLine, editor, addEdits, beforeRedraw, reset };
 }
 
 // As tall as what's typed (and emoji on their own show big, as they will in the message).
@@ -244,6 +244,7 @@ async function copy(text) {
 // ---------- icons ----------
 
 const ICONS = {
+  reply: 'M10 9V5l-7 6.5L10 18v-4c5 0 8 1.5 11 5c-.5-6-4-10-11-10z',
   undo: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M8.5 10.5h5a2.5 2.5 0 0 1 0 5H11M10.5 8l-2.5 2.5l2.5 2.5',
   edit: 'M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19zM14.5 6.5l3 3',
   copy: 'M9 8h10v13H9zM15 8V3H5v13h4',

@@ -22,7 +22,7 @@
   <script src="js/analytics.js?v=1"></script>
   <link rel="preload" href="fonts/source-serif-4-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="css/style.css?v=84">
+  <link rel="stylesheet" href="css/style.css?v=85">
 </head>
 <body>
   <!-- A solid strip at the very top in the installed app, so iOS doesn't blur the buttons there (css/style.css). -->
@@ -262,7 +262,7 @@
       <section class="review-panel" id="game-review" aria-label="Game review" hidden></section>
       <aside class="chat" id="chat" aria-label="Chat">
         <h2 class="chat-title">Chat</h2>
-        <ol class="chat-log" id="chat-log" aria-live="polite"></ol>
+        <div class="chat-box"><ol class="chat-log" id="chat-log" aria-live="polite"></ol></div>
         <p class="typing-note" id="chat-typing" aria-live="polite"></p>
         <p class="error" id="chat-error" role="alert"></p>
         <form class="chat-form" id="chat-form" autocomplete="off">
@@ -451,7 +451,7 @@
         <button class="btn btn-primary btn-small" id="dm-invite" type="button">Invite to a game</button>
       </div>
       <section class="chat dm-chat" aria-label="Messages">
-        <ol class="chat-log" id="dm-log" aria-live="polite"></ol>
+        <div class="chat-box"><ol class="chat-log" id="dm-log" aria-live="polite"></ol></div>
         <p class="typing-note" id="dm-typing" aria-live="polite"></p>
         <p class="error" id="dm-error" role="alert"></p>
         <form class="chat-form" id="dm-form" autocomplete="off">
@@ -690,6 +690,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=101"></script>
+  <script type="module" src="js/app.js?v=102"></script>
 </body>
 </html>

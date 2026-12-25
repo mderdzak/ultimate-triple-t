@@ -18,7 +18,8 @@
 //             who reacted with what (JSON: account id -> one of REACTIONS in site/js/rules.js).
 //             edits: what an edited message said before, oldest first (JSON). unsent: when its
 //             sender took it back (its text, earlier versions and reactions are deleted).
-//             read_at: when it was read
+//             read_at: when it was read. reply_to: for a reply, the message its thread started
+//             from (a reply to a reply joins the same thread, like iMessage)
 //   games     every finished game with at least one signed-in player: who played, the result,
 //             the rating changes and all the moves, for the game history and replays
 //   push_subs devices that asked for notifications (a push-service address and that device's
@@ -237,6 +238,8 @@ export class Accounts extends DurableObject {
     if (!messageColumns.includes('unsent')) this.sql.exec('ALTER TABLE messages ADD COLUMN unsent INTEGER');
     // read_at: when it was read. Messages read before this was kept have no time (only read = 1).
     if (!messageColumns.includes('read_at')) this.sql.exec('ALTER TABLE messages ADD COLUMN read_at INTEGER');
+    // reply_to: for a reply, the id of the message its thread started from.
+    if (!messageColumns.includes('reply_to')) this.sql.exec('ALTER TABLE messages ADD COLUMN reply_to INTEGER');
     // A column briefly used to note when a message reached one of the recipient's devices. Now a
     // message counts as delivered as soon as it's stored here.
     if (messageColumns.includes('delivered_at')) {
@@ -1059,20 +1062,21 @@ export class Accounts extends DurableObject {
     const other = String(username || '').toLowerCase();
     if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
     const beforeId = Number.isInteger(Number(before)) && Number(before) > 0 ? Number(before) : Number.MAX_SAFE_INTEGER;
-    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read, invite, invite_game, invite_winner, invite_settings, reactions, edits, unsent, read_at FROM messages
+    const rows = this.rows(`SELECT id, sender, recipient, body, code, at, read, invite, invite_game, invite_winner, invite_settings, reactions, edits, unsent, read_at, reply_to FROM messages
       WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id < ?
       ORDER BY id DESC LIMIT ?`, me, other, other, me, beforeId, MESSAGE_PAGE + 1);
     const hasMore = rows.length > MESSAGE_PAGE;
     return { messages: rows.slice(0, MESSAGE_PAGE).reverse().map((m) => this.publicMessage(m)), hasMore, now: Date.now() };
   }
 
-  async sendMessage(token, username, text) {
+  // replyTo: the message (id) this one answers, if it's a reply.
+  async sendMessage(token, username, text, replyTo) {
     const me = await this.auth(token);
     if (!me) return unauthorized();
     const clean = cleanText(text);
     if (!clean) return fail(400, 'Type a message first');
     if (clean.length > MAX_MESSAGE) return fail(400, `Messages can be at most ${MAX_MESSAGE} characters`);
-    return this.deliver(me, String(username || '').toLowerCase(), clean, null);
+    return this.deliver(me, String(username || '').toLowerCase(), clean, null, null, replyTo);
   }
 
   // From the Worker, after it made a game for `from` to play `to`. settings: how the game is set
@@ -1082,20 +1086,28 @@ export class Accounts extends DurableObject {
     return this.deliver(String(from).toLowerCase(), String(to).toLowerCase(), 'Invited you to a game', String(code), cleanInviteSettings(settings));
   }
 
-  deliver(me, other, body, code, settings = null) {
+  deliver(me, other, body, code, settings = null, replyTo = null) {
     if (!this.areFriends(me, other)) return fail(403, 'You can only message friends');
+    // A reply belongs to the thread of the message it answers, which has to be in this conversation.
+    let thread = null;
+    if (replyTo != null) {
+      const m = this.row('SELECT id, reply_to, unsent FROM messages WHERE id = ? AND ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?))',
+        Number(replyTo) || 0, me, other, other, me);
+      if (!m || m.unsent) return fail(404, 'The message you replied to is gone');
+      thread = m.reply_to || m.id;
+    }
     if (!this.burst(`msg:${me}`, BURSTS.message)) return fail(429, 'Slow down a little');
     const at = Date.now();
     const invite = code ? 'waiting' : null;
     const inviteSettings = code && settings ? JSON.stringify(settings) : null;
-    this.sql.exec('INSERT INTO messages (sender, recipient, body, code, at, invite, invite_settings) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      me, other, body, code, at, invite, inviteSettings);
+    this.sql.exec('INSERT INTO messages (sender, recipient, body, code, at, invite, invite_settings, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      me, other, body, code, at, invite, inviteSettings, thread);
     const id = this.row('SELECT last_insert_rowid() AS id').id;
     // Keep each conversation to the latest MAX_MESSAGES_PER_PAIR.
     this.sql.exec(`DELETE FROM messages WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id <=
       (SELECT id FROM messages WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?) ORDER BY id DESC LIMIT 1 OFFSET ?)`,
     me, other, other, me, me, other, other, me, MAX_MESSAGES_PER_PAIR);
-    const message = this.publicMessage({ id, sender: me, recipient: other, body, code, at, read: 0, invite, invite_settings: inviteSettings });
+    const message = this.publicMessage({ id, sender: me, recipient: other, body, code, at, read: 0, invite, invite_settings: inviteSettings, reply_to: thread });
     this.push(me, { type: 'message', message });
     this.push(other, { type: 'message', message });
     this.pushFriends(other); // their unread count
@@ -1155,6 +1167,14 @@ export class Accounts extends DurableObject {
     message.unsent = Boolean(m.unsent);
     // When it was read (null: not read, or read before the time was kept).
     message.readAt = m.read_at ? new Date(m.read_at).toISOString() : null;
+    // A reply: the message its thread started from, as it says now, to show above it (gone: so old
+    // that it's been deleted). It may be further back than the page has loaded.
+    if (m.reply_to) {
+      const first = this.row('SELECT sender, body, code, unsent FROM messages WHERE id = ?', m.reply_to);
+      message.replyTo = first
+        ? { id: m.reply_to, from: name(first.sender), text: first.body, code: first.code || null, unsent: Boolean(first.unsent) }
+        : { id: m.reply_to, gone: true };
+    }
     return message;
   }
 

@@ -1,10 +1,10 @@
 import { playableBoards, isLegalMove, winningLine, newBoardState, applyMove } from './game.js';
-import * as api from './api.js?v=31'; // same URL as in social.js, so both share one sign-in
-import * as social from './social.js?v=51';
+import * as api from './api.js?v=32'; // same URL as in social.js, so both share one sign-in
+import * as social from './social.js?v=52';
 import { initPwa } from './pwa.js?v=5';
 import { initInstall } from './install.js?v=2';
 import { initUpdateCheck } from './update-check.js?v=1';
-import * as banner from './banner.js?v=14';
+import * as banner from './banner.js?v=15';
 import { avatarEl } from './avatars.js?v=3';
 import { isCreator } from './rules.js?v=9';
 import { markSvg, strikeSvg } from './marks.js?v=2';
@@ -12,12 +12,13 @@ import * as hero from './hero.js?v=9';
 import { initSegmented } from './segmented.js?v=3';
 import { botMove } from './coach.js?v=2';
 import { reviewPanel } from './review.js?v=2';
-import { messageTools, setServerTime } from './message-edit.js?v=2';
-import { reactable, reactionsPill, openPicker } from './reactions.js?v=3';
+import { messageTools, setServerTime } from './message-edit.js?v=3';
+import { reactable, reactionsPill, openPicker } from './reactions.js?v=4';
 import { receiptLabels, receiptLine } from './receipts.js?v=4';
 import { needsStamp, stampLine, timeText, slideForTimes } from './timestamps.js?v=2';
 import { someoneHere, lastSeen, onLook } from './attention.js?v=1';
-import { sizeEmoji, sizeTyped } from './big-emoji.js?v=2';
+import { replyTools } from './replies.js?v=1';
+import { sizeEmoji, sizeTyped } from './big-emoji.js?v=3';
 
 const GAMES_KEY = 'utt-games';     // every game you're playing on this device: [{ code, token, role }]
 const FOCUS_KEY = 'utt-focus';     // the one that was on screen, reopened when the app comes back
@@ -596,7 +597,7 @@ function enterGame(session, state) {
 // Put a game on screen.
 function openGame(g) {
   if (cur && cur !== g && cur.session.watching) stopWatching();
-  if (cur !== g) { chatTools.reset(); lastStatus = null; stakesKey = null; drawKey = null; }
+  if (cur !== g) { chatTools.reset(); chatReplies.reset(); lastStatus = null; stakesKey = null; drawKey = null; }
   cur = g;
   g.unseen = 0;
   g.view = null;
@@ -1866,8 +1867,9 @@ function mergeChat(g, list) {
 // to scroll down to it.
 function sendSeen(g) {
   if (!g?.live || g.session.watching || !onGameScreen(g) || !someoneHere()) return;
-  const seen = lastSeen($('#chat-log'));
-  const theirs = g.chat.filter((m) => m.id <= seen && m.from !== g.session.role);
+  const fromThem = g.chat.filter((m) => m.from !== g.session.role);
+  const seen = chatReplies.lastRead(lastSeen(chatReplies.log()), fromThem, g.seenSent);
+  const theirs = fromThem.filter((m) => m.id <= seen);
   const last = theirs.length ? theirs[theirs.length - 1].id : 0;
   if (last <= g.seenSent) return;
   g.seenSent = last;
@@ -1878,10 +1880,26 @@ slideForTimes($('#chat-log'));
 
 // Unsending and editing my chat messages (js/message-edit.js).
 const chatTools = messageTools({
-  log: () => $('#chat-log'),
+  log: () => chatReplies.log(),
   redraw: () => renderChat(),
   error: (text) => { $('#chat-error').textContent = text; },
 });
+
+// Replies in the chat (js/replies.js).
+const chatReplies = replyTools({
+  log: $('#chat-log'),
+  input: $('#chat-input'),
+  redraw: () => renderChat(),
+  find: (id) => cur?.chat.find((m) => m.id === id),
+});
+
+// The message a thread started from, as the line above a reply shows it.
+function chatQuote(g, m) {
+  const first = g.chat.find((x) => x.id === m.replyTo);
+  if (!first) return { gone: true };
+  const mine = first.from === g.session.role;
+  return { unsent: first.unsent, text: first.text, mine, side: first.from, who: mine ? 'you' : (g.state?.players[first.from].name || 'your opponent') };
+}
 
 // A message of game g's chat, as message-edit.js wants it.
 function chatMessage(g, m, open) {
@@ -1909,25 +1927,38 @@ function chatMessage(g, m, open) {
 function renderChat(all = false) {
   if (!cur || cur.session.watching) return;
   const g = cur;
-  const { session, state, chat, outbox } = cur;
-  const log = $('#chat-log');
-  const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-  const previousTop = log.scrollTop;
+  const { chat, outbox } = cur;
 
   // Don't show a sent message twice while its confirmation is still on the way.
   const lastId = chat.length ? chat[chat.length - 1].id : 0;
   const waiting = outbox.filter((o) => !chat.some((m) => m.id > o.afterId && m.from === o.from && m.text === o.text));
 
   const redrawn = chatTools.beforeRedraw();
-  log.replaceChildren();
   const list = [...chat, ...waiting];
+  const toEnd = all || waiting.length > 0 || lastId === 0;
+  drawChat(g, $('#chat-log'), list, toEnd);
+  const thread = chatReplies.pick(list);
+  if (thread) drawChat(g, chatReplies.log(), thread, toEnd, true);
+  redrawn();
+  if (all) { $('#chat-error').textContent = ''; $('#game-error').textContent = ''; }
+
+  renderTyping();
+  updateChatEnabled();
+}
+
+// Fills a box with messages: the chat, or the thread open over it (inThread).
+function drawChat(g, log, list, toEnd, inThread = false) {
+  const { session, state, chat } = g;
+  const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const previousTop = log.scrollTop;
+  log.replaceChildren();
   if (!list.length) {
     const empty = document.createElement('li');
     empty.className = 'chat-empty';
     empty.textContent = 'Say hi to your opponent.';
     log.append(empty);
   }
-  const got = cur.receipts[opponentRole(cur)] || { read: 0, readAt: null };
+  const got = g.receipts[opponentRole(g)] || { read: 0, readAt: null };
   const receipts = receiptLabels(chat.filter((m) => m.from === session.role && !m.unsent)
     .map((m) => ({ id: m.id, read: m.id <= got.read, readAt: got.readAt })));
   let before = null; // when the message above was sent
@@ -1941,18 +1972,22 @@ function renderChat(all = false) {
     const x = m.pending ? null : chatMessage(g, m, open);
     if (m.unsent) { log.append(chatTools.unsentLine(x)); return; }
     // Consecutive messages from the same person share one name label.
-    const continued = i > 0 && !stamped && !list[i - 1].unsent && list[i - 1].from === m.from;
+    const continued = i > 0 && !stamped && !list[i - 1].unsent && list[i - 1].from === m.from && (inThread || !m.replyTo);
+    const prev = stamped ? null : list[i - 1];
+    const lead = m.replyTo && !inThread ? chatReplies.lead(m, prev, mine, prev?.from === session.role, () => chatQuote(g, m)) : null;
+    if (lead) log.append(lead);
     const li = document.createElement('li');
     li.className = `msg from-${m.from}${mine ? ' mine' : ''}${m.pending ? ' sending' : ''}${continued ? ' continued' : ''}`;
     if (!m.pending) li.dataset.id = m.id;
     li.dataset.time = timeText(at);
-    if (!continued) {
+    if (!continued && !lead) {
       const name = document.createElement('div');
       name.className = 'msg-name';
       name.textContent = state ? state.players[m.from].name : m.from;
       li.append(name);
     }
-    const editor = x && chatTools.editor(x);
+    if (open) li.classList.add('can-reply');
+    const editor = x && inThread === Boolean(chatReplies.thread()) && chatTools.editor(x);
     if (editor) {
       li.classList.add('being-edited');
       li.append(editor);
@@ -1968,8 +2003,8 @@ function renderChat(all = false) {
     // the game is on (not to one still being sent).
     const current = () => (m.reactions || {})[session.role] || '';
     const pick = (emoji) => reactToChat(g, m, emoji);
-    const actions = () => chatTools.actions(x, text);
-    if (open) reactable(text, { key: x.key, current, pick, actions, focusable: chatTools.canChange(x) });
+    const actions = () => [...(open ? chatReplies.actions(m) : []), ...chatTools.actions(x, text)];
+    if (open) reactable(text, { key: x.key, current, pick, actions, focusable: true });
     const pill = reactionsPill(Object.entries(m.reactions || {}).map(([role, emoji]) => ({
       emoji,
       mine: role === session.role,
@@ -1978,16 +2013,11 @@ function renderChat(all = false) {
     if (pill) { text.append(pill); li.classList.add('has-reactions'); }
     li.append(text);
     if (x) chatTools.addEdits(x, li, text);
+    if (!inThread) chatReplies.addCount(li, m, list);
     if (receipts.has(m.id)) { li.append(receiptLine(receipts.get(m.id))); li.classList.add('has-receipt'); }
     log.append(li);
   });
-  redrawn();
-  if (all || nearBottom || waiting.length || lastId === 0) log.scrollTop = log.scrollHeight;
-  else log.scrollTop = previousTop;
-  if (all) { $('#chat-error').textContent = ''; $('#game-error').textContent = ''; }
-
-  renderTyping();
-  updateChatEnabled();
+  log.scrollTop = toEnd || nearBottom ? log.scrollHeight : previousTop;
 }
 
 // React to a chat message (emoji '' takes mine off). It shows at once, and goes back if the
@@ -2051,7 +2081,7 @@ $('#chat-input').addEventListener('blur', () => sendTyping(cur, false));
 function updateChatEnabled() {
   const open = Boolean(cur?.state && cur.state.status === 'active');
   $('#chat-input').disabled = !open;
-  $('#chat-input').placeholder = open ? 'Message…' : 'Game over';
+  $('#chat-input').placeholder = !open ? 'Game over' : chatReplies.thread() ? 'Reply' : 'Message…';
   $('#chat-form button').disabled = !open;
 }
 
@@ -2066,24 +2096,26 @@ $('#chat-form').addEventListener('submit', async (e) => {
   $('#chat-error').textContent = '';
   g.typingSentAt = 0; // the message itself tells them I stopped typing
 
+  const thread = chatReplies.thread();
+  const replyTo = chatReplies.target(g.chat);
   const local = {
     id: `local-${++localId}`,
     from: g.session.role,
     text,
     pending: true,
+    ...(thread ? { replyTo: thread } : {}),
     afterId: g.chat.length ? g.chat[g.chat.length - 1].id : 0,
   };
   g.outbox.push(local);
   renderChat();
   try {
-    const { chat: list } = await g.live.send({ type: 'chat', text });
+    const { chat: list } = await g.live.send({ type: 'chat', text, ...(replyTo ? { replyTo } : {}) });
     g.outbox = g.outbox.filter((m) => m !== local);
     mergeChat(g, list);
   } catch (err) {
     g.outbox = g.outbox.filter((m) => m !== local);
     if (g === cur) {
-      input.value = text;
-      sizeTyped(input);
+      chatReplies.putBack(text, thread);
       $('#chat-error').textContent = err.message;
       renderChat();
     }
